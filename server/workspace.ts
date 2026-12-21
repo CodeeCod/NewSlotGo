@@ -5,7 +5,7 @@ import {promisify} from 'node:util'
 import {sql} from './storage'
 import {shift,type Service} from '../shared/model'
 import type {Visit} from '../shared/schema'
-import type {Employee,Branch,LoadRow} from '../shared/team'
+import type {Employee,Branch,LoadRow} from '../shared/team'\nimport {requestRecovery,resetPassword} from './recovery'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
  CREATE TABLE IF NOT EXISTS staff_login(staff INTEGER PRIMARY KEY, account INTEGER, email TEXT UNIQUE, invite TEXT, until INTEGER, salt TEXT, pass BLOB);
@@ -76,6 +76,15 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   }).immediate()
   res.json({list:directory(id),code})
  })
+ app.post('/api/staff/password/request',async(req,res)=>{
+  const p=z.object({email}).safeParse(req.body)
+  if(!p.success){res.status(400).send('Укажите корректный адрес электронной почты.');return}
+  const row=sql.prepare('SELECT account,staff,email FROM staff_login WHERE email=?').get(p.data.email) as {account:number,staff:number,email:string}|undefined
+  if(row&&!blocked(row.account)&&team(row.account).some(e=>e.active&&e.id===row.staff))
+   await requestRecovery(req,row.email,'staff',row.account,row.staff)
+  res.json({ok:true})
+ })
+ app.post('/api/staff/password/reset',(req,res)=>resetPassword(req,res,'staff'))
  const attempts=new Map<string,number[]>()
  app.post('/api/staff/login',async(req,res)=>{
   const p=z.object({email,password:z.string().min(8).max(128),code:z.string().trim().max(64).optional()}).safeParse(req.body)

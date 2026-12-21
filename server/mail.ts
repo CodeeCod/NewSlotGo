@@ -81,3 +81,14 @@ export function notify(event:keyof typeof events,id:number,detail=''){
  const title=events[event]
  void transport(config,secret).then(smtp=>smtp.sendMail({from:config.from,to:config.recipient,subject:publicSite.name+' · '+title,text:[title,'Организация № '+id+': '+org.company,detail,'Подробности доступны в кабинете '+publicSite.name+'.'].join('\n')})).then(()=>record('Письмо принято SMTP',title+' · № '+id)).catch(()=>record('Ошибка отправки',title+' · № '+id))
 }
+
+export async function sendRecoveryMail(to:string,link:string){
+ const setting=read()
+ if(!setting)throw Error('SMTP is not configured')
+ const smtp=await transport(setting.config,setting.secret)
+ await smtp.sendMail({
+  from:setting.config.from,to,
+  subject:publicSite.name+' · Восстановление пароля',
+  text:['Получен запрос на восстановление пароля.', 'Чтобы задать новый пароль, откройте ссылку:',link,'Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали восстановление, просто проигнорируйте письмо.'].join('\\n')
+ })
+}

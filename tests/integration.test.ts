@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -272,5 +273,47 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(logout.status, 200);
     const denied = await api('/api/private/page', { headers: ownerHeaders });
     assert.equal(denied.status, 401);
+  });
+
+  await t.test('resets owner and employee passwords with one-time tokens', async () => {
+    const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+    const owner = sql.prepare('SELECT id FROM owners WHERE email=?').get('owner.integration@example.test') as { id: number };
+    const ownerResetToken = 'owner-reset-integration-token';
+    sql.prepare('INSERT INTO password_resets VALUES(?,?,?,?,?)')
+      .run(digest(ownerResetToken), 'owner', owner.id, null, Date.now() + 60000);
+
+    const ownerReset = await api('/api/account/password/reset', json({
+      token: ownerResetToken, password: 'Owner-new-password-2026',
+    }));
+    assert.equal(ownerReset.status, 200);
+    const oldOwnerLogin = await api('/api/account/login', json({
+      email: 'owner.integration@example.test', password: 'Integration-password-2026',
+    }));
+    assert.equal(oldOwnerLogin.status, 401);
+    const newOwnerLogin = await api('/api/account/login', json({
+      email: 'owner.integration@example.test', password: 'Owner-new-password-2026',
+    }));
+    assert.equal(newOwnerLogin.status, 200);
+
+    const staffResetToken = 'staff-reset-integration-token';
+    sql.prepare('INSERT OR REPLACE INTO staff_login(staff,account,email,invite,until,salt,pass) VALUES(?,?,?,NULL,NULL,NULL,NULL)')
+      .run(staffId, owner.id, 'employee.integration@example.test');
+    sql.prepare('INSERT INTO password_resets VALUES(?,?,?,?,?)')
+      .run(digest(staffResetToken), 'staff', owner.id, staffId, Date.now() + 60000);
+    const staffReset = await api('/api/staff/password/reset', json({
+      token: staffResetToken, password: 'Employee-new-password-2026',
+    }));
+    assert.equal(staffReset.status, 200);
+    const staffLogin = await api('/api/staff/login', json({
+      email: 'employee.integration@example.test', password: 'Employee-new-password-2026',
+    }));
+    assert.equal(staffLogin.status, 200);
+
+    const reused = await api('/api/staff/password/reset', json({
+      token: staffResetToken, password: 'Another-password-2026',
+    }));
+    assert.equal(reused.status, 400);
+    const platformReset = await api('/api/platform/password/request', json({ email: 'superadmin@example.test' }));
+    assert.equal(platformReset.status, 404);
   });
 });

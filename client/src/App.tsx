@@ -16,7 +16,8 @@ const cap=(s:string)=>s[0].toUpperCase()+s.slice(1)
 const demoAvatar=(i:number)=><img src={'./'+photos[i]+'.jpg'} alt=""/>
 const empty={id:0,start:-1,service:0,staff:0,name:'',phone:'',biz:0,day:''}
 export default function App(){
- const [showServices,tab]=state(false),[a,set]=state<Account|null>(null),[owner,O]=state(false)
+ const recovery=new URLSearchParams(window.location.search).get('recover')
+ const [showServices,tab]=state(false),[a,set]=state<Account|null>(null),[owner,O]=state(!!recovery)
  const [demo,preview]=state(false)
  function update(u:Account|null){
    if(a&&u){queryClient.clear();set(u);return}

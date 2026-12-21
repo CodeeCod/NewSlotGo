@@ -11,7 +11,7 @@ import {adminRoutes,access,audit} from './admin'
 import {notify} from './mail'
 import {publicSite} from './config'
 import {assign,assignedPlan,pricing} from './plans'
-import {time} from '../shared/model'
+import {time} from '../shared/model'\nimport {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
 const name=z.string().trim().min(1).max(60)
@@ -95,6 +95,14 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  notify('created',id,u.day+' '+time(u.start)+' МСК')
  res.status(201).json({ok:true})
  })
+ app.post('/api/account/password/request',async(req,res)=>{
+  const parsed=z.object({email:z.string().trim().toLowerCase().email().max(200)}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Укажите корректный адрес электронной почты.');return}
+  const row=sql.prepare('SELECT id,email FROM owners WHERE email=?').get(parsed.data.email) as {id:number,email:string}|undefined
+  if(row)await requestRecovery(req,row.email,'owner',row.id,null)
+  res.json({ok:true})
+ })
+ app.post('/api/account/password/reset',(req,res)=>resetPassword(req,res,'owner'))
  app.post('/api/account/:action',async(req,res)=>{
  const reg=req.params.action==='register'
  if(reg&&!publicSite.registration){res.status(403).send('Регистрация новых организаций отключена.');return}

@@ -78,6 +78,7 @@ export function Access({a,close}:{a:Account,close:()=>void}){
 }
 type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
 export function StaffPortal({back}:{back:()=>void}){
+ const recoveryToken=new URLSearchParams(window.location.search).get('token')||''
  const [token,session]=useState(''),[first,toggle]=useState(false),[day,D]=useState(today),[data,set]=useState<Agenda>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0)
  useEffect(()=>{
   if(!token||!day)return
@@ -88,16 +89,16 @@ export function StaffPortal({back}:{back:()=>void}){
  },[token,day,rev])
  function go(d:string){set(undefined);D(d)}
  if(!token)return <div className="owner auth"><header><Brand/><button onClick={back}><ArrowLeft/>Назад</button></header><article>
- <h1>Кабинет сотрудника</h1><div className="toggle">{['Вход','Первый вход'].map((s,i)=><button key={s} className={first===!!i?'on':''} onClick={()=>{toggle(!!i);fail('')}}>{s}</button>)}</div>
- <form key={String(first)} onSubmit={async e=>{
+ <h1>{recoveryToken?'Новый пароль':'Кабинет сотрудника'}</h1>{!recoveryToken&&<div className="toggle">{['Вход','Первый вход'].map((s,i)=><button key={s} className={first===!!i?'on':''} onClick={()=>{toggle(!!i);fail('')}}>{s}</button>)}</div>}
+ <form key={String(first)+recoveryToken} onSubmit={async e=>{
   e.preventDefault();wait(true);fail('')
-  try{const r=await request('staff/login','',Object.fromEntries(new FormData(e.currentTarget)));session(r.token);D(today())}catch(e){fail(message(e))}finally{wait(false)}
+  try{const data=Object.fromEntries(new FormData(e.currentTarget));if(recoveryToken){await request('staff/password/reset','',{...data,token:recoveryToken});fail('Пароль изменён. Войдите с новым паролем.');window.history.replaceState({},'',window.location.pathname);return}const r=await request('staff/login','',data);session(r.token);D(today())}catch(e){fail(message(e))}finally{wait(false)}
  }}>
  <label>Почта сотрудника<input type="email" name="email" autoComplete="email" required/></label>
- {first&&<label>Код от владельца<input required name="code" autoComplete="off"/></label>}
- <label>{first?'Придумайте пароль':'Пароль'}<input type="password" required minLength={8} maxLength={128} name="password" autoComplete={first?'new-password':'current-password'} placeholder="Не менее 8 символов"/></label>
- {error&&<p role="alert">{error}</p>}<button disabled={busy} className="primary wide">{first?'Активировать кабинет':'Войти'}</button>
- <small>Для первого входа или сброса пароля получите одноразовый код у владельца.</small></form></article></div>
+ {!recoveryToken&&first&&<label>Код от владельца<input required name="code" autoComplete="off"/></label>}
+ <label>{recoveryToken?'Новый пароль':first?'Придумайте пароль':'Пароль'}<input type="password" required minLength={8} maxLength={128} name="password" autoComplete={first?'new-password':'current-password'} placeholder="Не менее 8 символов"/></label>
+ {error&&<p role="alert">{error}</p>}<button disabled={busy} className="primary wide">{recoveryToken?'Сохранить пароль':first?'Активировать кабинет':'Войти'}</button>
+ <small>Для первого входа получите одноразовый код у владельца.</small></form>{!first&&!recoveryToken&&<button className="link wide" onClick={()=>{const email=(document.querySelector('.owner.auth input[name=email]') as HTMLInputElement)?.value||'';wait(true);fail('');request('staff/password/request','',{email}).then(()=>fail('Если адрес привязан к активному кабинету, письмо со ссылкой отправлено.')).catch(e=>fail(message(e))).finally(()=>wait(false))}}>Забыли пароль?</button>}</article></div>
  return <div className="owner"><header><Brand/><button className="logout" onClick={async()=>{try{await request('staff/logout',token,{})}finally{session('');set(undefined);back()}}}>Выйти</button></header>
  <div className="myAgenda"><div className="row"><h1>Мои записи</h1><button onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button></div>
  <div className="daySelect"><button aria-label="Вчера" disabled={!day} onClick={()=>go(shift(day,-1))}><ChevronLeft/></button><input type="date" aria-label="День" value={day} onChange={e=>go(e.target.value)}/><button aria-label="Завтра" disabled={!day} onClick={()=>go(shift(day,1))}><ChevronRight/></button><button className="border" onClick={()=>{D(today());R(rev+1)}}>Сегодня</button></div>

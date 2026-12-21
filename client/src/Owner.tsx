@@ -21,9 +21,9 @@ import {Brand,site} from './Site'
 const brand=<Brand/>
 type Props={showServices:boolean,account:Account|null,set:(a:Account|null)=>void,back:()=>void,embedded?:boolean,login?:boolean,plan?:string,choose?:(id:string)=>void}
 export function Owner({account:a,set,back,showServices,embedded,login,plan,choose}:Props){
- const [extra,view]=useState(''),[access,permit]=useState(false),[staff,portal]=useState(false)
+ const [extra,view]=useState(''),[access,permit]=useState(false),[staff,portal]=useState(new URLSearchParams(window.location.search).get('recover')==='staff')
  const [services,tab]=useState(showServices),[share,show]=useState(false)
- const [reg,R]=useState(site.registration&&!login),[error,E]=useState(''),[busy,P]=useState(false),[draft,D]=useState<Employee|null>(null),[archive,H]=useState(false),[search,S]=useState(''),[confirm,C]=useState(false)
+ const [reg,R]=useState(site.registration&&!login),[error,E]=useState(''),[busy,P]=useState(false),[draft,D]=useState<Employee|null>(null),[archive,H]=useState(false),[search,S]=useState(''),[confirm,C]=useState(false),[recover,Rcv]=useState(new URLSearchParams(window.location.search).get('recover')==='owner')
  async function run(fn:()=>Promise<void>){E('');P(true);try{await fn()}catch(e:any){E(e.status?e.message:'Проверьте подключение и повторите попытку.')}finally{P(false)}}
  const warn=error&&<p role="alert">{error}</p>
  if(!a&&staff)return <StaffPortal back={()=>portal(false)}/>
@@ -37,7 +37,7 @@ export function Owner({account:a,set,back,showServices,embedded,login,plan,choos
  <label>Пароль<input type="password" name="password" minLength={8} maxLength={128} required autoComplete={reg?'new-password':'current-password'} placeholder="Не менее 8 символов"/></label>
  {warn}<button className="primary wide" disabled={busy}>{busy?'Подождите…':reg?'Создать кабинет':'Войти'}</button>
  <small>Прототип. Используйте тестовые данные и отдельный пароль. После обновления страницы потребуется новый вход.</small>
- </form>{!embedded&&<button className="link wide" onClick={()=>portal(true)}>Я сотрудник</button>}</article></div>
+ </form>{!reg&&<button className="link wide" type="button" onClick={()=>{E('');Rcv(true)}}>Забыли пароль?</button>}{recover&&<div className="veil"><article role="dialog"><div className="row"><h2>{new URLSearchParams(window.location.search).get('token')?'Новый пароль':'Восстановление пароля'}</h2><button aria-label="Закрыть" onClick={()=>{Rcv(false);E('')}}>×</button></div><form onSubmit={e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget));const token=new URLSearchParams(window.location.search).get('token')||'';run(async()=>{await request('account/password/'+(token?'reset':'request'),'',token?{...data,token}:data);E(token?'Пароль изменён. Войдите с новым паролем.':'Если адрес зарегистрирован, письмо со ссылкой отправлено.');if(token){window.history.replaceState({},'',window.location.pathname);Rcv(false)}})}}>{new URLSearchParams(window.location.search).get('token')?<label>Новый пароль<input type="password" name="password" minLength={8} maxLength={128} autoComplete="new-password" required/></label>:<label>Электронная почта<input type="email" name="email" autoComplete="email" required/></label>}{warn}<button className="primary wide" disabled={busy}>{busy?'Подождите…':new URLSearchParams(window.location.search).get('token')?'Сохранить пароль':'Отправить ссылку'}</button></form></article></div>}{!embedded&&<button className="link wide" onClick={()=>portal(true)}>Я сотрудник</button>}</article></div>
  const team=a.team.filter(e=>e.active!==archive),visible=team.filter(e=>(e.name+' '+e.role).toLowerCase().includes(search.trim().toLowerCase()))
  function edit(e:Employee,ask=false){E('');C(ask);D(e)}
  function save(u:Employee){run(async()=>{const result=await request('private/team',a!.token,u);set({...a!,team:result});D(null);S('');H(!u.active)})}
