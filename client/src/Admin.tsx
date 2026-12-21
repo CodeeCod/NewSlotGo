@@ -17,15 +17,16 @@ const brand=<Brand/>
 const msg=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
 const count=(o:Org)=>o.catalog.filter(s=>s.active).length
 export function Admin({entry,initialReady,back}:{entry:string,initialReady:boolean,back:()=>void}){
- const [token,session]=useState(''),[ready,state]=useState(initialReady),[code,apply]=useState(''),[loading,wait]=useState(false),[error,fail]=useState('')
+ const [token,session]=useState(()=>{try{return sessionStorage.getItem('slotgo_admin_token')||''}catch{return ''}}),[ready,state]=useState(initialReady),[code,apply]=useState(''),[loading,wait]=useState(false),[error,fail]=useState('')
  const [tab,T]=useState(0),[data,set]=useState<Omit<Data,'orgs'>&{pricing:Pricing,orgs:(Org&{plan:string})[]}>(),[search,Q]=useState(''),[id,select]=useState(0),[modal,M]=useState(''),[employee,person]=useState<Employee>(),[filter,H]=useState('all')
- function clear(){T(0);session('');set(undefined);select(0);Q('');M('');person(undefined);H('all')}
+ function clear(){T(0);session('');try{sessionStorage.removeItem('slotgo_admin_token')}catch{};set(undefined);select(0);Q('');M('');person(undefined);H('all')}
  async function run(fn:()=>Promise<void>){
  wait(true);fail('')
  try{await fn()}catch(e:any){if(e.status===401&&token)clear();fail(msg(e))}finally{wait(false)}
  }
  const api=(path:string,body?:unknown,t=token)=>request('admin/'+path,t,body)
  async function reload(t=token){set(await api('data',undefined,t))}
+ useEffect(()=>{if(!token)return;let active=true;reload(token).catch((e:any)=>{if(!active)return;if(e.status===401){try{sessionStorage.removeItem('slotgo_admin_token')}catch{};session('');state(true)}else fail(msg(e))});return()=>{active=false}},[])
  const alert=error&&<p role="alert">{error}</p>
  if(!data)return <div className="owner auth rootAuth"><header>{brand}<button onClick={back}><ArrowLeft/>Назад</button></header><article>
  <ShieldCheck className="adminMark"/><h1>Суперадминистратор</h1>
@@ -33,7 +34,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  <p>{ready?'Вход в панель управления платформой.':'Создайте заявку на первый административный аккаунт. Для доступа потребуется подтверждение на сервере.'}</p>
  <form onSubmit={e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));run(async()=>{
  const r=await request('platform/access','',{...f,create:!ready,entry})
- if(r.code)apply(r.code);else{await reload(r.token);session(r.token)}
+ if(r.code)apply(r.code);else{await reload(r.token);try{sessionStorage.setItem('slotgo_admin_token',r.token)}catch{};session(r.token)}
  })}}>
  <label>{ready?'Логин или почта администратора':'Почта администратора'}<input type={ready?'text':'email'} name="email" autoComplete="username" required/></label>
  <label>Пароль<input type="password" name="password" minLength={12} maxLength={128} required placeholder="Не менее 12 символов" autoComplete={ready?'current-password':'new-password'}/></label>
