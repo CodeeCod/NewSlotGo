@@ -26,6 +26,7 @@ function request(ip: string) {
 
 test('rate limit counters are isolated between middleware policies', () => {
   const strict = rateLimit({ windowMs: 60_000, max: 1 })
+  const separate = rateLimit({ windowMs: 60_000, max: 1 })
   const relaxed = rateLimit({ windowMs: 60_000, max: 2 })
   const req = request('198.51.100.41')
 
@@ -38,12 +39,16 @@ test('rate limit counters are isolated between middleware policies', () => {
   strict(req, blocked as unknown as Response, () => { nextCalls += 1 })
   assert.equal(blocked.statusCode, 429)
 
+  const separateRes = response()
+  separate(req, separateRes as unknown as Response, () => { nextCalls += 1 })
+  assert.equal(separateRes.statusCode, 200)
+
   for (let i = 0; i < 2; i += 1) {
     const res = response()
     relaxed(req, res as unknown as Response, () => { nextCalls += 1 })
     assert.equal(res.statusCode, 200)
   }
-  assert.equal(nextCalls, 3)
+  assert.equal(nextCalls, 4)
 })
 
 test('security headers are applied and framework fingerprint is removed', () => {
