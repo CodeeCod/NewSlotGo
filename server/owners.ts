@@ -153,11 +153,12 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  })()
  if(!created){res.status(409).send('Эта почта уже зарегистрирована. Войдите в кабинет.');return}
  row=get()
- }else if(!row||!timingSafeEqual(pass,row.pass)){res.status(401).send('Неверная почта или пароль.');return}
- if(access(row.id).blocked){res.status(403).send('Доступ приостановлен администратором.');return}
+ }else if(!row||!timingSafeEqual(pass,row.pass)){audit('Неудачный вход владельца',digest(email).slice(0,16));res.status(401).send('Неверная почта или пароль.');return}
+ if(access(row.id).blocked){audit('Заблокированная попытка входа владельца','№ '+row.id);res.status(403).send('Доступ приостановлен администратором.');return}
  if(reg)notify('register',row.id)
  const token=randomBytes(32).toString('hex')
  sql.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),row.id,Date.now()+12*3600000)
+ audit('Вход владельца','№ '+row.id)
  res.json({token,email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(row.id),team:team(row.id),branches:branches(row.id),catalog:catalog(row.id,row.biz)})
  })
  app.use('/api/private',(req,res,next)=>{
