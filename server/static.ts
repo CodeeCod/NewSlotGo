@@ -14,6 +14,11 @@ export function serveStatic(app: Express) {
 
   app.use(express.static(distPath));
 
+  app.get('/book/:slug', (_req, res) => {
+    res.set('Cache-Control', 'no-store')
+    res.sendFile(path.join(distPath, 'index.html'))
+  })
+
   app.get("/{*path}", (req, res) => {
     if(req.path.replace(/\/$/,'')!==adminEntry.path){res.sendStatus(404);return}
     res.set('Cache-Control','no-store')
