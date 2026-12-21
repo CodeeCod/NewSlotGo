@@ -13,14 +13,36 @@ import type {Employee,Branch,LoadRow} from '../shared/team'
 import {requestRecovery,resetPassword} from './recovery'
 import {audit} from './admin'
 
-sql.exec(`CREATE TABLE IF NOT EXISTS staff_avatars(account INTEGER NOT NULL,staff INTEGER NOT NULL,filename TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account,staff));\n CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
+sql.exec(`CREATE TABLE IF NOT EXISTS staff_avatars(account INTEGER NOT NULL,staff INTEGER NOT NULL,filename TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account,staff));
+ CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
  CREATE TABLE IF NOT EXISTS staff_login(staff INTEGER PRIMARY KEY, account INTEGER, email TEXT UNIQUE, invite TEXT, until INTEGER, salt TEXT, pass BLOB);
  CREATE TABLE IF NOT EXISTS staff_session(key TEXT PRIMARY KEY, account INTEGER, staff INTEGER, expires INTEGER)`)
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex')
 const derive=promisify(scrypt)
 const email=z.string().trim().toLowerCase().email().max(200)
 const staffId=z.number().int().positive()
-export function avatar(id:number,staff:number):string|null{\n const row=sql.prepare('SELECT filename FROM staff_avatars WHERE account=? AND staff=?').get(id,staff) as {filename:string}|undefined\n return row?'/avatars/'+row.filename:null\n}\nasync function saveAvatar(account:number,staff:number,data:unknown){\n if(typeof data!=='string'||data.length>4_200_000)throw Object.assign(new Error('Изображение должно быть не больше 3 МБ.'),{status:400})\n const match=/^data:image\/png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data)\n if(!match)throw Object.assign(new Error('Поддерживаются изображения PNG, JPEG и WebP.'),{status:400})\n const bytes=Buffer.from(match[2],'base64')\n if(bytes.length>3*1024*1024)throw Object.assign(new Error('Изображение должно быть не больше 3 МБ.'),{status:400})\n const ext=match[1]==='jpeg'?'jpg':match[1]\n const valid=ext==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):ext==='jpg'?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:bytes.subarray(0,4).toString()==='RIFF'&&bytes.subarray(8,12).toString()==='WEBP'\n if(!valid)throw Object.assign(new Error('Файл не является корректным изображением.'),{status:400})\n await fs.mkdir(avatarDir,{recursive:true})\n const filename=account+'-'+staff+'-'+randomUUID()+'.'+ext\n await fs.writeFile(path.join(avatarDir,filename),bytes,{flag:'wx',mode:0o644})\n const old=sql.prepare('SELECT filename FROM staff_avatars WHERE account=? AND staff=?').get(account,staff) as {filename:string}|undefined\n sql.prepare('INSERT INTO staff_avatars(account,staff,filename,updated) VALUES(?,?,?,?) ON CONFLICT(account,staff) DO UPDATE SET filename=excluded.filename,updated=excluded.updated').run(account,staff,filename,Date.now())\n if(old)await fs.unlink(path.join(avatarDir,old.filename)).catch(()=>{})\n return '/avatars/'+filename\n}\nexport function branches(id:number):Branch[]{
+export function avatar(id:number,staff:number):string|null{
+ const row=sql.prepare('SELECT filename FROM staff_avatars WHERE account=? AND staff=?').get(id,staff) as {filename:string}|undefined
+ return row?'/avatars/'+row.filename:null
+}
+async function saveAvatar(account:number,staff:number,data:unknown){
+ if(typeof data!=='string'||data.length>4_200_000)throw Object.assign(new Error('Изображение должно быть не больше 3 МБ.'),{status:400})
+ const match=/^data:image\/png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data)
+ if(!match)throw Object.assign(new Error('Поддерживаются изображения PNG, JPEG и WebP.'),{status:400})
+ const bytes=Buffer.from(match[2],'base64')
+ if(bytes.length>3*1024*1024)throw Object.assign(new Error('Изображение должно быть не больше 3 МБ.'),{status:400})
+ const ext=match[1]==='jpeg'?'jpg':match[1]
+ const valid=ext==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):ext==='jpg'?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:bytes.subarray(0,4).toString()==='RIFF'&&bytes.subarray(8,12).toString()==='WEBP'
+ if(!valid)throw Object.assign(new Error('Файл не является корректным изображением.'),{status:400})
+ await fs.mkdir(avatarDir,{recursive:true})
+ const filename=account+'-'+staff+'-'+randomUUID()+'.'+ext
+ await fs.writeFile(path.join(avatarDir,filename),bytes,{flag:'wx',mode:0o644})
+ const old=sql.prepare('SELECT filename FROM staff_avatars WHERE account=? AND staff=?').get(account,staff) as {filename:string}|undefined
+ sql.prepare('INSERT INTO staff_avatars(account,staff,filename,updated) VALUES(?,?,?,?) ON CONFLICT(account,staff) DO UPDATE SET filename=excluded.filename,updated=excluded.updated').run(account,staff,filename,Date.now())
+ if(old)await fs.unlink(path.join(avatarDir,old.filename)).catch(()=>{})
+ return '/avatars/'+filename
+}
+export function branches(id:number):Branch[]{
  const rows=sql.prepare('SELECT id,name,address,active FROM branches WHERE account=? ORDER BY id').all(id) as Branch[]
  if(!rows.some(b=>b.id===0))rows.unshift({id:0,name:'Основной филиал',address:'',active:true})
  return rows.map(b=>({...b,active:!!b.active}))
