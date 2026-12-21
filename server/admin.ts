@@ -26,7 +26,6 @@ const admin=()=>configuredAdmin??(sql.prepare('SELECT * FROM platform_admin WHER
 const login=z.object({email:z.string().trim().min(1).toLowerCase().max(200),password:z.string().min(12).max(128)})
 // Expire admin sessions on restart, including after changes of login or password.
 const scope=randomBytes(24).toString('hex')
-let recent:number[]=[]
 export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[],team:(id:number)=>Employee[]){
  app.get('/api/site',(_,res)=>res.json(publicSite))
  app.post('/api/platform/status',(req,res)=>{
@@ -37,9 +36,6 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  if(!isAdminEntry(req.body?.entry)){res.sendStatus(404);return}
  const create=req.body?.create===true,p=login.safeParse(req.body)
  if(!p.success||(create&&!z.string().email().safeParse(p.data.email).success)){res.status(400).send('Укажите логин и пароль длиной от 12 символов. Для заявки требуется почта.');return}
- recent=recent.filter(t=>Date.now()-t<60000)
- if(recent.length>=10){res.status(429).send('Повторите через минуту.');return}
- recent.push(Date.now())
  const row=admin(),salt=row?.salt||randomBytes(16).toString('hex')
  const hash=await derive(p.data.password,salt,64) as Buffer
  if(create&&!admin()){
