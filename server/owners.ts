@@ -21,11 +21,11 @@ const registration=credentials.extend({owner:name,company:name,biz:z.number().in
 const hour=z.number().int().min(540).max(1200).multipleOf(30)
 
  const designSchema=z.object({
-  template:z.enum(['classic','minimal','bold']),primary:z.string().regex(/^#[0-9a-fA-F]{6}$/),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),text:z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  template:z.enum(['classic','minimal','bold']),font:z.enum(['inter','system','serif']),primary:z.string().regex(/^#[0-9a-fA-F]{6}$/),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),text:z.string().regex(/^#[0-9a-fA-F]{6}$/),
   logo:z.string().max(500),cover:z.string().max(500),title:z.string().trim().max(80),description:z.string().trim().max(500),welcome:z.string().trim().max(140),
   showPrices:z.boolean(),showServices:z.boolean(),showStaff:z.boolean(),showContacts:z.boolean(),sectionOrder:z.enum(['services-first','staff-first'])
  }).superRefine((v,ctx)=>{for(const key of ['logo','cover'] as const){if(v[key]&&!/^https:\/\//i.test(v[key]))ctx.addIssue({code:'custom',path:[key],message:'Use HTTPS image URLs'})}})
- const defaultDesign={template:'classic',primary:'#2563eb',background:'#f5f6f8',text:'#172033',logo:'',cover:'',title:'',description:'',welcome:'Выберите услугу и удобное время',showPrices:true,showServices:true,showStaff:true,showContacts:true,sectionOrder:'services-first'}
+ const defaultDesign={template:'classic',font:'inter',primary:'#2563eb',background:'#f5f6f8',text:'#172033',logo:'',cover:'',title:'',description:'',welcome:'Выберите услугу и удобное время',showPrices:true,showServices:true,showStaff:true,showContacts:true,sectionOrder:'services-first'}
 
 const member=z.object({id:z.number().int().nonnegative(),name,role:name,days:z.array(z.number().int().min(0).max(6)).min(1).max(7),from:hour,to:hour,active:z.boolean()}).refine(u=>u.to>u.from)
 sql.exec(`CREATE TABLE IF NOT EXISTS owners(id INTEGER PRIMARY KEY,email TEXT UNIQUE,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB);
