@@ -101,6 +101,23 @@ test('parallel booking, branch isolation, move and cancellation', async () => {
   assert.equal(moved.status, 200);
   assert.equal((await moved.json() as { start: number }).start, 690);
 
+  // A failed reschedule must leave the original appointment untouched.
+  const blockerResponse = await api('/api/private/visits', {
+    id: 0, biz: 0, staff: staffA, service: 0, start: 780,
+    day, name: 'Занятый интервал', phone: '+79991234567', cancel: false,
+  }, token);
+  assert.equal(blockerResponse.status, 200);
+  const blocker = await blockerResponse.json() as { id: number };
+  const rejectedMove = await api('/api/private/visits', {
+    id: appointment.id, biz: 0, staff: staffA, service: 0, start: 780,
+    day, name: 'Запись для переноса', phone: '+79991234567', cancel: false,
+  }, token);
+  assert.equal(rejectedMove.status, 409);
+  const afterRejectedMove = await api('/api/private/visits', undefined, token);
+  const unchangedRows = await afterRejectedMove.json() as Array<{ id: number; start: number }>;
+  assert.ok(unchangedRows.some((row) => row.id === appointment.id && row.start === 690));
+  assert.ok(unchangedRows.some((row) => row.id === blocker.id && row.start === 780));
+
   const cancelled = await api('/api/private/visits', {
     id: appointment.id, biz: 0, staff: staffA, service: 0, start: 690,
     day, name: 'Запись для переноса', phone: '+79991234567', cancel: true,
