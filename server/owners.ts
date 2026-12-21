@@ -109,7 +109,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  res.json(available(id,biz,day,staff,service))
  })
  app.post('/api/book/:slug',(req,res)=>{
- const {id,biz}=res.locals
+ const {id,biz}=res.locals.org
  const key=req.get('Idempotency-Key')||''
  if(!/^[A-Za-z0-9._:-]{16,128}$/.test(key)){res.status(400).send('Для бронирования требуется корректный ключ идемпотентности.');return}
  const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(22).regex(/^\+?[0-9 ()-]+$/).refine(s=>/^\d{10,15}$/.test(s.replace(/\D/g,''))),start:z.number().int()}).safeParse(req.body)
@@ -344,6 +344,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(u.id&&!rows.some(r=>r.id===u.id))return {status:409 as const,message:undefined}
   if(cancel&&u.id){
    sql.prepare('DELETE FROM appointments WHERE account=? AND id=?').run(id,u.id)
+   enqueueNotification('cancelled',id,u.day+' '+time(u.start)+' МСК')
    return {status:200 as const,visit:u,event:'cancelled' as const}
   }
   if(!service||(!service.active&&!rows.some(r=>r.id===u.id&&r.service===u.service)))return {status:422 as const,message:'Услуга больше не доступна. Обновите прайс, войдя заново.'}
@@ -352,10 +353,11 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(u.biz!==biz||!/^[0-9]{10,15}$/.test(u.phone.replace(/\D/g,''))||u.day<today()||u.day===today()&&u.start<=minute()||!working(employee,u.day,u.start,service.minutes)||rows.some(r=>r.id!==u.id&&r.staff===u.staff&&r.day===u.day&&r.start<end(u)&&end(r)>u.start))return {status:409 as const,message:undefined}
   if(u.id)sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify(u),id,u.id)
   else u.id=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify(u)).lastInsertRowid)
-  return {status:200 as const,visit:u,event:p.data.id?'changed' as const:'created' as const}
+  const event=p.data.id?'changed' as const:'created' as const
+  enqueueNotification(event,id,u.day+' '+time(u.start)+' МСК')
+  return {status:200 as const,visit:u,event}
  }).immediate()
  if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
- notify(result.event,id,result.visit.day+' '+time(result.visit.start)+' МСК')
  res.json(result.visit)
  })
 }
