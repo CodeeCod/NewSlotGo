@@ -8,8 +8,8 @@ import type {Account,Branch} from '@shared/team'
 import {profiles,time,today,shift} from '@shared/model'
 type Page={slug:string,enabled:boolean,paused:boolean,restricted:boolean}
 
-type BookingDesign={template:'classic'|'minimal'|'bold',primary:string,background:string,text:string,logo:string,cover:string,title:string,description:string,welcome:string,showPrices:boolean,showServices:boolean,showStaff:boolean,showContacts:boolean,sectionOrder:'services-first'|'staff-first'}
-const defaultDesign:BookingDesign={template:'classic',primary:'#2563eb',background:'#f5f6f8',text:'#172033',logo:'',cover:'',title:'',description:'',welcome:'Выберите услугу и удобное время',showPrices:true,showServices:true,showStaff:true,showContacts:true,sectionOrder:'services-first'}
+type BookingDesign={template:'classic'|'minimal'|'bold',font:'inter'|'system'|'serif',primary:string,background:string,text:string,logo:string,cover:string,title:string,description:string,welcome:string,showPrices:boolean,showServices:boolean,showStaff:boolean,showContacts:boolean,sectionOrder:'services-first'|'staff-first'}
+const defaultDesign:BookingDesign={template:'classic',font:'inter',primary:'#2563eb',background:'#f5f6f8',text:'#172033',logo:'',cover:'',title:'',description:'',welcome:'Выберите услугу и удобное время',showPrices:true,showServices:true,showStaff:true,showContacts:true,sectionOrder:'services-first'}
 const templates:Record<BookingDesign['template'],Partial<BookingDesign>>={
  classic:{primary:'#2563eb',background:'#f5f6f8',text:'#172033'},
  minimal:{primary:'#334155',background:'#ffffff',text:'#111827'},
@@ -26,6 +26,7 @@ function DesignEditor({value,onChange,onSave,onPublish,busy,publishing}:{value:B
    <label style={{flex:1,minWidth:130}}>Фон<input type="color" value={value.background} onChange={e=>patch({background:e.target.value})}/></label>
    <label style={{flex:1,minWidth:130}}>Цвет текста<input type="color" value={value.text} onChange={e=>patch({text:e.target.value})}/></label>
   </div>
+  <label>Шрифт<select value={value.font} onChange={e=>patch({font:e.target.value as BookingDesign['font']})}><option value="inter">Inter</option><option value="system">Системный</option><option value="serif">С засечками</option></select></label>
   <label>Логотип — URL изображения<input value={value.logo} maxLength={500} onChange={e=>patch({logo:e.target.value})} placeholder="https://example.com/logo.png"/></label>
   <label>Обложка — URL изображения<input value={value.cover} maxLength={500} onChange={e=>patch({cover:e.target.value})} placeholder="https://example.com/cover.jpg"/></label>
   <label>Заголовок страницы<input value={value.title} maxLength={80} onChange={e=>patch({title:e.target.value})} placeholder="Название организации"/></label>
@@ -130,7 +131,7 @@ export function Booking({slug}:{slug:string}){
  const limit=shift(today(),90)
  const servicePicker=design.showServices&&<><h2>Услуга</h2>{services.map((s,i)=><button className={'pick '+(i===si?'picked':'')} type="button" key={s.id} aria-pressed={i===si} onClick={()=>{if(i!==si){S(i);P(0);reset()}}}><span>{s.name}<small>{s.minutes} мин</small></span><b>{design.showPrices?money(s.price):''}</b>{i===si&&<Check/>}</button>)}</>
  const staffPicker=design.showStaff&&<><h2>{profiles[info.biz].post?'Мастер или пост':'Специалист'}</h2><div className="people">{service?.people.filter(e=>e.branch===branch?.id).map((u,i)=><button type="button" key={u.id} className={'pick '+(i===pi?'picked':'')} onClick={()=>{if(i!==pi){P(i);reset()}}}><span>{u.name}<small>{u.role}</small></span>{pi===i&&<Check/>}</button>)}</div></>
- return <div className={'guest booking-'+design.template} style={{background:design.background,color:design.text,'--booking-primary':design.primary} as React.CSSProperties}><div className="guestTop">{design.logo?<img src={design.logo} alt="Логотип" style={{maxHeight:48,maxWidth:150,objectFit:'contain'}}/>:logo}<span>Онлайн-запись</span></div>
+ return <div className={'guest booking-'+design.template} style={{background:design.background,color:design.text,fontFamily:design.font==='serif'?'Georgia,serif':design.font==='system'?'system-ui,sans-serif':'Inter,system-ui,sans-serif','--booking-primary':design.primary} as React.CSSProperties}><div className="guestTop">{design.logo?<img src={design.logo} alt="Логотип" style={{maxHeight:48,maxWidth:150,objectFit:'contain'}}/>:logo}<span>Онлайн-запись</span></div>
  {design.cover&&<img src={design.cover} alt="Обложка" style={{width:'100%',maxHeight:220,objectFit:'cover',borderRadius:16,marginBottom:18}}/>}<h1>{design.title||info.company}</h1>{design.welcome&&<p>{design.welcome}</p>}{design.description&&<p>{design.description}</p>}
  {branch&&<div className="branchChoice">{!done&&info.branches.length>1?<label>Филиал<select value={location} onChange={e=>{pick(+e.target.value);S(0);P(0);reset()}}>{info.branches.map((b,i)=><option key={b.id} value={i}>{b.name}{design.showContacts&&b.address?' · '+b.address:''}</option>)}</select></label>:<b>{branch.name}</b>}{branch.address&&design.showContacts&&<p>{branch.address}</p>}</div>}
  {!service||!person?<div className="paper">Пока нет доступных услуг. Свяжитесь с организацией.</div>:done?<div className="paper successBox"><CalendarCheck/><h2>Вы записаны</h2>{summary}<button className="border wide" onClick={()=>{F(false);reset()}}>Записаться ещё</button></div>:
