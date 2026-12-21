@@ -70,7 +70,7 @@ function Calendar({a,manage,home}:{a:Account|null,manage:(s?:boolean)=>void,home
  const change=(n:number)=>{const d=new Date(month);d.setUTCMonth(d.getUTCMonth()+n);M(iso(d))}
  const first=shift(month,-((new Date(month).getUTCDay()+6)%7))
  const rows=data.filter(r=>r.biz===biz&&r.day===day&&shown.includes(r.staff)&&(branch<0||(r.branch??0)===branch)).sort((a,b)=>a.start-b.start)
- const clientBookings=v.phone?data.filter(r=>r.id!==v.id&&r.phone.replace(/\\D/g,'')===v.phone.replace(/\\D/g,'')&&(r.day>today()||r.day===today()&&r.start>=minute())).sort((x,y)=>x.day.localeCompare(y.day)||x.start-y.start):[]
+ const clientBookings=v.phone?data.filter(r=>r.id!==v.id&&r.phone.replace(/\D/g,'')===v.phone.replace(/\D/g,'')&&(r.day>today()||r.day===today()&&r.start>=minute())).sort((x,y)=>x.day.localeCompare(y.day)||x.start-y.start):[]
  const free=(u:Visit,t:number)=>!!items[u.service]&&assigned(items[u.service],u.staff)&&work(u.staff,u.day,t,length(u))&&u.day>=today()&&(u.day!==today()||t>minute())&&t+length(u)<=1200&&!data.some(r=>r.id!==u.id&&r.biz===biz&&r.day===u.day&&r.staff===u.staff&&r.start<t+length(u)&&end(r)>t)
  const slots=choices.some(s=>s.id===v.service)&&specialists.includes(v.staff)?times.filter(t=>free(v,t)):[]
  function open(mode:string,staff=shown[0],start=-1){
