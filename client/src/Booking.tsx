@@ -1,7 +1,8 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import QRCode from 'qrcode'
 import {CalendarCheck,Check,ChevronLeft,ChevronRight,Copy,Download,Eye,Link2,Store} from 'lucide-react'
 import {request} from './Owner'
+import {API_BASE} from './lib/queryClient'
 import {site,Brand} from './Site'
 import type {Account,Branch} from '@shared/team'
 import {profiles,time,today,shift} from '@shared/model'
@@ -76,7 +77,7 @@ export function BookingSettings({a}:{a:Account}){
 export function Booking({slug}:{slug:string}){
  const api='book/'+encodeURIComponent(slug)
  const [info,set]=useState<Info>(),[si,S]=useState(0),[pi,P]=useState(0),[day,D]=useState(today),[start,T]=useState(-1),[times,L]=useState<number[]|null>(null),[error,E]=useState(''),[busy,B]=useState(false),[done,F]=useState(false),[rev,R]=useState(0)
- const [location,pick]=useState(0)
+ const [location,pick]=useState(0),idempotency=useRef<string|null>(null)
  const branch=info?.branches[location]
  const services=info?.services.filter(s=>s.people.some(e=>e.branch===branch?.id))||[]
  const service=services[si],person=service?.people.filter(e=>e.branch===branch?.id)[pi]
@@ -88,7 +89,7 @@ export function Booking({slug}:{slug:string}){
  request(api+'/times?day='+day+'&staff='+person.id+'&service='+service.id).then(t=>{if(current)L(t)}).catch(e=>{if(current){L([]);E(e.status===404?e.message:'Не удалось загрузить время. Обновите страницу.')}})
  return ()=>{current=false}
  },[day,service,person,rev,done])
- function reset(){T(-1);L(null);E('')}
+ function reset(){idempotency.current=null;T(-1);L(null);E('')}
  const logo=<Brand/>
  if(!info)return <div className="guest">{logo}<p>{error||'Загрузка…'}</p></div>
  const summary=service&&person&&<div className="recap"><b>{service.name}</b><p>{person.name} · {person.role}</p><p>{pretty(day)}{start>=0?' · '+time(start)+' – '+time(start+service.minutes)+' МСК':''}</p><div className="row"><span>{service.minutes} мин</span><strong>{money(service.price)}</strong></div></div>
@@ -101,8 +102,14 @@ export function Booking({slug}:{slug:string}){
  e.preventDefault();if(busy||!times?.includes(start))return
  const fields=Object.fromEntries(new FormData(e.currentTarget))
  B(true);E('')
- try{await request(api,'',{...fields,branch:branch?.id,service:service.id,staff:person.id,day,start});F(true);window.scrollTo(0,0)}
- catch(e:any){if(e.status===409){T(-1);R(rev+1)}E(e.status?e.message:'Проверьте подключение к сети.')}finally{B(false)}
+ try{
+  const key=idempotency.current||(idempotency.current=crypto.randomUUID())
+  const response=await fetch(API_BASE+'/api/'+api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
+   body:JSON.stringify({...fields,branch:branch?.id,service:service.id,staff:person.id,day,start})})
+  if(!response.ok)throw Object.assign(new Error(await response.text()),{status:response.status})
+  await response.json();idempotency.current=null;F(true);window.scrollTo(0,0)
+ }
+ catch(e:any){if(e.status===409){idempotency.current=null;T(-1);R(rev+1)}E(e.status?e.message:'Проверьте подключение к сети.')}finally{B(false)}
  }}>
  <fieldset disabled={busy} className="paper">
  <h2>Услуга</h2>
@@ -114,9 +121,9 @@ export function Booking({slug}:{slug:string}){
  {!times?<p>Ищем свободное время…</p>:!times.length?<p>Свободного времени нет. Выберите другую дату или специалиста.</p>:<div className="slots">{times.map(t=><button key={t} type="button" className={t===start?'active':'border'} onClick={()=>{T(t);E('')}}>{time(t)}</button>)}</div>}
  </fieldset>
  <fieldset disabled={busy} className="paper contact"><h2>Ваша запись</h2>{summary}
- <label>Ваше имя<input required name="name" maxLength={60} autoComplete="name" placeholder="Имя"/></label>
- <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} placeholder="+7 000 000-00-00"/></label>
- {profiles[info.biz].detail&&<label>{profiles[info.biz].detail} (необязательно)<input name="detail" maxLength={160} placeholder={profiles[info.biz].example}/></label>}
+ <label>Ваше имя<input required name="name" maxLength={60} autoComplete="name" placeholder="Имя" onChange={()=>{idempotency.current=null}}/></label>
+ <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} placeholder="+7 000 000-00-00" onChange={()=>{idempotency.current=null}}/></label>
+ {profiles[info.biz].detail&&<label>{profiles[info.biz].detail} (необязательно)<input name="detail" maxLength={160} placeholder={profiles[info.biz].example} onChange={()=>{idempotency.current=null}}/></label>}
  <small>Прототип. Используйте тестовое имя и телефон из 10–15 цифр.</small>
  {error&&<p role="alert">{error}</p>}
  <button className="primary wide" disabled={busy||!times?.includes(start)}>{busy?'Сохраняем…':'Подтвердить запись'}</button>
