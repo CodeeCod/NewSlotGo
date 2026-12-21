@@ -266,6 +266,18 @@ test('owner registration, authentication, workspace and public booking flow', as
       visit.name === payload.name && visit.day === appointmentDay && visit.staff === staffId));
   });
 
+  await t.test('owner cannot create an overlapping appointment', async () => {
+    const payload = {
+      id: 0, biz: 0, staff: staffId, service: 0, start: 600,
+      day: appointmentDay, name: 'Проверка конфликта',
+      phone: '+79991234567', cancel: false,
+    };
+    const response = await api('/api/private/visits', {
+      ...json(payload), headers: ownerHeaders,
+    });
+    assert.equal(response.status, 409);
+  });
+
   await t.test('logs out the owner and revokes the private session', async () => {
     const logout = await api('/api/private/logout', {
       method: 'POST', headers: ownerHeaders,
