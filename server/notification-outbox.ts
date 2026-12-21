@@ -15,7 +15,7 @@ type Delivery = (message: OutboxMessage, company: string) => Promise<void>
 type Logger = (event: string, detail?: string) => void
 
 export function createNotificationOutbox(
-  db: Database,
+  db: InstanceType<typeof Database>,
   deliver: Delivery,
   record: Logger = () => {},
 ) {
