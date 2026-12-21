@@ -105,3 +105,26 @@ export async function sendRecoveryMail(to:string,link:string){
   text:['Получен запрос на восстановление пароля.', 'Чтобы задать новый пароль, откройте ссылку:',link,'Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали восстановление, просто проигнорируйте письмо.'].join('\\n')
  })
 }
+
+export async function sendStaffInvitationMail(to:string,company:string,employee:string,code:string){
+ const setting=read()
+ if(!setting)throw Error('SMTP is not configured')
+ const smtp=await transport(setting.config,setting.secret)
+ try{
+  await smtp.sendMail({
+   from:setting.config.from,to,
+   subject:publicSite.name+' · Приглашение в команду',
+   text:[
+    'Здравствуйте, '+employee+'!',
+    '',
+    'Организация «'+company+'» приглашает вас в команду.',
+    'Код для первого входа: '+code,
+    '',
+    'Чтобы активировать доступ: откройте '+publicSite.name+', выберите «Я сотрудник» и укажите свою почту, придумайте пароль и введите код приглашения.',
+    'Код действует 24 часа и может быть использован один раз.',
+    '',
+    'Если вы не ожидали приглашение, проигнорируйте это письмо.'
+   ].join('\n')
+  })
+ }finally{smtp.close()}
+}
