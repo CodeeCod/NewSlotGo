@@ -21,7 +21,7 @@ function response() {
 }
 
 function request(ip: string) {
-  return { ip, socket: {} } as unknown as Request
+  return { ip, secure: false, socket: {} } as unknown as Request
 }
 
 test('rate limit counters are isolated between middleware policies', () => {
@@ -64,5 +64,22 @@ test('security headers are applied and framework fingerprint is removed', () => 
   assert.equal(headers.get('x-frame-options'), 'DENY')
   assert.equal(headers.get('x-content-type-options'), 'nosniff')
   assert.equal(headers.get('referrer-policy'), 'strict-origin-when-cross-origin')
+  assert.match(headers.get('content-security-policy') || '', /script-src 'self'/)
+  assert.match(headers.get('content-security-policy') || '', /frame-ancestors 'none'/)
+  assert.match(headers.get('content-security-policy') || '', /object-src 'none'/)
+  assert.equal(headers.get('cross-origin-opener-policy'), 'same-origin')
+  assert.equal(headers.has('strict-transport-security'), false)
   assert.equal(headers.has('x-powered-by'), false)
+})
+
+
+test('HSTS is emitted only for requests Express identifies as HTTPS', () => {
+  const headers = new Map<string, string>()
+  const res = {
+    setHeader(name: string, value: string) { headers.set(name.toLowerCase(), value) },
+    removeHeader(name: string) { headers.delete(name.toLowerCase()) },
+  }
+  const req = { ip: '198.51.100.43', secure: true, socket: {} } as unknown as Request
+  securityHeaders()(req, res as unknown as Response, () => {})
+  assert.equal(headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains')
 })
