@@ -76,14 +76,34 @@ after(async () => {
 async function openPage() {
   const context = await browser.newContext();
   const current = await context.newPage();
+  const diagnostics: string[] = [];
+  current.on('pageerror', (error) => diagnostics.push('pageerror: ' + error.message));
+  current.on('console', (message) => {
+    if (message.type() === 'error') diagnostics.push('console: ' + message.text());
+  });
+  current.on('requestfailed', (request) => diagnostics.push(
+    'request failed: ' + request.method() + ' ' + request.url() + ' ' + (request.failure()?.errorText || '')
+  ));
   await current.goto(baseUrl, { waitUntil: 'networkidle' });
-  return { context, page: current };
+  return { context, page: current, diagnostics };
+}
+
+async function waitForLanding(current: Page, diagnostics: string[]) {
+  const heading = current.getByRole('heading', { name: /онлайн-запись/i });
+  const retry = current.getByRole('button', { name: /не удалось загрузить параметры сайта/i });
+  await Promise.race([
+    heading.waitFor({ timeout: 15_000 }).catch(() => undefined),
+    retry.waitFor({ timeout: 15_000 }).catch(() => undefined),
+  ]);
+  if (await heading.isVisible().catch(() => false)) return;
+  throw new Error('Landing did not render. Body: ' + (await current.locator('body').innerText()) +
+    '\\nBrowser diagnostics: ' + diagnostics.join('\\n'));
 }
 
 test('landing page opens the owner login and displays validation feedback', async () => {
-  const { context, page: current } = await openPage();
+  const { context, page: current, diagnostics } = await openPage();
   try {
-    await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
+    await waitForLanding(current, diagnostics);
     await current.getByRole('button', { name: 'Войти' }).first().click();
     await current.getByRole('heading', { name: 'Кабинет владельца' }).waitFor();
     await current.getByLabel('Электронная почта').fill('missing.owner@example.test');
