@@ -23,15 +23,17 @@ export default function App(){
   if(!a?.token)return
   let active=true
   request('private/me',a.token).then(data=>{
-   if(active){const refreshed={...a,...data,token:a.token};localStorage.setItem('slotgo_account',JSON.stringify(refreshed));set(refreshed)}
+   if(active){const refreshed={...a,...data,token:a.token};set(refreshed);try{localStorage.setItem('slotgo_account',JSON.stringify(refreshed))}catch{}}
   }).catch((error:any)=>{
    if(active&&error.status===401){localStorage.removeItem('slotgo_account');localStorage.removeItem('slotgo_token');set(null)}
   })
   return ()=>{active=false}
  },[])
  function update(u:Account|null){
-   if(u){localStorage.setItem('slotgo_token',u.token);localStorage.setItem('slotgo_account',JSON.stringify(u))}
-   else{localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}
+   try{
+    if(u){localStorage.setItem('slotgo_token',u.token);localStorage.setItem('slotgo_account',JSON.stringify(u))}
+    else{localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}
+   }catch{}
    if(a&&u){queryClient.clear();set(u);return}
    queryClient.clear();set(u);preview(false);tab(false);O(!!u);window.scrollTo(0,0)
  }
