@@ -12,13 +12,10 @@ sql.exec(`CREATE TABLE IF NOT EXISTS password_resets(token TEXT PRIMARY KEY,kind
 const emailSchema=z.string().trim().toLowerCase().email().max(200)
 const passwordSchema=z.string().min(8).max(128)
 
-function origin(req:Request){
- const value=publicSite.url||req.get('origin')||req.get('referer')||`${req.protocol}://${req.get('host')||''}`
- try{
-  const u=new URL(value)
-  if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return ''
-  return u.origin
- }catch{return ''}
+// Never derive a password-reset destination from Host, Origin, or Referer:
+// those request headers can be supplied by an attacker.
+function origin(_req:Request){
+ return publicSite.url
 }
 export async function requestRecovery(req:Request,email:string,kind:'owner'|'staff',account:number,staff:number|null){
  const token=randomBytes(32).toString('hex')
