@@ -12,6 +12,7 @@ import type {Visit} from '../shared/schema'
 import type {Employee,Branch,LoadRow} from '../shared/team'
 import {requestRecovery,resetPassword} from './recovery'
 import {audit} from './admin'
+import {sendStaffInvitationMail} from './mail'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS staff_avatars(account INTEGER NOT NULL,staff INTEGER NOT NULL,filename TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account,staff));
  CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
@@ -107,7 +108,14 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
    revoke(u.staff)
    sql.prepare('INSERT INTO staff_login(account,staff,email,invite,until) VALUES(?,?,?,?,?)').run(id,u.staff,u.email,hash(code),Date.now()+86400000)
   }).immediate()
-  res.json({list:directory(id),code})
+  let mailSent=false
+  try{
+   const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'Организация'
+   const employee=team(id).find(e=>e.id===u.staff)?.name||'сотрудник'
+   await sendStaffInvitationMail(u.email,company,employee,code)
+   mailSent=true
+  }catch{audit('Не удалось отправить приглашение сотруднику','№ '+id+' / сотрудник '+u.staff)}
+  res.json({list:directory(id),code,mailSent})
  })
  app.post('/api/staff/password/request',async(req,res)=>{
   const p=z.object({email}).safeParse(req.body)
