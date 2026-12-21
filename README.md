@@ -33,14 +33,13 @@
 Нужны Node.js 20 и npm. В терминале из корня репозитория:
 
 ```sh
-cd slot
 npm ci
 cp -n .env.example .env
 chmod 600 .env
 npm run dev
 ```
 
-Откройте [SlotGo на localhost](http://localhost:5000). Для другого порта задайте переменную окружения `PORT`. Сервер автоматически создаст локальную базу SQLite в `slot/data.db` и заполнит демокалендарь примерами.
+Откройте [SlotGo на localhost](http://localhost:5000). Для другого порта задайте переменную окружения `PORT`. Сервер автоматически создаст локальную базу SQLite в `data.db` и заполнит демокалендарь примерами.
 
 Если на macOS старая версия выдаёт `listen ENOTSUP`, обновите код командой `git pull --ff-only origin main` и повторите запуск. Пересоздавать `.env` не нужно. Если порт 5000 занят (`EADDRINUSE`), запустите `PORT=5050 npm run dev` и откройте [SlotGo на порту 5050](http://localhost:5050).
 
@@ -85,7 +84,7 @@ npm start
 - `client`: интерфейс на React и TypeScript.
 - `server`: Express, регистрация, расписания и SQLite.
 - `shared`: общие модели, услуги и правила доступности.
-- `slot/FLOWS.md`: сценарии проверки прототипа.
+- `FLOWS.md`: сценарии проверки прототипа.
 
 ## Публичная страница
 
