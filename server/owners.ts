@@ -173,7 +173,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!owner){res.sendStatus(401);return}
  res.json({...owner,plan:assignedPlan(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
  })
- app.post('/api/private/password',(req,res)=>{
+ app.post('/api/private/password',async(req,res)=>{
  const parsed=z.object({currentPassword:z.string().min(1).max(128),password:z.string().min(8).max(128)}).safeParse(req.body)
  if(!parsed.success){res.status(400).send('Новый пароль должен содержать от 8 до 128 символов.');return}
  const id=res.locals.id
