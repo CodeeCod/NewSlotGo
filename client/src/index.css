@@ -51,3 +51,5 @@ section{min-width:0;flex:1;display:flex;flex-direction:column}.toolbar{gap:14px;
 /* Stage 4: make the selected appointment clear before saving. */
 .booking-summary{margin:8px 0 14px;padding:10px 12px;border:1px solid #dcd7ff;border-radius:10px;background:#f7f5ff;color:#4434a8;font-size:13px;font-weight:550}
 .slots button[aria-pressed="true"]{box-shadow:0 0 0 2px #c9c1ff inset}
+
+.client-bookings{display:grid;gap:8px;margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fafaff}.client-bookings>strong{font-size:13px}.client-bookings>div{display:grid;gap:3px;padding-top:7px;border-top:1px solid var(--line)}.client-bookings span{font-weight:600}.client-bookings small{color:var(--gray)}
