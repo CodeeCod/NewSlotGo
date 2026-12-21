@@ -104,11 +104,11 @@ test('landing page opens the owner login and displays validation feedback', asyn
   const { context, page: current, diagnostics } = await openPage();
   try {
     await waitForLanding(current, diagnostics);
-    await current.getByRole('button', { name: 'Войти' }).first().click();
+    await current.getByRole('button', { name: 'Войти', exact: true }).first().click();
     await current.getByRole('heading', { name: 'Кабинет владельца' }).waitFor();
     await current.getByLabel('Электронная почта').fill('missing.owner@example.test');
     await current.getByLabel('Пароль').fill('Wrong-password-2026');
-    await current.getByRole('button', { name: 'Войти' }).last().click();
+    await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
     await current.getByRole('alert').waitFor();
     assert.match(await current.getByRole('alert').innerText(), /невер|пользователь|парол/i);
   } finally {
