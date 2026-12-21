@@ -44,3 +44,8 @@
 .ownerSettings form label{margin:0 0 16px}
 .ownerSettings form button{margin-top:4px}
 @media(max-width:760px){.ownerSettings .settingsCard{padding:18px}.ownerSettings .settingsCard article{padding:0}}
+
+/* Employee profile photos */
+.staffAvatar{object-fit:cover;overflow:hidden}
+.avatarUpload{display:inline-flex;align-items:center;justify-content:center;gap:5px;margin:0;padding:7px 10px;border:1px solid var(--line);border-radius:8px;color:var(--blue);font-size:12px;cursor:pointer;white-space:nowrap}
+.avatarUpload input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
