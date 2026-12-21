@@ -176,6 +176,14 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!owner){res.sendStatus(401);return}
  res.json({...owner,plan:assignedPlan(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
  })
+ app.post('/api/private/profile',(req,res)=>{
+ const parsed=z.object({owner:name,company:name}).safeParse(req.body)
+ if(!parsed.success){res.status(400).send('Укажите имя владельца и название организации.');return}
+ const {owner,company}=parsed.data,id=res.locals.id
+ sql.prepare('UPDATE owners SET owner=?,company=? WHERE id=?').run(owner,company,id)
+ audit('Изменены данные организации','№ '+id)
+ res.json({owner,company})
+ })
  app.post('/api/private/logout',(_,res)=>{sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key);res.json(true)})
  workspace(app,team,visits,catalog,id=>!!access(id).blocked)
  app.get('/api/private/page',(_,res)=>res.json(page(res.locals.id)))
