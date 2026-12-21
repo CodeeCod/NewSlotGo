@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { ErrorBoundary } from "./ErrorBoundary";
 import "./index.css";
 import "./owner.css";
 import "./booking.css";
@@ -15,7 +16,7 @@ const preview=document.querySelector<HTMLMetaElement>('meta[name="slotgo-entry"]
 const path=preview||((location.pathname.endsWith('/index.html')||location.pathname.endsWith('/')&&location.pathname.includes('/proxy/'))?'/':location.pathname)
 function calendar(){
  document.title=site.name+' · Онлайн-запись для бизнеса'
- root.render(<App/>)
+ root.render(<ErrorBoundary><App/></ErrorBoundary>)
 }
 function start(){
  loadSite().then(async()=>{
@@ -24,10 +25,10 @@ function start(){
  const status=await request('platform/status','',{entry})
  const {Admin}=await import('./Admin')
  document.title=site.name+' · Суперадминистратор'
- root.render(<Admin entry={entry} initialReady={status.ready} back={()=>preview?calendar():location.assign('/')}/>)
+ root.render(<ErrorBoundary><Admin entry={entry} initialReady={status.ready} back={()=>preview?calendar():location.assign('/')}/></ErrorBoundary>)
  }else if(slug!==null){
  document.title=site.name+' · Онлайн-запись'
- root.render(<Booking slug={slug}/>)
+ root.render(<ErrorBoundary><Booking slug={slug}/></ErrorBoundary>)
  }else calendar()
  }).catch(e=>root.render(e.status===404?<p>Страница не найдена.</p>:<button className="wide" onClick={start}>Не удалось загрузить параметры сайта. Повторить</button>))
 }

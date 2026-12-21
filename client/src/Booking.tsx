@@ -12,8 +12,10 @@ const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateS
 const pretty=(day:string)=>date(day,{day:'numeric',month:'long',weekday:'short'})
 export function BookingSettings({a}:{a:Account}){
  const [page,set]=useState<Page>(),[error,fail]=useState(''),[busy,wait]=useState(false),[qr,image]=useState(''),[preview,view]=useState(false),[copied,copy]=useState(false)
+ const [editingSlug,editSlug]=useState(false),[slugDraft,setSlugDraft]=useState(''),[slugError,setSlugError]=useState(''),[slugAvailable,setSlugAvailable]=useState<boolean|null>(null),[slugChecking,setSlugChecking]=useState(false)
  const sandbox=!site.url&&(location.hostname==='sites.pplx.app'||location.pathname.includes('/proxy/')||location.hostname.startsWith('preview--')||location.origin==='null')
- const path='/?book='+(page?.slug||'')
+ const slug=page?.slug||''
+ const path='/?book='+slug
  const url=sandbox?path:(site.url||location.origin)+path
  async function load(enabled?:boolean){
  wait(true);fail('')
@@ -21,6 +23,34 @@ export function BookingSettings({a}:{a:Account}){
  catch{fail('Не удалось загрузить настройки. Повторите попытку.')}finally{wait(false)}
  }
  useEffect(()=>{load()},[])
+ useEffect(()=>{
+  if(!editingSlug){setSlugAvailable(null);return}
+  const value=slugDraft.trim().toLowerCase()
+  if(value===slug||value.length<3||!/^[a-z0-9-]{3,40}$/.test(value)){setSlugAvailable(null);return}
+  let cancelled=false
+  const timer=window.setTimeout(async()=>{
+   setSlugChecking(true)
+   try{
+    const response=await fetch('/api/private/page/check?slug='+encodeURIComponent(value),{headers:{'X-Slot':a.token}})
+    const data=await response.json()
+    if(!cancelled)setSlugAvailable(!!data.available)
+   }catch{if(!cancelled)setSlugAvailable(null)}
+   finally{if(!cancelled)setSlugChecking(false)}
+  },350)
+  return ()=>{cancelled=true;window.clearTimeout(timer)}
+ },[slugDraft,editingSlug,slug,a.token])
+ async function saveSlug(){
+  const value=slugDraft.trim().toLowerCase()
+  if(!/^[a-z0-9-]{3,40}$/.test(value)){setSlugError('3–40 символов: a-z, 0-9 и дефис.');return}
+  if(value!==slug&&slugAvailable!==true){setSlugError(slugAvailable===false?'Этот адрес уже занят.':'Дождитесь проверки доступности адреса.');return}
+  wait(true);setSlugError('')
+  try{
+   const response=await fetch('/api/private/page',{method:'PUT',headers:{'Content-Type':'application/json','X-Slot':a.token},body:JSON.stringify({slug:value})})
+   if(!response.ok)throw Object.assign(new Error(await response.text()),{status:response.status})
+   set(await response.json());editSlug(false);setSlugDraft('');setSlugAvailable(null)
+  }catch(e:any){setSlugError(e.status===409?'Этот адрес уже занят.':e.message||'Не удалось изменить адрес.')}
+  finally{wait(false)}
+ }
  useEffect(()=>{if(page&&!sandbox)QRCode.toDataURL(url,{width:900,margin:4,errorCorrectionLevel:'M'}).then(image).catch(()=>fail('Не удалось создать QR-код.'))},[url])
  if(preview&&page)return <div className="clientPreview"><button className="border" onClick={()=>view(false)}><ChevronLeft/>В кабинет</button><Booking slug={page.slug}/></div>
  return <section className="sharing"><h1>Онлайн-запись</h1>
@@ -30,6 +60,11 @@ export function BookingSettings({a}:{a:Account}){
  <div className="shareGrid"><div><h3><Link2/>Ссылка для клиентов</h3>
  <p>Ссылка останется прежней, даже если вы приостановите запись или измените прайс.</p>
  <input aria-label="Ссылка для клиентов" readOnly onFocus={e=>e.target.select()} value={url}/>
+ <div className="shareActions">
+  {editingSlug?<><input aria-label="Короткий адрес" value={slugDraft} maxLength={40} onChange={e=>{setSlugDraft(e.target.value.toLowerCase());setSlugError('')}} placeholder="moy-salon"/><button className="primary" disabled={busy||slugChecking||slugAvailable===false||(slugDraft.trim()!==slug&&slugAvailable!==true)} onClick={saveSlug}>Сохранить адрес</button><button className="border" onClick={()=>{editSlug(false);setSlugError('')}}>Отмена</button></>:<button className="border" disabled={busy||page.paused} onClick={()=>{setSlugDraft(slug);setSlugError('');editSlug(true)}}>Изменить адрес</button>}
+ </div>
+ {editingSlug&&<small>{slugChecking?'Проверяем доступность…':slugAvailable===true?'Адрес свободен.':slugAvailable===false?'Адрес уже занят.':'3–40 символов: латинские буквы, цифры и дефис.'}</small>}
+ {editingSlug&&slugError&&<p role="alert">{slugError}</p>}
  {sandbox&&<p>Это предпросмотр. Полная ссылка и QR-код появятся на опубликованном сайте. Проверить форму можно здесь.</p>}
  <div className="shareActions">{!sandbox&&<button className="primary" onClick={async()=>{try{await navigator.clipboard.writeText(url);copy(true);setTimeout(()=>copy(false),2200)}catch{fail('Выделите ссылку и скопируйте вручную.')}}}>{copied?<Check/>:<Copy/>}{copied?'Скопировано':'Скопировать'}</button>}
  <button disabled={!page.enabled} className="border" onClick={()=>view(true)}><Eye/>Предпросмотр</button></div>

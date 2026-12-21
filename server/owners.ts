@@ -142,9 +142,36 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!row||access(row.id).blocked){res.status(401).send('Войдите в кабинет заново.');return}
  res.locals={...row,key};next()
  })
+ app.get('/api/private/me',(_,res)=>{
+ const id=res.locals.id
+ const owner=sql.prepare('SELECT email,owner,company,biz FROM owners WHERE id=?').get(id) as {email:string,owner:string,company:string,biz:number}|undefined
+ if(!owner){res.sendStatus(401);return}
+ res.json({...owner,plan:assignedPlan(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
+ })
  app.post('/api/private/logout',(_,res)=>{sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key);res.json(true)})
  workspace(app,team,visits,catalog,id=>!!access(id).blocked)
  app.get('/api/private/page',(_,res)=>res.json(page(res.locals.id)))
+ app.get('/api/private/page/check',(req,res)=>{
+ const slug=req.query.slug
+ if(typeof slug!=='string'||!/^[a-z0-9-]{3,40}$/.test(slug)){res.json({available:false,reason:'invalid'});return}
+ const id=res.locals.id
+ const row=sql.prepare('SELECT id FROM booking_pages WHERE slug=? AND account<>?').get(slug,id)
+ res.json({available:!row})
+ })
+ app.put('/api/private/page',(req,res)=>{
+ const id=res.locals.id
+ if(!assignedPlan(id).online){res.status(403).send('Онлайн-запись не входит в тариф.');return}
+ const slug=req.body?.slug
+ if(typeof slug!=='string'||!/^[a-z0-9-]{3,40}$/.test(slug)){res.status(400).send('Ссылка должна содержать 3–40 символов: a-z, 0-9, дефис.');return}
+ try{
+  sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(slug,id)
+  audit('Изменён адрес онлайн-записи','№ '+id)
+  res.json(page(id))
+ }catch(e:any){
+  if(e.message?.includes('UNIQUE')){res.status(409).send('Этот адрес уже занят. Выберите другой.');return}
+  throw e
+ }
+ })
  app.post('/api/private/page',(req,res)=>{
  if(typeof req.body?.enabled!=='boolean'){res.sendStatus(400);return}
  const id=res.locals.id
