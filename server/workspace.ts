@@ -164,16 +164,18 @@ app.get('/api/staff/agenda',(req,res)=>{
  })
  // Yandex ID OAuth: bind a stable Yandex account to an existing owner or invited staff login.
  sql.exec(`CREATE TABLE IF NOT EXISTS yandex_auth_states(state TEXT PRIMARY KEY,role TEXT NOT NULL,expires INTEGER NOT NULL);
- CREATE TABLE IF NOT EXISTS yandex_accounts(provider_id TEXT PRIMARY KEY,role TEXT NOT NULL,account INTEGER NOT NULL,staff INTEGER,email TEXT NOT NULL,linked INTEGER NOT NULL);`)
+ CREATE TABLE IF NOT EXISTS yandex_accounts(provider_id TEXT PRIMARY KEY,role TEXT NOT NULL,account INTEGER NOT NULL,staff INTEGER,email TEXT NOT NULL,linked INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS yandex_registration_grants(token TEXT PRIMARY KEY,provider_id TEXT NOT NULL,email TEXT NOT NULL,owner_name TEXT NOT NULL,expires INTEGER NOT NULL);`)
  app.get('/api/auth/yandex/start',(req,res)=>{
   const role=req.query.role
   const clientId=process.env.YANDEX_CLIENT_ID||''
   const redirectUri=process.env.YANDEX_REDIRECT_URI||((process.env.SITE_URL||'').replace(/\/$/,'')+'/api/auth/yandex/callback')
   if(!clientId||!process.env.YANDEX_CLIENT_SECRET||!/^https:\/\//.test(redirectUri)){res.status(503).send('Вход через Yandex ID ещё не настроен.');return}
-  if(role!=='owner'&&role!=='staff'){res.sendStatus(400);return}
+  const intent=req.query.intent==='register'?'register':'login'
+  if((role!=='owner'&&role!=='staff')||(intent==='register'&&role!=='owner')){res.sendStatus(400);return}
   const state=randomBytes(32).toString('hex')
   sql.prepare('DELETE FROM yandex_auth_states WHERE expires<=?').run(Date.now())
-  sql.prepare('INSERT INTO yandex_auth_states(state,role,expires) VALUES(?,?,?)').run(state,role,Date.now()+10*60_000)
+  sql.prepare('INSERT INTO yandex_auth_states(state,role,expires) VALUES(?,?,?)').run(state,intent==='register'?'owner:register':role,Date.now()+10*60_000)
   const url=new URL('https://oauth.yandex.ru/authorize')
   url.searchParams.set('response_type','code');url.searchParams.set('client_id',clientId)
   url.searchParams.set('redirect_uri',redirectUri);url.searchParams.set('state',state)
@@ -196,16 +198,23 @@ app.get('/api/staff/agenda',(req,res)=>{
    if(!tokenData.access_token){fail('token');return}
    const profileResponse=await fetch('https://login.yandex.ru/info?format=json',{headers:{Authorization:'OAuth '+tokenData.access_token}})
    if(!profileResponse.ok){fail('profile');return}
-   const profile=await profileResponse.json() as {id?:string|number,default_email?:string,emails?:string[]}
+   const profile=await profileResponse.json() as {id?:string|number,default_email?:string,emails?:string[],real_name?:string,first_name?:string}
    const providerId=String(profile.id||''),mail=(profile.default_email||'').trim().toLowerCase()
    if(!providerId||!mail||!profile.emails?.some(v=>v.toLowerCase()===mail)){fail('email');return}
+   const intent=saved.role==='owner:register'?'register':'login',role=intent==='register'?'owner':saved.role
    let identity=sql.prepare('SELECT role,account,staff,email FROM yandex_accounts WHERE provider_id=?').get(providerId) as {role:string,account:number,staff:number|null,email:string}|undefined
-   if(identity&&identity.role!==saved.role){fail('role');return}
-   if(!identity&&saved.role==='owner'){
+   if(identity&&identity.role!==role){fail('role');return}
+   if(!identity&&role==='owner'&&intent==='register'&&!sql.prepare('SELECT 1 FROM owners WHERE email=?').get(mail)){
+    const grant=randomBytes(32).toString('hex')
+    const ownerName=(profile.real_name||profile.first_name||'').trim().slice(0,60)
+    sql.prepare('INSERT INTO yandex_registration_grants(token,provider_id,email,owner_name,expires) VALUES(?,?,?,?,?)').run(hash(grant),providerId,mail,ownerName,Date.now()+15*60_000)
+    res.redirect(302,'/#yandex=register&token='+encodeURIComponent(grant));return
+   }
+   if(!identity&&role==='owner'){
     const owner=sql.prepare('SELECT id FROM owners WHERE email=?').get(mail) as {id:number}|undefined
     if(!owner||blocked(owner.id)){fail('not-linked');return}
     identity={role:'owner',account:owner.id,staff:null,email:mail}
-   }else if(!identity&&saved.role==='staff'){
+   }else if(!identity&&role==='staff'){
     const employee=sql.prepare('SELECT account,staff,email FROM staff_login WHERE email=?').get(mail) as {account:number,staff:number,email:string}|undefined
     if(!employee||blocked(employee.account)||!team(employee.account).some(e=>e.id===employee.staff&&e.active)){fail('not-linked');return}
     identity={role:'staff',account:employee.account,staff:employee.staff,email:employee.email}
