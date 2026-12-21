@@ -127,9 +127,11 @@ export function Booking({slug}:{slug:string}){
  if(!info)return <div className="guest">{logo}<p>{error||'Загрузка…'}</p></div>
  const design={...defaultDesign,...info.design},summary=service&&person&&<div className="recap"><b>{service.name}</b><p>{person.name} · {person.role}</p><p>{pretty(day)}{start>=0?' · '+time(start)+' – '+time(start+service.minutes)+' МСК':''}</p><div className="row"><span>{service.minutes} мин</span>{design.showPrices&&<strong>{money(service.price)}</strong>}</div></div>
  const limit=shift(today(),90)
+ const servicePicker=design.showServices&&<><h2>Услуга</h2>{services.map((s,i)=><button className={'pick '+(i===si?'picked':'')} type="button" key={s.id} aria-pressed={i===si} onClick={()=>{if(i!==si){S(i);P(0);reset()}}}><span>{s.name}<small>{s.minutes} мин</small></span><b>{design.showPrices?money(s.price):''}</b>{i===si&&<Check/>}</button>)}</>
+ const staffPicker=design.showStaff&&<><h2>{profiles[info.biz].post?'Мастер или пост':'Специалист'}</h2><div className="people">{service.people.filter(e=>e.branch===branch?.id).map((u,i)=><button type="button" key={u.id} className={'pick '+(i===pi?'picked':'')} onClick={()=>{if(i!==pi){P(i);reset()}}}><span>{u.name}<small>{u.role}</small></span>{pi===i&&<Check/>}</button>)}</div></>
  return <div className={'guest booking-'+design.template} style={{background:design.background,color:design.text,'--booking-primary':design.primary} as React.CSSProperties}><div className="guestTop">{design.logo?<img src={design.logo} alt="Логотип" style={{maxHeight:48,maxWidth:150,objectFit:'contain'}}/>:logo}<span>Онлайн-запись</span></div>
  {design.cover&&<img src={design.cover} alt="Обложка" style={{width:'100%',maxHeight:220,objectFit:'cover',borderRadius:16,marginBottom:18}}/>}<h1>{design.title||info.company}</h1>{design.welcome&&<p>{design.welcome}</p>}{design.description&&<p>{design.description}</p>}
- {branch&&<div className="branchChoice">{!done&&info.branches.length>1?<label>Филиал<select value={location} onChange={e=>{pick(+e.target.value);S(0);P(0);reset()}}>{info.branches.map((b,i)=><option key={b.id} value={i}>{b.name}{b.address?' · '+b.address:''}</option>)}</select></label>:<b>{branch.name}</b>}{branch.address&&design.showContacts&&<p>{branch.address}</p>}</div>}
+ {branch&&<div className="branchChoice">{!done&&info.branches.length>1?<label>Филиал<select value={location} onChange={e=>{pick(+e.target.value);S(0);P(0);reset()}}>{info.branches.map((b,i)=><option key={b.id} value={i}>{b.name}{design.showContacts&&b.address?' · '+b.address:''}</option>)}</select></label>:<b>{branch.name}</b>}{branch.address&&design.showContacts&&<p>{branch.address}</p>}</div>}
  {!service||!person?<div className="paper">Пока нет доступных услуг. Свяжитесь с организацией.</div>:done?<div className="paper successBox"><CalendarCheck/><h2>Вы записаны</h2>{summary}<button className="border wide" onClick={()=>{F(false);reset()}}>Записаться ещё</button></div>:
  <form onSubmit={async e=>{
  e.preventDefault();if(busy||!times?.includes(start))return
@@ -145,10 +147,7 @@ export function Booking({slug}:{slug:string}){
  catch(e:any){if(e.status===409){idempotency.current=null;T(-1);R(rev+1)}E(e.status?e.message:'Проверьте подключение к сети.')}finally{B(false)}
  }}>
  <fieldset disabled={busy} className="paper">
- {design.showServices&&<><h2>Услуга</h2>
- {services.map((s,i)=><button className={'pick '+(i===si?'picked':'')} type="button" key={s.id} aria-pressed={i===si} onClick={()=>{if(i!==si){S(i);P(0);reset()}}}><span>{s.name}<small>{s.minutes} мин</small></span><b>{design.showPrices?money(s.price):''}</b>{i===si&&<Check/>}</button>)}</>}
- {design.showStaff&&<><h2>{profiles[info.biz].post?'Мастер или пост':'Специалист'}</h2>
- <div className="people">{service.people.filter(e=>e.branch===branch?.id).map((u,i)=><button type="button" key={u.id} className={'pick '+(i===pi?'picked':'')} onClick={()=>{if(i!==pi){P(i);reset()}}}><span>{u.name}<small>{u.role}</small></span>{pi===i&&<Check/>}</button>)}</div></>}
+ {design.sectionOrder==='staff-first'?<>{staffPicker}{servicePicker}</>:<>{servicePicker}{staffPicker}</>}
  <h2>Дата и время <small>Москва · UTC+3</small></h2>
  <div className="daypick"><button type="button" aria-label="Предыдущий день" disabled={day<=today()} onClick={()=>{D(shift(day,-1));reset()}}><ChevronLeft/></button><input aria-label="Дата" type="date" required value={day} min={today()} max={limit} onChange={e=>{if(e.target.value){D(e.target.value);reset()}}}/><button type="button" aria-label="Следующий день" disabled={day>=limit} onClick={()=>{D(shift(day,1));reset()}}><ChevronRight/></button></div>
  {!times?<p>Ищем свободное время…</p>:!times.length?<p>Свободного времени нет. Выберите другую дату или специалиста.</p>:<div className="slots">{times.map(t=><button key={t} type="button" className={t===start?'active':'border'} onClick={()=>{idempotency.current=null;T(t);E('')}}>{time(t)}</button>)}</div>}
