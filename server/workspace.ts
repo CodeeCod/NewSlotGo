@@ -1,4 +1,8 @@
 import type {Express} from 'express'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import {randomUUID} from 'node:crypto'
+import {avatarDir} from './config'
 import {z} from 'zod'
 import {randomBytes,createHash,scrypt,timingSafeEqual} from 'node:crypto'
 import {promisify} from 'node:util'
@@ -9,14 +13,14 @@ import type {Employee,Branch,LoadRow} from '../shared/team'
 import {requestRecovery,resetPassword} from './recovery'
 import {audit} from './admin'
 
-sql.exec(`CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
+sql.exec(`CREATE TABLE IF NOT EXISTS staff_avatars(account INTEGER NOT NULL,staff INTEGER NOT NULL,filename TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account,staff));\n CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
  CREATE TABLE IF NOT EXISTS staff_login(staff INTEGER PRIMARY KEY, account INTEGER, email TEXT UNIQUE, invite TEXT, until INTEGER, salt TEXT, pass BLOB);
  CREATE TABLE IF NOT EXISTS staff_session(key TEXT PRIMARY KEY, account INTEGER, staff INTEGER, expires INTEGER)`)
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex')
 const derive=promisify(scrypt)
 const email=z.string().trim().toLowerCase().email().max(200)
 const staffId=z.number().int().positive()
-export function branches(id:number):Branch[]{
+export function avatar(id:number,staff:number):string|null{\n const row=sql.prepare('SELECT filename FROM staff_avatars WHERE account=? AND staff=?').get(id,staff) as {filename:string}|undefined\n return row?'/avatars/'+row.filename:null\n}\nasync function saveAvatar(account:number,staff:number,data:unknown){\n if(typeof data!=='string'||data.length>4_200_000)throw Object.assign(new Error('Изображение должно быть не больше 3 МБ.'),{status:400})\n const match=/^data:image\\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data)\n if(!match)throw Object.assign(new Error('Поддерживаются изображения PNG, JPEG и WebP.'),{status:400})\n const bytes=Buffer.from(match[2],'base64')\n if(bytes.length>3*1024*1024)throw Object.assign(new Error('Изображение должно быть не больше 3 МБ.'),{status:400})\n const ext=match[1]==='jpeg'?'jpg':match[1]\n const valid=ext==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):ext==='jpg'?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:bytes.subarray(0,4).toString()==='RIFF'&&bytes.subarray(8,12).toString()==='WEBP'\n if(!valid)throw Object.assign(new Error('Файл не является корректным изображением.'),{status:400})\n await fs.mkdir(avatarDir,{recursive:true})\n const filename=account+'-'+staff+'-'+randomUUID()+'.'+ext\n await fs.writeFile(path.join(avatarDir,filename),bytes,{flag:'wx',mode:0o644})\n const old=sql.prepare('SELECT filename FROM staff_avatars WHERE account=? AND staff=?').get(account,staff) as {filename:string}|undefined\n sql.prepare('INSERT INTO staff_avatars(account,staff,filename,updated) VALUES(?,?,?,?) ON CONFLICT(account,staff) DO UPDATE SET filename=excluded.filename,updated=excluded.updated').run(account,staff,filename,Date.now())\n if(old)await fs.unlink(path.join(avatarDir,old.filename)).catch(()=>{})\n return '/avatars/'+filename\n}\nexport function branches(id:number):Branch[]{
  const rows=sql.prepare('SELECT id,name,address,active FROM branches WHERE account=? ORDER BY id').all(id) as Branch[]
  if(!rows.some(b=>b.id===0))rows.unshift({id:0,name:'Основной филиал',address:'',active:true})
  return rows.map(b=>({...b,active:!!b.active}))
@@ -116,6 +120,6 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   const rows=visits(user.account).filter(v=>v.staff===e.id&&v.day===day.data).sort((a,b)=>a.start-b.start).map(v=>({
    id:v.id,start:v.start,name:v.name,detail:v.detail,service:items[v.service].name,minutes:items[v.service].minutes,branch:locations.find(x=>x.id===(v.branch??0))?.name
   }))
-  res.json({company:user.company,person:e,location:locations.find(x=>x.id===(e.branch??0)),rows})
+  res.json({company:user.company,person:{...e,avatar:avatar(user.account,e.id)},location:locations.find(x=>x.id===(e.branch??0)),rows})
  })
 }
