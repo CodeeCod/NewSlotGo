@@ -15,7 +15,7 @@ const templates:Record<BookingDesign['template'],Partial<BookingDesign>>={
  minimal:{primary:'#334155',background:'#ffffff',text:'#111827'},
  bold:{primary:'#7c3aed',background:'#f3e8ff',text:'#27134b'}
 }
-function DesignEditor({value,onChange,onSave,busy}:{value:BookingDesign,onChange:(v:BookingDesign)=>void,onSave:()=>void,busy:boolean}){
+function DesignEditor({value,onChange,onSave,onPublish,busy,publishing}:{value:BookingDesign,onChange:(v:BookingDesign)=>void,onSave:()=>void,onPublish:()=>void,busy:boolean,publishing:boolean}){
  const patch=(v:Partial<BookingDesign>)=>onChange({...value,...v})
  return <div className="paper" style={{marginTop:18}}>
   <h2>Дизайн страницы записи</h2>
@@ -35,7 +35,7 @@ function DesignEditor({value,onChange,onSave,busy}:{value:BookingDesign,onChange
   <div className="toggle" style={{flexWrap:'wrap'}}>
    {([['showPrices','Показывать цены'],['showServices','Показывать услуги'],['showStaff','Показывать специалистов'],['showContacts','Показывать контакты филиала']] as const).map(([key,label])=><label key={key} className="row"><input type="checkbox" checked={value[key]} onChange={e=>patch({[key]:e.target.checked})}/>{label}</label>)}
   </div>
-  <div className="row" style={{justifyContent:'space-between',marginTop:16}}><small>Ссылки на изображения должны начинаться с https://</small><button className="primary" disabled={busy} onClick={onSave}>{busy?'Сохраняем…':'Сохранить дизайн'}</button></div>
+  <div className="row" style={{justifyContent:'space-between',marginTop:16}}><small>Ссылки на изображения должны начинаться с https://</small><div className="row"><button className="border" disabled={busy||publishing} onClick={onSave}>{busy?'Сохраняем…':'Сохранить черновик'}</button><button className="primary" disabled={busy||publishing} onClick={onPublish}>{publishing?'Публикуем…':'Опубликовать'}</button></div></div>
  </div>
 }
 
@@ -45,7 +45,7 @@ const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateS
 const pretty=(day:string)=>date(day,{day:'numeric',month:'long',weekday:'short'})
 export function BookingSettings({a}:{a:Account}){
  const [page,set]=useState<Page>(),[error,fail]=useState(''),[busy,wait]=useState(false),[qr,image]=useState(''),[preview,view]=useState(false),[copied,copy]=useState(false)
- const [design,setDesign]=useState<BookingDesign>(defaultDesign),[designBusy,setDesignBusy]=useState(false),[editingSlug,editSlug]=useState(false),[slugDraft,setSlugDraft]=useState(''),[slugError,setSlugError]=useState(''),[slugAvailable,setSlugAvailable]=useState<boolean|null>(null),[slugChecking,setSlugChecking]=useState(false)
+ const [design,setDesign]=useState<BookingDesign>(defaultDesign),[designBusy,setDesignBusy]=useState(false),[publishing,setPublishing]=useState(false),[editingSlug,editSlug]=useState(false),[slugDraft,setSlugDraft]=useState(''),[slugError,setSlugError]=useState(''),[slugAvailable,setSlugAvailable]=useState<boolean|null>(null),[slugChecking,setSlugChecking]=useState(false)
  const sandbox=!site.url&&(location.hostname==='sites.pplx.app'||location.pathname.includes('/proxy/')||location.hostname.startsWith('preview--')||location.origin==='null')
  const slug=page?.slug||''
  const path='/book/'+encodeURIComponent(slug)
@@ -73,6 +73,7 @@ export function BookingSettings({a}:{a:Account}){
   return ()=>{cancelled=true;window.clearTimeout(timer)}
  },[slugDraft,editingSlug,slug,a.token])
  async function saveDesign(){setDesignBusy(true);fail('');try{const saved=await request('private/page/design',a.token,design);setDesign({...defaultDesign,...saved})}catch(e:any){fail(e.message||'Не удалось сохранить дизайн.')}finally{setDesignBusy(false)}}
+ async function publishDesign(){setPublishing(true);fail('');try{const saved=await request('private/page/publish',a.token,design);setDesign({...defaultDesign,...saved})}catch(e:any){fail(e.message||'Не удалось опубликовать дизайн.')}finally{setPublishing(false)}}
  async function saveSlug(){
   const value=slugDraft.trim().toLowerCase()
   if(!/^[a-z0-9-]{3,40}$/.test(value)){setSlugError('3–40 символов: a-z, 0-9 и дефис.');return}
@@ -91,7 +92,7 @@ export function BookingSettings({a}:{a:Account}){
  {error&&<p role="alert">{error} <button onClick={()=>load()}>Повторить</button></p>}
  {page&&<><div className="publicStatus"><div><h3>{page.enabled?'Запись открыта':'Запись выключена'}</h3><p>По ссылке клиенты увидят название организации, услуги, цены, имена специалистов и свободное время. Вход не нужен.</p></div>
  {page.paused?<small>{page.restricted?'Онлайн-запись не входит в тариф':'Запись приостановлена администратором'}</small>:<button disabled={busy} className={page.enabled?'border':'primary'} onClick={()=>load(!page.enabled)}>{page.enabled?'Приостановить':'Открыть запись'}</button>}</div>
- <DesignEditor value={design} onChange={setDesign} onSave={saveDesign} busy={designBusy}/><div className="shareGrid"><div><h3><Link2/>Ссылка для клиентов</h3>
+ <DesignEditor value={design} onChange={setDesign} onSave={saveDesign} onPublish={publishDesign} busy={designBusy} publishing={publishing}/><div className="shareGrid"><div><h3><Link2/>Ссылка для клиентов</h3>
  <p>Ссылка останется прежней, даже если вы приостановите запись или измените прайс.</p>
  <input aria-label="Ссылка для клиентов" readOnly onFocus={e=>e.target.select()} value={url}/>
  <div className="shareActions">
