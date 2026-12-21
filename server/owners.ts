@@ -56,6 +56,15 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   }
   return candidate
  }
+ const legacyPages=sql.prepare('SELECT booking_pages.account,booking_pages.slug,owners.company FROM booking_pages JOIN owners ON owners.id=booking_pages.account').all() as {account:number,slug:string,company:string}[]
+ for(const legacy of legacyPages){
+  if(!/^[a-f0-9]{24}$/.test(legacy.slug))continue
+  const next=uniqueSlug(legacy.company)
+  sql.transaction(()=>{
+   sql.prepare('INSERT OR IGNORE INTO booking_page_aliases(slug,account) VALUES(?,?)').run(legacy.slug,legacy.account)
+   sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(next,legacy.account)
+  })()
+ }
  const page=(id:number)=>{
  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'salon'
  const existing=sql.prepare('SELECT slug FROM booking_pages WHERE account=?').get(id) as {slug:string}|undefined
