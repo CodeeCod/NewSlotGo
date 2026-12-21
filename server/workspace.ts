@@ -2,7 +2,7 @@ import type {Express} from 'express'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
-import {avatarDir} from './config'
+import {avatarDir,publicSite} from './config'
 import {z} from 'zod'
 import {randomBytes,createHash,scrypt,timingSafeEqual} from 'node:crypto'
 import {promisify} from 'node:util'
@@ -173,13 +173,14 @@ app.get('/api/staff/agenda',(req,res)=>{
   if(!clientId||!process.env.YANDEX_CLIENT_SECRET||!/^https:\/\//.test(redirectUri)){res.status(503).send('Вход через Yandex ID ещё не настроен.');return}
   const intent=req.query.intent==='register'?'register':'login'
   if((role!=='owner'&&role!=='staff')||(intent==='register'&&role!=='owner')){res.sendStatus(400);return}
+  if(intent==='register'&&!publicSite.registration){res.status(403).send('Регистрация новых организаций отключена.');return}
   const state=randomBytes(32).toString('hex')
   sql.prepare('DELETE FROM yandex_auth_states WHERE expires<=?').run(Date.now())
   sql.prepare('INSERT INTO yandex_auth_states(state,role,expires) VALUES(?,?,?)').run(state,intent==='register'?'owner:register':role,Date.now()+10*60_000)
   const url=new URL('https://oauth.yandex.ru/authorize')
   url.searchParams.set('response_type','code');url.searchParams.set('client_id',clientId)
   url.searchParams.set('redirect_uri',redirectUri);url.searchParams.set('state',state)
-  url.searchParams.set('scope','login:email')
+  url.searchParams.set('scope','login:info login:email')
   res.redirect(302,url.toString())
  })
  app.get('/api/auth/yandex/callback',async(req,res)=>{
