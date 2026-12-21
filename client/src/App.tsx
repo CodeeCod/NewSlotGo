@@ -18,7 +18,7 @@ const empty={id:0,start:-1,service:0,staff:0,name:'',phone:'',biz:0,day:''}
 export default function App(){
  const recovery=new URLSearchParams(window.location.search).get('recover')
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexRole=yandexParams.get('yandex'),yandexToken=yandexParams.get('token')||''
- const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery)
+ const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register')
  const [demo,preview]=state(false)
  useEffect(()=>{
   if(!a?.token)return
