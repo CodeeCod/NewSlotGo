@@ -15,7 +15,7 @@ export function BookingSettings({a}:{a:Account}){
  const [editingSlug,editSlug]=useState(false),[slugDraft,setSlugDraft]=useState(''),[slugError,setSlugError]=useState(''),[slugAvailable,setSlugAvailable]=useState<boolean|null>(null),[slugChecking,setSlugChecking]=useState(false)
  const sandbox=!site.url&&(location.hostname==='sites.pplx.app'||location.pathname.includes('/proxy/')||location.hostname.startsWith('preview--')||location.origin==='null')
  const slug=page?.slug||''
- const path='/?book='+slug
+ const path='/book/'+encodeURIComponent(slug)
  const url=sandbox?path:(site.url||location.origin)+path
  async function load(enabled?:boolean){
  wait(true);fail('')
