@@ -261,7 +261,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const employee=team(id).find(e=>e.id===details.staff)
   const u={...details,branch:employee?.branch??0}
   const items=catalog(id,biz),service=items[u.service]
-  if(u.id&&!rows.some(r=>r.id===u.id))return {status:409 as const}
+  if(u.id&&!rows.some(r=>r.id===u.id))return {status:409 as const,message:undefined}
   if(cancel&&u.id){
    sql.prepare('DELETE FROM appointments WHERE account=? AND id=?').run(id,u.id)
    return {status:200 as const,visit:u,event:'cancelled' as const}
