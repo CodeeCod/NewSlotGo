@@ -7,6 +7,7 @@ import {shift,type Service} from '../shared/model'
 import type {Visit} from '../shared/schema'
 import type {Employee,Branch,LoadRow} from '../shared/team'
 import {requestRecovery,resetPassword} from './recovery'
+import {audit} from './admin'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
  CREATE TABLE IF NOT EXISTS staff_login(staff INTEGER PRIMARY KEY, account INTEGER, email TEXT UNIQUE, invite TEXT, until INTEGER, salt TEXT, pass BLOB);
@@ -96,11 +97,12 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   const row=read()
   if(!row||!before||row.staff!==before.staff||blocked(row.account)||!team(row.account).some(e=>e.active&&e.id===row.staff)||
     (u.code?row.invite!==hash(u.code)||row.until<=Date.now():!row.pass||!timingSafeEqual(row.pass,pass))){
-   res.status(401).send('Неверные данные или доступ закрыт. Проверьте приглашение.');return
+   audit('Неудачный вход сотрудника',hash(u.email).slice(0,16));res.status(401).send('Неверные данные или доступ закрыт. Проверьте приглашение.');return
   }
   if(u.code)sql.prepare('UPDATE staff_login SET pass=?,salt=?,invite=NULL,until=NULL WHERE staff=?').run(pass,salt,row.staff)
   const token=randomBytes(32).toString('hex')
   sql.prepare('INSERT INTO staff_session VALUES(?,?,?,?)').run(hash(token),row.account,row.staff,Date.now()+12*3600000)
+  audit('Вход сотрудника','№ '+row.account+' / сотрудник '+row.staff)
   res.json({token})
  })
  app.post('/api/staff/logout',(req,res)=>{sql.prepare('DELETE FROM staff_session WHERE key=?').run(hash(req.get('X-Slot')||''));res.json(true)})
