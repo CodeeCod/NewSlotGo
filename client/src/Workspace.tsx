@@ -79,9 +79,9 @@ export function Access({a,close}:{a:Account,close:()=>void}){
 type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
 export function StaffPortal({back}:{back:()=>void}){
  const recoveryToken=new URLSearchParams(window.location.search).get('token')||''
- const yandexToken=new URLSearchParams(window.location.search).get('yandex')==='staff'?new URLSearchParams(window.location.search).get('token')||'':''
+ const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexToken=yandexParams.get('yandex')==='staff'?yandexParams.get('token')||'':''
  const [token,session]=useState(yandexToken),[first,toggle]=useState(false),[day,D]=useState(today),[data,set]=useState<Agenda>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0)
- useEffect(()=>{if(yandexToken)window.history.replaceState({},'',window.location.pathname)},[])
+ useEffect(()=>{if(yandexToken)window.history.replaceState({},'',window.location.pathname+window.location.search)},[])
  useEffect(()=>{
   if(!token||!day)return
   let live=true
