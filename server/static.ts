@@ -14,6 +14,11 @@ export function serveStatic(app: Express) {
 
   app.use(express.static(distPath));
 
+  // Vite builds with base "./", so assets referenced by /book/:slug resolve
+  // beneath /book/. Serve the same build directory at that prefix as well,
+  // preserving Express' MIME type handling for CSS, JS, fonts, and images.
+  app.use('/book', express.static(distPath));
+
   app.get('/book/:slug', (_req, res) => {
     res.set('Cache-Control', 'no-store')
     res.sendFile(path.join(distPath, 'index.html'))
