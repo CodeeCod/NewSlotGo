@@ -118,7 +118,7 @@ export function Booking({slug}:{slug:string}){
  <div className="people">{service.people.filter(e=>e.branch===branch?.id).map((u,i)=><button type="button" key={u.id} className={'pick '+(i===pi?'picked':'')} onClick={()=>{if(i!==pi){P(i);reset()}}}><span>{u.name}<small>{u.role}</small></span>{pi===i&&<Check/>}</button>)}</div>
  <h2>Дата и время <small>Москва · UTC+3</small></h2>
  <div className="daypick"><button type="button" aria-label="Предыдущий день" disabled={day<=today()} onClick={()=>{D(shift(day,-1));reset()}}><ChevronLeft/></button><input aria-label="Дата" type="date" required value={day} min={today()} max={limit} onChange={e=>{if(e.target.value){D(e.target.value);reset()}}}/><button type="button" aria-label="Следующий день" disabled={day>=limit} onClick={()=>{D(shift(day,1));reset()}}><ChevronRight/></button></div>
- {!times?<p>Ищем свободное время…</p>:!times.length?<p>Свободного времени нет. Выберите другую дату или специалиста.</p>:<div className="slots">{times.map(t=><button key={t} type="button" className={t===start?'active':'border'} onClick={()=>{T(t);E('')}}>{time(t)}</button>)}</div>}
+ {!times?<p>Ищем свободное время…</p>:!times.length?<p>Свободного времени нет. Выберите другую дату или специалиста.</p>:<div className="slots">{times.map(t=><button key={t} type="button" className={t===start?'active':'border'} onClick={()=>{idempotency.current=null;T(t);E('')}}>{time(t)}</button>)}</div>}
  </fieldset>
  <fieldset disabled={busy} className="paper contact"><h2>Ваша запись</h2>{summary}
  <label>Ваше имя<input required name="name" maxLength={60} autoComplete="name" placeholder="Имя" onChange={()=>{idempotency.current=null}}/></label>
