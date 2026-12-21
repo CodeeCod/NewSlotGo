@@ -1,0 +1,237 @@
+import type {Express} from 'express'
+import {z} from 'zod'
+import {randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto'
+import {promisify} from 'node:util'
+import {sql} from './storage'
+import {branches,workspace,revoke} from './workspace'
+import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Service} from '../shared/model'
+import {working,type Employee} from '../shared/team'
+import type {Visit} from '../shared/schema'
+import {adminRoutes,access,audit} from './admin'
+import {notify} from './mail'
+import {publicSite} from './config'
+import {assign,assignedPlan,pricing} from './plans'
+import {time} from '../shared/model'
+const derive=promisify(scrypt)
+const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
+const name=z.string().trim().min(1).max(60)
+const credentials=z.object({email:z.string().trim().toLowerCase().email().max(200),password:z.string().min(8).max(128)})
+const registration=credentials.extend({owner:name,company:name,biz:z.number().int().min(0).max(profiles.length-1)})
+const hour=z.number().int().min(540).max(1200).multipleOf(30)
+const member=z.object({id:z.number().int().nonnegative(),name,role:name,days:z.array(z.number().int().min(0).max(6)).min(1).max(7),from:hour,to:hour,active:z.boolean()}).refine(u=>u.to>u.from)
+sql.exec(`CREATE TABLE IF NOT EXISTS owners(id INTEGER PRIMARY KEY,email TEXT UNIQUE,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB);
+CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,account INTEGER,expires INTEGER);
+CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY,account INTEGER,profile TEXT);
+CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER,details TEXT);`)
+function load<T>(table:string,col:string,id:number):T[]{
+ return (sql.prepare('SELECT id,'+col+' AS val FROM '+table+' WHERE account=? ORDER BY id').all(id) as any[]).map(r=>({...JSON.parse(r.val),id:r.id}))
+}
+const team=(id:number)=>load<Employee>('members','profile',id).map(e=>({branch:0,...e}))
+const visits=(id:number)=>load<Visit>('appointments','details',id)
+sql.exec('CREATE TABLE IF NOT EXISTS catalogs(account INTEGER PRIMARY KEY,items TEXT NOT NULL)')
+function catalog(id:number,biz:number):Service[]{
+ const result=sql.prepare('SELECT items FROM catalogs WHERE account=?').get(id) as {items:string}|undefined
+ return result?JSON.parse(result.items):initialCatalog(biz)
+}
+const serviceSchema=z.object({id:z.number().int().min(-1),name,price:z.number().int().min(0).max(9999999),minutes:z.number().int().min(30).max(660).multipleOf(15),active:z.boolean(),staffIds:z.array(z.number().int().positive()).min(1).optional(),branchIds:z.array(z.number().int().nonnegative()).min(1).optional()})
+const priceBatch=z.object({prices:z.array(serviceSchema.pick({price:true,minutes:true}).extend({id:z.number().int().nonnegative()})).min(1)})
+function storeCatalog(id:number,items:Service[],admin:boolean){
+ sql.prepare('INSERT INTO catalogs(account,items) VALUES(?,?) ON CONFLICT(account) DO UPDATE SET items=excluded.items').run(id,JSON.stringify(items))
+ if(admin)audit('Изменён прайс','№ '+id)
+}
+const attempts=new Map<string,number[]>()
+export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolean}>){
+ sql.exec('CREATE TABLE IF NOT EXISTS booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE NOT NULL,enabled INTEGER NOT NULL DEFAULT 0)')
+ adminRoutes(app,catalog,team)
+ const page=(id:number)=>{
+ sql.prepare('INSERT OR IGNORE INTO booking_pages(account,slug) VALUES(?,?)').run(id,randomBytes(12).toString('hex'))
+ const row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
+ const restricted=!assignedPlan(id).online
+ const paused=!!access(id).paused||restricted
+ return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted}
+ }
+ function available(id:number,biz:number,day:string,staff:number,service:number){
+ const items=catalog(id,biz),s=items[service],employee=team(id).find(e=>e.id===staff)
+ if(!s?.active||!employee?.active||!assigned(s,staff,employee.branch)||day<today()||day>shift(today(),90))return []
+ const busy=visits(id).filter(r=>r.staff===staff&&r.day===day)
+ const times:number[]=[]
+ for(let t=540;t+s.minutes<=1200;t+=15){
+ if(day===today()&&t<=minute()||!working(employee,day,t,s.minutes))continue
+ if(!busy.some(r=>r.start<t+s.minutes&&r.start+items[r.service].minutes>t))times.push(t)
+ }
+ return times
+ }
+ app.use('/api/book/:slug',(req,res,next)=>{
+ const org=sql.prepare('SELECT id,company,biz FROM owners JOIN booking_pages ON account=id WHERE slug=? AND enabled=1').get(req.params.slug)
+ if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online){res.status(404).send('Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
+ res.locals.org=org;next()
+ })
+ app.get('/api/book/:slug',(_,res)=>{
+ const {id,company,biz}=res.locals.org
+ const people=team(id).filter(e=>e.active)
+ const services=catalog(id,biz).filter(s=>s.active).sort(serviceOrder).map(s=>({id:s.id,name:s.name,price:s.price,minutes:s.minutes,people:people.filter(e=>assigned(s,e.id,e.branch)).map(({id,name,role,branch})=>({id,name,role,branch}))})).filter(s=>s.people.length)
+ res.json({company,biz,services,branches:branches(id).filter(b=>b.active&&services.some(s=>s.people.some(e=>e.branch===b.id)))})
+ })
+ const selection=z.object({day:z.string().date(),staff:z.coerce.number().int().positive(),service:z.coerce.number().int().nonnegative()})
+ app.get('/api/book/:slug/times',(req,res)=>{
+ const p=selection.safeParse(req.query)
+ if(!p.success){res.sendStatus(400);return}
+ const {day,staff,service}=p.data,{id,biz}=res.locals.org
+ res.json(available(id,biz,day,staff,service))
+ })
+ app.post('/api/book/:slug',(req,res)=>{
+ const {id,biz}=res.locals.org
+ const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(22).regex(/^\+?[0-9 ()-]+$/).refine(s=>/^\d{10,15}$/.test(s.replace(/\D/g,''))),start:z.number().int()}).safeParse(req.body)
+ if(!p.success){res.status(400).send('Проверьте имя и телефон.');return}
+ const u=p.data
+ const created=sql.transaction(()=>{
+ if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return false
+ const branch=team(id).find(e=>e.id===u.staff)!.branch
+ if(u.branch!==undefined&&u.branch!==branch)return false
+ sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...u,biz,branch}))
+ return true
+ }).immediate()
+ if(!created){res.status(409).send('Время недоступно. Выберите другой интервал.');return}
+ notify('created',id,u.day+' '+time(u.start)+' МСК')
+ res.status(201).json({ok:true})
+ })
+ app.post('/api/account/:action',async(req,res)=>{
+ const reg=req.params.action==='register'
+ if(reg&&!publicSite.registration){res.status(403).send('Регистрация новых организаций отключена.');return}
+ const p=(reg?registration:credentials).safeParse(req.body)
+ if(!p.success){res.status(400).send('Проверьте адрес почты и заполните все поля.');return}
+ const {email,password}=p.data
+ const recent=(attempts.get(email)||[]).filter(t=>Date.now()-t<60000)
+ if(recent.length>=10){res.status(429).send('Слишком много попыток. Повторите через минуту.');return}
+ attempts.set(email,[...recent,Date.now()])
+ const get=()=>sql.prepare('SELECT * FROM owners WHERE email=?').get(email) as any
+ let row=get()
+ const salt=row?.salt||randomBytes(16).toString('hex')
+ const pass=await derive(password,salt,64) as Buffer
+ if(reg){
+ const {owner,company,biz}=registration.parse(req.body)
+ const rates=pricing()
+ const plan=rates.plans.find(x=>x.status==='active'&&(req.body.plan===undefined||req.body.plan===x.id))
+ if(!plan||req.body.revision!==undefined&&Number(req.body.revision)!==rates.revision){res.status(409).send('Тарифы изменились. Обновите страницу и выберите тариф.');return}
+ const created=sql.transaction(()=>{
+ const result=sql.prepare('INSERT OR IGNORE INTO owners(email,owner,company,biz,salt,pass) VALUES(?,?,?,?,?,?)').run(email,owner,company,biz,salt,pass)
+ if(result.changes)assign(Number(result.lastInsertRowid),plan.id)
+ return result.changes
+ })()
+ if(!created){res.status(409).send('Эта почта уже зарегистрирована. Войдите в кабинет.');return}
+ row=get()
+ }else if(!row||!timingSafeEqual(pass,row.pass)){res.status(401).send('Неверная почта или пароль.');return}
+ if(access(row.id).blocked){res.status(403).send('Доступ приостановлен администратором.');return}
+ if(reg)notify('register',row.id)
+ const token=randomBytes(32).toString('hex')
+ sql.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),row.id,Date.now()+12*3600000)
+ res.json({token,email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(row.id),team:team(row.id),branches:branches(row.id),catalog:catalog(row.id,row.biz)})
+ })
+ app.use('/api/private',(req,res,next)=>{
+ const key=digest(req.get('X-Slot')||'')
+ const row=sql.prepare('SELECT id,biz FROM owners JOIN sessions ON account=id WHERE key=? AND expires>?').get(key,Date.now()) as any
+ if(!row||access(row.id).blocked){res.status(401).send('Войдите в кабинет заново.');return}
+ res.locals={...row,key};next()
+ })
+ app.post('/api/private/logout',(_,res)=>{sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key);res.json(true)})
+ workspace(app,team,visits,catalog,id=>!!access(id).blocked)
+ app.get('/api/private/page',(_,res)=>res.json(page(res.locals.id)))
+ app.post('/api/private/page',(req,res)=>{
+ if(typeof req.body?.enabled!=='boolean'){res.sendStatus(400);return}
+ const id=res.locals.id
+ if(!assignedPlan(id).online){res.status(403).send('Онлайн-запись не входит в тариф.');return}
+ if(access(id).paused){res.status(403).send('Запись приостановлена администратором.');return}
+ page(id)
+ sql.prepare('UPDATE booking_pages SET enabled=? WHERE account=?').run(+req.body.enabled,id)
+ res.json(page(id))
+ })
+ app.get('/api/private/visits',(_,res)=>res.json(visits(res.locals.id)))
+ app.get('/api/private/calendar',(_,res)=>res.json({rows:visits(res.locals.id),items:catalog(res.locals.id,res.locals.biz)}))
+ app.post(['/api/private/services','/api/admin/org/:account/services'],(req,res)=>{
+ const {id,biz}=res.locals
+ if(req.body?.prices!==undefined){
+  const batch=priceBatch.safeParse(req.body)
+  if(!batch.success){res.status(400).send('Проверьте цены и длительность услуг.');return}
+  const changes=batch.data.prices
+  const result=sql.transaction(()=>{
+   const items=catalog(id,biz)
+   if(new Set(changes.map(c=>c.id)).size!==changes.length||changes.some(c=>!items[c.id]?.active||items[c.id].retired))return null
+   for(const c of changes){
+    const old=items[c.id]
+    if(old.minutes===c.minutes&&old.price===c.price)continue
+    items.push({...old,id:items.length,family:old.family??old.id,minutes:c.minutes,price:c.price})
+    old.active=false;old.retired=true
+   }
+   storeCatalog(id,items,!!res.locals.adminKey)
+   return items
+  }).immediate()
+  if(!result){res.status(409).send('Прайс изменился. Ничего не сохранено. Обновите список и повторите правки.');return}
+  res.json(result);return
+ }
+ const items=catalog(id,biz),parsed=serviceSchema.safeParse(req.body)
+ if(!parsed.success){res.status(400).send('Проверьте название, цену и длительность.');return}
+ const u=parsed.data,old=items[u.id]
+ const locations=branches(id)
+ if(u.branchIds?.some(key=>!locations.some(b=>b.id===key&&(b.active||old?.branchIds?.includes(key))))){
+  res.status(400).send('Выберите филиалы своей организации.');return
+ }
+ const employees=team(id)
+ if(u.staffIds?.some(staff=>!employees.some(e=>e.id===staff&&(e.active||old?.staffIds?.includes(staff))))){res.status(400).send('Выберите сотрудников из своей команды.');return}
+ if(u.id!==-1&&(!old||old.retired)){res.status(409).send('Услуга уже изменена. Войдите заново для обновления списка.');return}
+ if(u.active&&items.some(s=>s.active&&s.id!==u.id&&s.name.toLowerCase()===u.name.toLowerCase()&&
+  (!s.branchIds||!u.branchIds||s.branchIds.some(key=>u.branchIds!.includes(key))))){
+  res.status(409).send('В одном из выбранных филиалов уже есть услуга с таким названием.');return
+ }
+ const family=old?.family??old?.id??items.length
+ for(const item of items)if((item.family??item.id)===family){item.staffIds=u.staffIds;item.branchIds=u.branchIds}
+ if(old&&old.name===u.name&&old.price===u.price&&old.minutes===u.minutes)old.active=u.active
+ else{
+ // Previous visits keep their original service ID and terms.
+ if(old){old.retired=true;old.active=false}
+ items.push({...u,id:items.length,family})
+ }
+ storeCatalog(id,items,!!res.locals.adminKey)
+ res.json(items)
+ })
+ app.post(['/api/private/team','/api/admin/org/:account/team'],(req,res)=>{
+ const id=res.locals.id,p=member.safeParse(req.body)
+ if(!p.success){res.status(400).send('Проверьте имя, должность и график.');return}
+ const previous=team(id).find(e=>e.id===p.data.id)
+ const branch=req.body.branch??previous?.branch??0
+ if(!branches(id).some(b=>b.id===branch&&(!p.data.active||b.active))){res.status(400).send('Выберите действующий филиал.');return}
+ const u={...p.data,branch}
+ const {limit}=assignedPlan(id)
+ if(limit&&u.active){
+ const active=team(id).filter(e=>e.active)
+ if(!active.some(e=>e.id===u.id)&&active.length>=limit){res.status(409).send('Достигнут лимит активных сотрудников по тарифу: '+limit+'.');return}
+ }
+ if(u.id){
+ if(!team(id).some(e=>e.id===u.id)){res.sendStatus(404);return}
+ const items=catalog(id,res.locals.biz)
+ if(previous?.branch!==branch&&visits(id).some(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute()))){res.status(409).send('Перед переводом в другой филиал перенесите предстоящие записи.');return}
+ if(visits(id).some(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute())&&!working(u,r.day,r.start,items[r.service].minutes))){res.status(409).send('Есть записи вне нового графика. Сначала перенесите или отмените их в календаре.');return}
+ sql.prepare('UPDATE members SET profile=? WHERE account=? AND id=?').run(JSON.stringify(u),id,u.id)
+ if(!u.active)revoke(u.id)
+ }else sql.prepare('INSERT INTO members(account,profile) VALUES(?,?)').run(id,JSON.stringify(u))
+ if(res.locals.adminKey)audit('Изменена команда','№ '+id)
+ res.json(team(id))
+ })
+ app.post('/api/private/visits',(req,res)=>{
+ const {id,biz}=res.locals,p=booking.safeParse(req.body)
+ if(!p.success){res.sendStatus(400);return}
+ const {cancel,...details}=p.data
+ const u={...details,branch:team(id).find(e=>e.id===details.staff)?.branch??0}
+ const rows=visits(id)
+ const items=catalog(id,biz),service=items[u.service]
+ if(!service||(!service.active&&!rows.some(r=>r.id===u.id&&r.service===u.service))){res.status(422).send('Услуга больше не доступна. Обновите прайс, войдя заново.');return}
+ const end=(r:Visit)=>r.start+items[r.service].minutes
+ if(u.id&&!rows.some(r=>r.id===u.id)){res.sendStatus(409);return}
+ if(cancel&&u.id){sql.prepare('DELETE FROM appointments WHERE account=? AND id=?').run(id,u.id);notify('cancelled',id,u.day+' '+time(u.start)+' МСК');res.json(u);return}
+ if(!assigned(service,u.staff,u.branch)){res.status(422).send('Услуга недоступна у этого исполнителя или в его филиале.');return}
+ if(u.biz!==biz||!/^\d{10,15}$/.test(u.phone.replace(/\D/g,''))||u.day<today()||u.day===today()&&u.start<=minute()||!working(team(id).find(e=>e.id===u.staff),u.day,u.start,service.minutes)||rows.some(r=>r.id!==u.id&&r.staff===u.staff&&r.day===u.day&&r.start<end(u)&&end(r)>u.start)){res.sendStatus(409);return}
+ if(u.id)sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify(u),id,u.id)
+ else u.id=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify(u)).lastInsertRowid)
+ notify(p.data.id?'changed':'created',id,u.day+' '+time(u.start)+' МСК')
+ res.json(u)
+ })
+}

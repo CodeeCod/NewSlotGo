@@ -1,0 +1,52 @@
+.owner.ownerManage>header{gap:20px}
+.owner.ownerManage>header nav{gap:14px}
+.owner.ownerManage>header nav button{white-space:nowrap}
+.workPanel>.row{flex-wrap:wrap;gap:12px}
+.owner .workPanel>p,.workCard p,.myAgenda>p,.branchChoice p{line-height:1.55;padding:0;margin:14px 0;color:#5f6880}
+.workPanel p[role=alert]{color:#b63036}
+.workCard{background:white;border:1px solid var(--line);border-radius:15px;padding:20px;min-width:0;overflow-wrap:anywhere}
+.workCard h2{display:flex;align-items:center;gap:10px;font-size:18px}
+.workCard svg{color:var(--blue)}
+.workCard .row{margin-top:20px;flex-wrap:wrap;gap:6px}
+.locationGrid,.reportTotals,.reportFilter{display:grid;gap:14px}
+.locationGrid{grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr))}
+.reportFilter{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr);margin-top:18px}
+.reportFilter label,.reportFilter input,.reportFilter select{width:100%;min-width:0;max-width:100%;margin:0}
+.reportFilter label{display:grid;gap:7px}
+.quickRange,.daySelect{display:flex;gap:6px;margin:15px 0 24px}
+.reportTotals{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:16px}
+.reportTotals b{display:block;font-size:clamp(18px,2vw,28px);letter-spacing:-.04em;margin-top:10px}
+.reportTotals .workCard:first-child{background:#eeebff;color:#4739ce;border-color:#ddd9ff}
+.loadLine{display:grid;grid-template-columns:1fr 1.4fr 1fr;align-items:center;gap:20px;padding:16px 0;border-bottom:1px solid var(--line)}
+.loadLine:first-child{padding-top:0}
+.loadLine:last-child{border-bottom:0;padding-bottom:0}
+.loadLine>div:last-child{text-align:right}
+.loadLine small{display:block;margin-top:6px}
+.loadLine progress{display:block;width:100%;height:10px;accent-color:var(--blue);margin:5px 0}
+.myAgenda{max-width:760px;margin:auto;padding:35px 16px}
+.daySelect input{max-width:190px}
+.inviteBox{background:#f1f0ff;border-radius:12px;padding:15px;margin:12px 0;line-height:1.5}
+.inviteBox input{margin:8px 0;font:13px monospace}
+.personalVisit{margin:12px 0;border-left:4px solid var(--blue)}
+.personalVisit>b{color:var(--blue)}
+.personalVisit h3,.personalVisit p{margin:8px 0 0}
+.branchChoice{max-width:940px;margin:0 auto 14px;background:white;padding:16px;border:1px solid var(--line);border-radius:14px;overflow-wrap:anywhere}
+.branchChoice label,.branchChoice p{margin:0}
+@media(max-width:1110px){
+ .owner.ownerManage>header{height:auto;flex-wrap:wrap;padding:10px 16px 0;gap:4px}
+ .owner.ownerManage>header nav{order:3;width:100%;justify-content:space-between;height:45px;gap:4px}
+}
+@media(max-width:900px){
+ .reportTotals{grid-template-columns:1fr 1fr}
+ .reportFilter{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .reportFilter label:last-child{grid-column:1/-1}
+}
+@media(max-width:700px){
+ .owner.ownerManage>header nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));height:auto}
+ .owner.ownerManage>header nav button{height:38px;font-size:12px;gap:3px;padding:0}
+ .workCard{padding:14px}
+ .loadLine{grid-template-columns:1fr auto;gap:10px}
+ .loadLine>div:nth-child(2){grid-row:2;grid-column:1/-1}
+ .reportFilter input{font-size:13px;padding:10px 4px}
+}
+@media(max-width:395px){.owner.ownerManage>header nav svg{display:none}}

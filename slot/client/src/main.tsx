@@ -1,0 +1,34 @@
+import { createRoot } from "react-dom/client";
+import App from "./App";
+import "./index.css";
+import "./owner.css";
+import "./booking.css";
+import {Booking} from './Booking'
+import {request} from './Owner'
+import './admin.css'
+import {loadSite,site} from './Site'
+
+
+const slug=new URLSearchParams(location.search).get('book')
+const root=createRoot(document.getElementById('root')!)
+const preview=document.querySelector<HTMLMetaElement>('meta[name="slotgo-entry"]')?.content
+const path=preview||((location.pathname.endsWith('/index.html')||location.pathname.endsWith('/')&&location.pathname.includes('/proxy/'))?'/':location.pathname)
+function calendar(){
+ document.title=site.name+' · Онлайн-запись для бизнеса'
+ root.render(<App/>)
+}
+function start(){
+ loadSite().then(async()=>{
+ if(path!=='/'){
+ const entry=location.origin+path
+ const status=await request('platform/status','',{entry})
+ const {Admin}=await import('./Admin')
+ document.title=site.name+' · Суперадминистратор'
+ root.render(<Admin entry={entry} initialReady={status.ready} back={()=>preview?calendar():location.assign('/')}/>)
+ }else if(slug!==null){
+ document.title=site.name+' · Онлайн-запись'
+ root.render(<Booking slug={slug}/>)
+ }else calendar()
+ }).catch(e=>root.render(e.status===404?<p>Страница не найдена.</p>:<button className="wide" onClick={start}>Не удалось загрузить параметры сайта. Повторить</button>))
+}
+start()

@@ -1,0 +1,25 @@
+.services .priceLocation{max-width:380px;margin:20px 0 0}
+.services .serviceRow .locationText{color:var(--blue);overflow-wrap:anywhere}
+.services .branchList{max-height:155px;overflow:auto}
+.services .priceHead{flex-wrap:wrap;gap:10px}
+.priceHead h1,.priceFooter small{margin-right:auto}
+.services .priceNotice{color:#13654e;margin-top:14px}
+.priceEdit>p{padding:0;line-height:1.6;color:var(--gray);margin:10px 0 20px}
+.services .priceNotice{padding:0}
+.priceEdit .priceTable{background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.priceLine{display:grid;grid-template-columns:minmax(0,1fr) 145px 165px;align-items:center;gap:16px;padding:15px 21px;border-bottom:1px solid var(--line)}
+.priceLine:last-child{border:none}
+.priceLine.adjusted{background:#f6f5ff;box-shadow:inset 3px 0 var(--blue)}
+.priceLine b{overflow-wrap:anywhere}
+.priceLine small{display:block;margin-top:6px}
+.priceEdit .priceLine label{margin:0;min-width:0;font-size:12px;color:#555e75}
+.priceLine input{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}
+.priceFooter{display:flex;align-items:center;gap:10px;margin-top:16px;flex-wrap:wrap}
+.priceFooter button:disabled{opacity:.55}
+@media(max-width:820px){
+ .priceLine{grid-template-columns:1fr 1fr;gap:10px;padding:14px}
+ .priceLine>div,.priceHead h1{grid-column:1/-1;width:100%}
+ .priceHead button{font-size:12px;gap:4px;padding:10px 8px}
+ .priceLine input{font-size:16px}
+ .priceFooter small{width:100%}
+}
