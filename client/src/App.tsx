@@ -17,9 +17,21 @@ const demoAvatar=(i:number)=><img src={'./'+photos[i]+'.jpg'} alt=""/>
 const empty={id:0,start:-1,service:0,staff:0,name:'',phone:'',biz:0,day:''}
 export default function App(){
  const recovery=new URLSearchParams(window.location.search).get('recover')
- const [showServices,tab]=state(false),[a,set]=state<Account|null>(null),[owner,O]=state(!!recovery)
+ const [showServices,tab]=state(false),[a,set]=state<Account|null>(()=>{try{const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery)
  const [demo,preview]=state(false)
+ useEffect(()=>{
+  if(!a?.token)return
+  let active=true
+  request('private/me',a.token).then(data=>{
+   if(active){const refreshed={...a,...data,token:a.token};localStorage.setItem('slotgo_account',JSON.stringify(refreshed));set(refreshed)}
+  }).catch((error:any)=>{
+   if(active&&error.status===401){localStorage.removeItem('slotgo_account');localStorage.removeItem('slotgo_token');set(null)}
+  })
+  return ()=>{active=false}
+ },[])
  function update(u:Account|null){
+   if(u){localStorage.setItem('slotgo_token',u.token);localStorage.setItem('slotgo_account',JSON.stringify(u))}
+   else{localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}
    if(a&&u){queryClient.clear();set(u);return}
    queryClient.clear();set(u);preview(false);tab(false);O(!!u);window.scrollTo(0,0)
  }
