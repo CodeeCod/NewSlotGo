@@ -39,7 +39,6 @@ const serviceSchema=z.object({id:z.number().int().min(-1),name,price:z.number().
 const priceBatch=z.object({prices:z.array(serviceSchema.pick({price:true,minutes:true}).extend({id:z.number().int().nonnegative()})).min(1)})
 function storeCatalog(id:number,items:Service[],admin:boolean){
  sql.prepare('INSERT INTO catalogs(account,items) VALUES(?,?) ON CONFLICT(account) DO UPDATE SET items=excluded.items').run(id,JSON.stringify(items))
- if(admin)audit('Изменён прайс','№ '+id)
 }
 export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolean}>){
  sql.exec('CREATE TABLE IF NOT EXISTS booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE NOT NULL,enabled INTEGER NOT NULL DEFAULT 0)')
@@ -280,6 +279,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
     old.active=false;old.retired=true
    }
    storeCatalog(id,items,!!res.locals.adminKey)
+   if(res.locals.adminKey)audit('Обновлён прайс организации','№ '+id+' · Пакетное изменение цен и длительности ('+changes.length+' услуг)')
    return items
   }).immediate()
   if(!result){res.status(409).send('Прайс изменился. Ничего не сохранено. Обновите список и повторите правки.');return}
@@ -308,6 +308,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  items.push({...u,id:items.length,family})
  }
  storeCatalog(id,items,!!res.locals.adminKey)
+ if(res.locals.adminKey)audit(u.id===-1?'Добавлена услуга администратором':'Изменена услуга администратором','№ '+id+' · '+u.name+' · '+u.price+' ₽ · '+u.minutes+' мин. · '+(u.active?'Активна':'Скрыта'))
  res.json(items)
  })
  app.post(['/api/private/team','/api/admin/org/:account/team'],(req,res)=>{
@@ -330,7 +331,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  sql.prepare('UPDATE members SET profile=? WHERE account=? AND id=?').run(JSON.stringify(u),id,u.id)
  if(!u.active)revoke(u.id)
  }else sql.prepare('INSERT INTO members(account,profile) VALUES(?,?)').run(id,JSON.stringify(u))
- if(res.locals.adminKey)audit('Изменена команда','№ '+id)
+ if(res.locals.adminKey)audit('Изменена команда организации','№ '+id+' · '+u.name+' · '+u.role+' · Филиал '+branch+' · '+(u.active?'Активен':'В архиве'))
  res.json(team(id))
  })
  app.post('/api/private/visits',(req,res)=>{
