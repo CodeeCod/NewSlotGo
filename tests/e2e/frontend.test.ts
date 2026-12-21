@@ -112,9 +112,7 @@ test('owner can register, enter the workspace, open the calendar and log out', a
     await current.getByRole('button', { name: /календарь/i }).click();
     await current.getByRole('heading', { name: 'В команде пока нет сотрудников' }).waitFor();
     await current.getByRole('button', { name: 'Управление командой' }).waitFor();
-
-    await current.getByRole('button', { name: 'Кабинет владельца' }).count().catch(() => 0);
-    await current.getByRole('button', { name: 'На главную' }).count().catch(() => 0);
+    await current.getByRole('button', { name: 'Моя команда' }).click();
     await current.getByRole('button', { name: /выйти/i }).click();
     await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
     const storage = await current.evaluate(() => ({
