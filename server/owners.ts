@@ -19,14 +19,6 @@ const name=z.string().trim().min(1).max(60)
 const credentials=z.object({email:z.string().trim().toLowerCase().email().max(200),password:z.string().min(8).max(128)})
 const registration=credentials.extend({owner:name,company:name,biz:z.number().int().min(0).max(profiles.length-1)})
 const hour=z.number().int().min(540).max(1200).multipleOf(30)
-
- const designSchema=z.object({
-  template:z.enum(['classic','minimal','bold']),primary:z.string().regex(/^#[0-9a-fA-F]{6}$/),background:z.string().regex(/^#[0-9a-fA-F]{6}$/),text:z.string().regex(/^#[0-9a-fA-F]{6}$/),
-  logo:z.string().max(500),cover:z.string().max(500),title:z.string().trim().max(80),description:z.string().trim().max(500),welcome:z.string().trim().max(140),
-  showPrices:z.boolean(),showServices:z.boolean(),showStaff:z.boolean(),showContacts:z.boolean(),sectionOrder:z.enum(['services-first','staff-first'])
- }).superRefine((v,ctx)=>{for(const key of ['logo','cover'] as const){if(v[key]&&!/^https:\/\//i.test(v[key]))ctx.addIssue({code:'custom',path:[key],message:'Use HTTPS image URLs'})}})
- const defaultDesign={template:'classic',primary:'#2563eb',background:'#f5f6f8',text:'#172033',logo:'',cover:'',title:'',description:'',welcome:'Выберите услугу и удобное время',showPrices:true,showServices:true,showStaff:true,showContacts:true,sectionOrder:'services-first'}
-
 const member=z.object({id:z.number().int().nonnegative(),name,role:name,days:z.array(z.number().int().min(0).max(6)).min(1).max(7),from:hour,to:hour,active:z.boolean()}).refine(u=>u.to>u.from)
 sql.exec(`CREATE TABLE IF NOT EXISTS owners(id INTEGER PRIMARY KEY,email TEXT UNIQUE,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB);
 CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,account INTEGER,expires INTEGER);
@@ -51,8 +43,6 @@ function storeCatalog(id:number,items:Service[],admin:boolean){
 export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolean}>){
  sql.exec('CREATE TABLE IF NOT EXISTS booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE NOT NULL,enabled INTEGER NOT NULL DEFAULT 0)')
  sql.exec('CREATE TABLE IF NOT EXISTS booking_page_aliases(slug TEXT PRIMARY KEY,account INTEGER NOT NULL)')
- try{sql.exec("ALTER TABLE booking_pages ADD COLUMN design TEXT NOT NULL DEFAULT '{}'")}catch{}
- try{sql.exec("ALTER TABLE booking_pages ADD COLUMN published_design TEXT NOT NULL DEFAULT '{}'")}catch{}
  adminRoutes(app,catalog,team)
  const slugify=(value:string)=>value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[а-яё]/g,c=>({'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'}[c]??c)).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40).replace(/-+$/g,'')
  const uniqueSlug=(company:string)=>{
@@ -86,7 +76,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }
  const restricted=!assignedPlan(id).online
  const paused=!!access(id).paused||restricted
- return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted,design:{...defaultDesign,...JSON.parse((sql.prepare('SELECT design FROM booking_pages WHERE account=?').get(id) as {design:string}|undefined)?.design||'{}')}}
+ return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted}
  }
  function available(id:number,biz:number,day:string,staff:number,service:number){
  const items=catalog(id,biz),s=items[service],employee=team(id).find(e=>e.id===staff)
@@ -108,8 +98,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const {id,company,biz}=res.locals.org
  const people=team(id).filter(e=>e.active)
  const services=catalog(id,biz).filter(s=>s.active).sort(serviceOrder).map(s=>({id:s.id,name:s.name,price:s.price,minutes:s.minutes,people:people.filter(e=>assigned(s,e.id,e.branch)).map(({id,name,role,branch})=>({id,name,role,branch}))})).filter(s=>s.people.length)
- const pageDesign=sql.prepare('SELECT published_design FROM booking_pages WHERE account=?').get(id) as {published_design:string}|undefined
- res.json({company,biz,design:{...defaultDesign,...JSON.parse(pageDesign?.published_design||'{}')},services,branches:branches(id).filter(b=>b.active&&services.some(s=>s.people.some(e=>e.branch===b.id)))})
+ res.json({company,biz,services,branches:branches(id).filter(b=>b.active&&services.some(s=>s.people.some(e=>e.branch===b.id)))})
  })
  const selection=z.object({day:z.string().date(),staff:z.coerce.number().int().positive(),service:z.coerce.number().int().nonnegative()})
  app.get('/api/book/:slug/times',(req,res)=>{
@@ -235,9 +224,6 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  app.post('/api/private/logout',(_,res)=>{sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key);res.json(true)})
  workspace(app,team,visits,catalog,id=>!!access(id).blocked)
  app.get('/api/private/page',(_,res)=>res.json(page(res.locals.id)))
- app.get('/api/private/page/design',(_,res)=>{const row=sql.prepare('SELECT design FROM booking_pages WHERE account=?').get(res.locals.id) as {design:string}|undefined;res.json({...defaultDesign,...JSON.parse(row?.design||'{}')})})
- app.put('/api/private/page/design',(req,res)=>{const parsed=designSchema.safeParse(req.body);if(!parsed.success){res.status(400).send('Проверьте настройки дизайна и HTTPS-ссылки на изображения.');return}const id=res.locals.id;if(!assignedPlan(id).online){res.status(403).send('Онлайн-запись не входит в тариф.');return}sql.prepare('UPDATE booking_pages SET design=? WHERE account=?').run(JSON.stringify(parsed.data),id);audit('Сохранён черновик дизайна страницы онлайн-записи','№ '+id);res.json(parsed.data)})
- app.post('/api/private/page/publish',(req,res)=>{const parsed=designSchema.safeParse(req.body);if(!parsed.success){res.status(400).send('Проверьте настройки дизайна и HTTPS-ссылки на изображения.');return}const id=res.locals.id;if(!assignedPlan(id).online){res.status(403).send('Онлайн-запись не входит в тариф.');return}const value=JSON.stringify(parsed.data);sql.prepare('UPDATE booking_pages SET design=?,published_design=? WHERE account=?').run(value,value,id);audit('Опубликован дизайн страницы онлайн-записи','№ '+id);res.json(parsed.data)})
  app.get('/api/private/page/check',(req,res)=>{
  const slug=req.query.slug
  if(typeof slug!=='string'||!/^[a-z0-9-]{3,40}$/.test(slug)){res.json({available:false,reason:'invalid'});return}

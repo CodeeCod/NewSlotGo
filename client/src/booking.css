@@ -39,10 +39,3 @@
 .successBox h2{margin-top:10px}
 @media(max-width:1030px){.owner:not(.auth) header{gap:14px}.owner:not(.auth) nav{gap:10px}.shareGrid{flex-wrap:wrap}.shareGrid>div:first-child{flex-basis:310px}.publicStatus{flex-wrap:wrap}}
 @media(max-width:820px){.owner:not(.auth) header{gap:4px}.owner:not(.auth) nav{gap:2px}.owner:not(.auth) header nav button{font-size:12px;padding-inline:1px;display:flex;flex-direction:column;gap:3px}.owner:not(.auth) header nav svg{width:16px;height:16px}.owner:not(.auth) header nav{width:100%;justify-content:space-between}.publicStatus,.shareGrid>div,.paper{padding:17px}.sharing .qrbox{width:100%}.guest form{display:flex;flex-direction:column}.guest fieldset{width:100%}.guest .contact{position:static}.guest .slots{grid-template-columns:repeat(4,1fr)}.guest h1{margin:16px 0}.guestTop{padding-bottom:15px}.guest{padding-top:15px}}
-
-/* Owner-controlled booking page themes */
-.guest .primary,.guest .slots button.active,.guest .pick.picked{background:var(--booking-primary,#2563eb);border-color:var(--booking-primary,#2563eb)}
-.guest .primary{color:#fff}
-.guest.booking-minimal{border-radius:8px;box-shadow:none}
-.guest.booking-minimal .paper{box-shadow:none;border:1px solid #e5e7eb}
-.guest.booking-bold .paper{border-radius:22px;box-shadow:0 12px 32px rgba(39,19,75,.10)}
