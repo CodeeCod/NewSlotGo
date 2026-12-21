@@ -278,7 +278,7 @@ test('owner registration, authentication, workspace and public booking flow', as
   await t.test('resets owner and employee passwords with one-time tokens', async () => {
     const digest = (value: string) => createHash('sha256').update(value).digest('hex');
     const owner = sql.prepare('SELECT id FROM owners WHERE email=?').get('owner.integration@example.test') as { id: number };
-    const ownerResetToken = 'owner-reset-integration-token';
+    const ownerResetToken = 'owner-reset-integration-token-2026';
     sql.prepare('INSERT INTO password_resets VALUES(?,?,?,?,?)')
       .run(digest(ownerResetToken), 'owner', owner.id, null, Date.now() + 60000);
 
@@ -295,7 +295,7 @@ test('owner registration, authentication, workspace and public booking flow', as
     }));
     assert.equal(newOwnerLogin.status, 200);
 
-    const staffResetToken = 'staff-reset-integration-token';
+    const staffResetToken = 'staff-reset-integration-token-2026';
     sql.prepare('INSERT OR REPLACE INTO staff_login(staff,account,email,invite,until,salt,pass) VALUES(?,?,?,NULL,NULL,NULL,NULL)')
       .run(staffId, owner.id, 'employee.integration@example.test');
     sql.prepare('INSERT INTO password_resets VALUES(?,?,?,?,?)')
