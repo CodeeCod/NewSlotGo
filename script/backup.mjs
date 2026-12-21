@@ -21,7 +21,7 @@ try{
 }
 
 const backups=(await Promise.all((await readdir(directory))
- .filter(name=>/^slotgo-\\d{4}-\\d{2}-\\d{2}T.*\\.sqlite$/.test(name))
+ .filter(name=>/^slotgo-\d{4}-\d{2}-\d{2}T.*\.sqlite$/.test(name))
  .map(async name=>({name,mtime:(await stat(join(directory,name))).mtimeMs}))))
  .sort((a,b)=>b.mtime-a.mtime)
 
