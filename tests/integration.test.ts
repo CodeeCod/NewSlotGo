@@ -6,8 +6,6 @@ import { join } from 'node:path';
 import express from 'express';
 import { createServer } from 'node:http';
 
-// Set the database path before importing server modules: storage opens SQLite
-// as part of its module initialization.
 const directory = await mkdtemp(join(tmpdir(), 'newslotgo-integration-'));
 process.env.SLOTGO_DB = join(directory, 'integration.sqlite');
 process.env.NODE_ENV = 'test';
@@ -28,6 +26,20 @@ const address = server.address();
 assert.ok(address && typeof address !== 'string');
 const baseUrl = `http://127.0.0.1:${address.port}`;
 
+async function api(path: string, options: RequestInit = {}) {
+  return fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: {
+      ...(options.body ? { 'content-type': 'application/json' } : {}),
+      ...options.headers,
+    },
+  });
+}
+
+function json(body: unknown): RequestInit {
+  return { method: 'POST', body: JSON.stringify(body) };
+}
+
 after(async () => {
   await new Promise<void>((resolve, reject) => {
     server.close((error) => error ? reject(error) : resolve());
@@ -36,75 +48,229 @@ after(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-test('HTTP booking API validates, creates, lists, rejects conflicts and cancels a visit', async (t) => {
+test('legacy visits HTTP API validates, persists, rejects conflicts and cancels', async (t) => {
   const day = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000)
-    .toISOString()
-    .slice(0, 10);
+    .toISOString().slice(0, 10);
+  const booking = {
+    id: 0, biz: 0, staff: 0, service: 0, start: 600, day,
+    name: 'Интеграционный тест', phone: '+79991234567', cancel: false,
+  };
+  let createdId = 0;
 
   await t.test('rejects malformed booking data', async () => {
-    const response = await fetch(`${baseUrl}/api/visits`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({}),
-    });
+    const response = await api('/api/visits', json({}));
     assert.equal(response.status, 400);
   });
 
-  const booking = {
-    id: 0,
-    biz: 0,
-    staff: 0,
-    service: 0,
-    start: 600,
-    day,
-    name: 'Интеграционный тест',
-    phone: '+79991234567',
-    cancel: false,
-  };
-
-  let createdId = 0;
-
-  await t.test('creates a visit through the HTTP endpoint', async () => {
-    const response = await fetch(`${baseUrl}/api/visits`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(booking),
-    });
-
+  await t.test('creates a visit through HTTP and persists it', async () => {
+    const response = await api('/api/visits', json(booking));
     assert.equal(response.status, 200);
     const result = await response.json() as { id: number; name: string; day: string };
     assert.ok(result.id > 0);
     assert.equal(result.name, booking.name);
     assert.equal(result.day, day);
     createdId = result.id;
-  });
 
-  await t.test('returns the persisted visit from the list endpoint', async () => {
-    const response = await fetch(`${baseUrl}/api/visits`);
-    assert.equal(response.status, 200);
-    const rows = await response.json() as Array<{ id: number; name: string }>;
+    const listResponse = await api('/api/visits');
+    const rows = await listResponse.json() as Array<{ id: number; name: string }>;
     assert.ok(rows.some((row) => row.id === createdId && row.name === booking.name));
   });
 
-  await t.test('rejects an overlapping booking with HTTP 409', async () => {
-    const response = await fetch(`${baseUrl}/api/visits`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(booking),
-    });
-    assert.equal(response.status, 409);
+  await t.test('rejects overlapping visits and cancels the original', async () => {
+    const conflict = await api('/api/visits', json(booking));
+    assert.equal(conflict.status, 409);
+
+    const cancelled = await api('/api/visits', json({ ...booking, id: createdId, cancel: true }));
+    assert.equal(cancelled.status, 200);
+    const rows = await (await api('/api/visits')).json() as Array<{ id: number }>;
+    assert.ok(!rows.some((row) => row.id === createdId));
+  });
+});
+
+test('owner registration, authentication, workspace and public booking flow', async (t) => {
+  const email = 'owner.integration@example.test';
+  const password = 'Integration-password-2026';
+  let token = '';
+  let branchId = 0;
+  let staffId = 0;
+  let slug = '';
+  let appointmentDay = '';
+
+  await t.test('requires authentication for private owner endpoints', async () => {
+    const response = await api('/api/private/page');
+    assert.equal(response.status, 401);
   });
 
-  await t.test('cancels the visit and confirms it is removed', async () => {
-    const response = await fetch(`${baseUrl}/api/visits`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...booking, id: createdId, cancel: true }),
-    });
+  await t.test('registers a new owner and creates a session', async () => {
+    const response = await api('/api/account/register', json({
+      email, password, owner: 'Тестовый владелец',
+      company: 'Тестовая организация', biz: 0,
+    }));
     assert.equal(response.status, 200);
+    const result = await response.json() as {
+      token: string; email: string; company: string; plan: { id: string };
+    };
+    assert.ok(result.token.length >= 32);
+    assert.equal(result.email, email);
+    assert.equal(result.company, 'Тестовая организация');
+    assert.equal(result.plan.id, 'start');
+    token = result.token;
+  });
 
-    const listResponse = await fetch(`${baseUrl}/api/visits`);
-    const rows = await listResponse.json() as Array<{ id: number }>;
-    assert.ok(!rows.some((row) => row.id === createdId));
+  const ownerHeaders = { 'X-Slot': token };
+
+  await t.test('rejects duplicate registration and incorrect password', async () => {
+    const duplicate = await api('/api/account/register', json({
+      email, password, owner: 'Другой владелец',
+      company: 'Другая организация', biz: 0,
+    }));
+    assert.equal(duplicate.status, 409);
+
+    const wrongPassword = await api('/api/account/login', json({
+      email, password: 'Wrong-password-2026',
+    }));
+    assert.equal(wrongPassword.status, 401);
+  });
+
+  await t.test('authenticates the owner and protects private routes', async () => {
+    const login = await api('/api/account/login', json({ email, password }));
+    assert.equal(login.status, 200);
+    const result = await login.json() as { token: string };
+    assert.ok(result.token);
+    const privateResponse = await api('/api/private/page', { headers: ownerHeaders });
+    assert.equal(privateResponse.status, 200);
+  });
+
+  await t.test('creates and updates a branch, rejecting duplicate names', async () => {
+    const created = await api('/api/private/branches', {
+      ...json({ id: -1, name: 'Северный филиал', address: 'Тестовая улица, 1', active: true }),
+      headers: ownerHeaders,
+    });
+    assert.equal(created.status, 200);
+    const branches = await created.json() as Array<{ id: number; name: string }>;
+    const branch = branches.find((item) => item.name === 'Северный филиал');
+    assert.ok(branch);
+    branchId = branch.id;
+
+    const duplicate = await api('/api/private/branches', {
+      ...json({ id: -1, name: 'Северный филиал', address: '', active: true }),
+      headers: ownerHeaders,
+    });
+    assert.equal(duplicate.status, 409);
+
+    const updated = await api('/api/private/branches', {
+      ...json({ id: branchId, name: 'Северный филиал 2', address: 'Новый адрес', active: true }),
+      headers: ownerHeaders,
+    });
+    assert.equal(updated.status, 200);
+    const updatedBranches = await updated.json() as Array<{ id: number; name: string }>;
+    assert.ok(updatedBranches.some((item) => item.id === branchId && item.name === 'Северный филиал 2'));
+  });
+
+  await t.test('creates and updates an employee in the selected branch', async () => {
+    const employee = {
+      id: 0, name: 'Тестовый мастер', role: 'Мастер',
+      days: [0, 1, 2, 3, 4, 5, 6], from: 540, to: 1200,
+      active: true, branch: branchId,
+    };
+    const created = await api('/api/private/team', {
+      ...json(employee), headers: ownerHeaders,
+    });
+    assert.equal(created.status, 200);
+    const team = await created.json() as Array<{ id: number; name: string; branch: number }>;
+    const member = team.find((item) => item.name === employee.name);
+    assert.ok(member);
+    staffId = member.id;
+    assert.equal(member.branch, branchId);
+
+    const updated = await api('/api/private/team', {
+      ...json({ ...employee, id: staffId, name: 'Тестовый мастер обновлён' }),
+      headers: ownerHeaders,
+    });
+    assert.equal(updated.status, 200);
+    const updatedTeam = await updated.json() as Array<{ id: number; name: string }>;
+    assert.ok(updatedTeam.some((item) => item.id === staffId && item.name === 'Тестовый мастер обновлён'));
+  });
+
+  await t.test('enables public booking and exposes the organization catalog', async () => {
+    const pageResponse = await api('/api/private/page', { headers: ownerHeaders });
+    assert.equal(pageResponse.status, 200);
+    const page = await pageResponse.json() as { slug: string; enabled: boolean };
+    slug = page.slug;
+    assert.ok(slug);
+    assert.equal(page.enabled, false);
+
+    const hidden = await api(`/api/book/${slug}`);
+    assert.equal(hidden.status, 404);
+
+    const enabled = await api('/api/private/page', {
+      ...json({ enabled: true }), headers: ownerHeaders,
+    });
+    assert.equal(enabled.status, 200);
+    const enabledPage = await enabled.json() as { enabled: boolean };
+    assert.equal(enabledPage.enabled, true);
+
+    const publicPage = await api(`/api/book/${slug}`);
+    assert.equal(publicPage.status, 200);
+    const catalog = await publicPage.json() as {
+      company: string;
+      services: Array<{ id: number; minutes: number; people: Array<{ id: number; branch: number }> }>;
+    };
+    assert.equal(catalog.company, 'Тестовая организация');
+    assert.ok(catalog.services.length > 0);
+    assert.ok(catalog.services.some((service) =>
+      service.people.some((person) => person.id === staffId && person.branch === branchId)));
+  });
+
+  await t.test('returns available slots and accepts a public booking exactly once', async () => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() + 14);
+    // Pick a future weekday and keep the date inside the public 90-day window.
+    while (date.getUTCDay() === 0 || date.getUTCDay() === 6) {
+      date.setUTCDate(date.getUTCDate() + 1);
+    }
+    appointmentDay = date.toISOString().slice(0, 10);
+
+    const serviceResponse = await api(`/api/book/${slug}`);
+    const catalog = await serviceResponse.json() as {
+      services: Array<{ id: number; minutes: number; people: Array<{ id: number }> }>;
+    };
+    const service = catalog.services.find((item) => item.people.some((person) => person.id === staffId));
+    assert.ok(service);
+
+    const query = new URLSearchParams({
+      day: appointmentDay, staff: String(staffId), service: String(service.id),
+    });
+    const timesResponse = await api(`/api/book/${slug}/times?${query}`);
+    assert.equal(timesResponse.status, 200);
+    const times = await timesResponse.json() as number[];
+    assert.ok(times.includes(600));
+
+    const payload = {
+      day: appointmentDay, staff: staffId, service: service.id,
+      branch: branchId, name: 'Клиент интеграционного теста',
+      phone: '+79991234567', start: 600,
+    };
+    const created = await api(`/api/book/${slug}`, json(payload));
+    assert.equal(created.status, 201);
+    assert.deepEqual(await created.json(), { ok: true });
+
+    const conflict = await api(`/api/book/${slug}`, json(payload));
+    assert.equal(conflict.status, 409);
+
+    const ownerVisits = await api('/api/private/visits', { headers: ownerHeaders });
+    assert.equal(ownerVisits.status, 200);
+    const visits = await ownerVisits.json() as Array<{ name: string; day: string; staff: number }>;
+    assert.ok(visits.some((visit) =>
+      visit.name === payload.name && visit.day === appointmentDay && visit.staff === staffId));
+  });
+
+  await t.test('logs out the owner and revokes the private session', async () => {
+    const logout = await api('/api/private/logout', {
+      method: 'POST', headers: ownerHeaders,
+    });
+    assert.equal(logout.status, 200);
+    const denied = await api('/api/private/page', { headers: ownerHeaders });
+    assert.equal(denied.status, 401);
   });
 });
