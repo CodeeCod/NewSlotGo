@@ -3,7 +3,7 @@ import {z} from 'zod'
 import {randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
 import {sql} from './storage'
-import {branches,workspace,revoke} from './workspace'
+import {branches,workspace,revoke,avatar} from './workspace'
 import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Service} from '../shared/model'
 import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS booking_idempotency(account INTEGER NOT NULL,key TEXT
 function load<T>(table:string,col:string,id:number):T[]{
  return (sql.prepare('SELECT id,'+col+' AS val FROM '+table+' WHERE account=? ORDER BY id').all(id) as any[]).map(r=>({...JSON.parse(r.val),id:r.id}))
 }
-const team=(id:number)=>load<Employee>('members','profile',id).map(e=>({branch:0,...e}))
+const team=(id:number)=>load<Employee>('members','profile',id).map(e=>({branch:0,...e,avatar:avatar(id,e.id)}))
 const visits=(id:number)=>load<Visit>('appointments','details',id)
 sql.exec('CREATE TABLE IF NOT EXISTS catalogs(account INTEGER PRIMARY KEY,items TEXT NOT NULL)')
 function catalog(id:number,biz:number):Service[]{

@@ -8,6 +8,8 @@ import { securityHeaders } from './middleware/security'
 import { structuredLogging, setServerStartTime, uptime } from './middleware/logging'
 import { rateLimit } from './middleware/rateLimit'
 import { sql } from './storage'
+import { avatarDir } from './config'
+import fs from 'node:fs'
 
 const app = express()
 app.disable('x-powered-by')
@@ -23,13 +25,17 @@ declare module 'http' {
 app.use(securityHeaders())
 
 app.use(express.json({
-  limit: '1mb',
+  limit: '4.5mb',
   verify: (req, _res, buf) => {
     req.rawBody = buf
   },
 }))
 app.use(express.urlencoded({ extended: false, limit: '100kb' }))
 app.use(structuredLogging())
+
+// Public read access to profile images; uploads remain behind authenticated API routes.
+fs.mkdirSync(avatarDir,{recursive:true})
+app.use('/avatars',express.static(avatarDir,{fallthrough:false,maxAge:'1d',immutable:true}))
 
 // Support clients that send the session token as a Bearer credential.
 app.use('/api', (req, _res, next) => {

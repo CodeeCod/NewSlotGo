@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import {randomBytes,scryptSync} from 'node:crypto'
+import path from 'node:path'
 
 function integer(name:string,fallback:number,min:number,max:number){
  const n=Number(process.env[name]??fallback)
@@ -54,3 +55,6 @@ function readAdmin(){
  return {email,salt,pass:scryptSync(password,salt,64)}
 }
 export const configuredAdmin=readAdmin()
+
+// Persistent directory for employee profile photos. Configure /data/avatars on Amvera.
+export const avatarDir=path.resolve(process.env.SLOTGO_AVATAR_DIR||'data/avatars')
