@@ -47,7 +47,13 @@ export function Owner({account:a,set,back,showServices,embedded,login,plan,choos
  <button className={extra==='report'?'selected':''} onClick={()=>view('report')}><BarChart3/>Отчёты</button></nav><button className="logout" onClick={()=>run(async()=>{await request('private/logout',a.token,{});set(null)})}><LogOut/>Выйти</button></header>
  <div className="workspace"><aside><small>ОРГАНИЗАЦИЯ</small><h2><Store/>{a.company}</h2><p>{profiles[a.biz].label}</p>
  <div className="divider"><small>ТАРИФ</small><h3>{a.plan.name}</h3><p>{a.plan.price} ₽/мес. · {a.plan.limit?'Лимит сотрудников: '+a.plan.limit:'Без лимита сотрудников'}</p></div>
- <div className="divider"><small>ВЛАДЕЛЕЦ</small><h3>{a.owner}</h3><p>{a.email}</p></div><div className="divider"><small>ЧАСОВОЙ ПОЯС</small><p>Москва · UTC+3</p></div></aside>
+ <div className="divider"><small>ВЛАДЕЛЕЦ</small><h3>{a.owner}</h3><p>{a.email}</p></div>
+ <div className="divider"><small>ДАННЫЕ ОРГАНИЗАЦИИ</small>
+ <form onSubmit={e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget));run(async()=>{const result=await request('private/profile',a.token,data);set({...a,...result})})}}>
+ <label>Название организации<input name="company" required maxLength={60} defaultValue={a.company}/></label>
+ <label>Имя владельца<input name="owner" required maxLength={60} defaultValue={a.owner}/></label>
+ {warn}<button className="primary wide" disabled={busy}><Check/>Сохранить</button>
+ </form></div><div className="divider"><small>ЧАСОВОЙ ПОЯС</small><p>Москва · UTC+3</p></div></aside>
  {extra==='branches'?<Branches a={a} update={branches=>set({...a,branches})}/>:extra==='report'?<Report a={a}/>:share?<BookingSettings a={a}/>:services?<Services branches={a.branches} team={a.team} items={a.catalog} save={async item=>set({...a,catalog:await request('private/services',a.token,item)})}/>:<section><div className="row" style={{flexWrap:'wrap',gap:10}}><h1>{posts?'Команда и посты':'Сотрудники'}</h1>{add}</div>
  <div className="row tools"><div className="toggle">{['В команде','Архив'].map((s,i)=><button key={i} className={archive===!!i?'on':''} onClick={()=>{H(!!i);S('')}}>{s} · {a.team.filter(e=>e.active!==!!i).length}</button>)}</div><label className="search"><Search/><input aria-label="Поиск" value={search} onChange={e=>S(e.target.value)} placeholder="Имя или должность"/></label></div>
  {!draft&&warn}
