@@ -86,13 +86,10 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   res.json({ok:true})
  })
  app.post('/api/staff/password/reset',(req,res)=>resetPassword(req,res,'staff'))
- const attempts=new Map<string,number[]>()
  app.post('/api/staff/login',async(req,res)=>{
   const p=z.object({email,password:z.string().min(8).max(128),code:z.string().trim().max(64).optional()}).safeParse(req.body)
   if(!p.success){res.status(400).send('Проверьте почту и пароль.');return}
-  const u=p.data,now=Date.now(),recent=(attempts.get(u.email)||[]).filter(t=>t>now-60000)
-  if(recent.length>=10){res.status(429).send('Повторите через минуту.');return}
-  attempts.set(u.email,[...recent,now])
+  const u=p.data
   const read=()=>sql.prepare('SELECT * FROM staff_login WHERE email=?').get(u.email) as StaffLogin|undefined
   const before=read(),salt=before?.salt||randomBytes(16).toString('hex')
   const pass=await derive(u.password,salt,64) as Buffer
