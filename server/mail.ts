@@ -14,7 +14,7 @@ const events={register:'Регистрация организации',created:'
 const schema=z.object({host:z.string().trim().toLowerCase().max(253).regex(/^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/),port:z.union([z.literal(465),z.literal(587),z.literal(2525)]),user:z.string().trim().min(1).max(254),from:z.string().trim().email(),recipient:z.string().trim().email(),enabled:z.boolean(),register:z.boolean(),created:z.boolean(),changed:z.boolean(),cancelled:z.boolean()})
 type Config=z.infer<typeof schema>
 function key(){
- const file=join(homedir(),'.slotgo-mail-key')
+ const file=process.env.SLOTGO_KEY_FILE||join(homedir(),'.slotgo-mail-key')
  if(!existsSync(file))writeFileSync(file,randomBytes(32),{mode:0o600,flag:'wx'})
  return readFileSync(file)
 }
