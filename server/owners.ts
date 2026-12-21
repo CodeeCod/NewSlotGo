@@ -8,7 +8,7 @@ import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Se
 import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
-import {notify} from './mail'
+import {notify,enqueueNotification} from './mail'
 import {publicSite} from './config'
 import {assign,assignedPlan,pricing} from './plans'
 import {time} from '../shared/model'
@@ -23,7 +23,8 @@ const member=z.object({id:z.number().int().nonnegative(),name,role:name,days:z.a
 sql.exec(`CREATE TABLE IF NOT EXISTS owners(id INTEGER PRIMARY KEY,email TEXT UNIQUE,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB);
 CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,account INTEGER,expires INTEGER);
 CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY,account INTEGER,profile TEXT);
-CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER,details TEXT);`)
+CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER,details TEXT);
+CREATE TABLE IF NOT EXISTS booking_idempotency(account INTEGER NOT NULL,key TEXT NOT NULL,request_hash TEXT NOT NULL,response TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(account,key));`)
 function load<T>(table:string,col:string,id:number):T[]{
  return (sql.prepare('SELECT id,'+col+' AS val FROM '+table+' WHERE account=? ORDER BY id').all(id) as any[]).map(r=>({...JSON.parse(r.val),id:r.id}))
 }
@@ -108,20 +109,29 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  res.json(available(id,biz,day,staff,service))
  })
  app.post('/api/book/:slug',(req,res)=>{
- const {id,biz}=res.locals.org
+ const {id,biz}=res.locals
+ const key=req.get('Idempotency-Key')||''
+ if(!/^[A-Za-z0-9._:-]{16,128}$/.test(key)){res.status(400).send('Для бронирования требуется корректный ключ идемпотентности.');return}
  const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(22).regex(/^\+?[0-9 ()-]+$/).refine(s=>/^\d{10,15}$/.test(s.replace(/\D/g,''))),start:z.number().int()}).safeParse(req.body)
  if(!p.success){res.status(400).send('Проверьте имя и телефон.');return}
- const u=p.data
- const created=sql.transaction(()=>{
- if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return false
- const branch=team(id).find(e=>e.id===u.staff)!.branch
- if(u.branch!==undefined&&u.branch!==branch)return false
- sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...u,biz,branch}))
- return true
+ const u=p.data,requestHash=digest(JSON.stringify(u))
+ const result=sql.transaction(()=>{
+  const previous=sql.prepare('SELECT request_hash,response FROM booking_idempotency WHERE account=? AND key=?').get(id,key) as {request_hash:string,response:string}|undefined
+  if(previous){
+   if(previous.request_hash!==requestHash)return {status:409 as const,message:'Ключ запроса уже использован для другой записи.'}
+   return {status:200 as const,response:JSON.parse(previous.response),replayed:true}
+  }
+  if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
+  const branch=team(id).find(e=>e.id===u.staff)!.branch
+  if(u.branch!==undefined&&u.branch!==branch)return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
+  const response={...u,biz,branch,id:Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...u,biz,branch})).lastInsertRowid)}
+  sql.prepare('INSERT INTO booking_idempotency(account,key,request_hash,response,created) VALUES(?,?,?,?,?)')
+   .run(id,key,requestHash,JSON.stringify(response),Date.now())
+  enqueueNotification('created',id,u.day+' '+time(u.start)+' МСК')
+  return {status:201 as const,response,replayed:false}
  }).immediate()
- if(!created){res.status(409).send('Время недоступно. Выберите другой интервал.');return}
- notify('created',id,u.day+' '+time(u.start)+' МСК')
- res.status(201).json({ok:true})
+ if('message'in result){res.status(result.status).send(result.message);return}
+ res.status(result.status).json(result.response)
  })
  app.post('/api/account/password/request',async(req,res)=>{
   const parsed=z.object({email:z.string().trim().toLowerCase().email().max(200)}).safeParse(req.body)
