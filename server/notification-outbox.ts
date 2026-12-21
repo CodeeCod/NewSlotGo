@@ -70,11 +70,18 @@ export function createNotificationOutbox(
     }
   }
 
+  async function drain() {
+    for (;;) {
+      const result = await processPending()
+      if (result !== 'sent') return result
+    }
+  }
+
   function start(intervalMs = 5_000) {
-    const timer = setInterval(() => { void processPending() }, intervalMs)
+    const timer = setInterval(() => { void drain() }, intervalMs)
     timer.unref()
     return timer
   }
 
-  return { enqueue, processPending, start }
+  return { enqueue, processPending, drain, start }
 }
