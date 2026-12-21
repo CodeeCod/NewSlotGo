@@ -10,6 +10,7 @@ import { rateLimit } from './middleware/rateLimit'
 import { sql } from './storage'
 
 const app = express()
+app.disable('x-powered-by')
 const httpServer = createServer(app)
 
 declare module 'http' {
@@ -22,7 +23,7 @@ declare module 'http' {
 app.use(securityHeaders())
 
 app.use(express.json({
-  limit: '5mb',
+  limit: '1mb',
   verify: (req, _res, buf) => {
     req.rawBody = buf
   },
@@ -53,9 +54,11 @@ app.get('/api/health', (_req, res) => {
 // and static assets retain their existing behavior.
 app.use('/api/visits', rateLimit({ windowMs: 60_000, max: 30 }))
 app.use('/api/account', rateLimit({ windowMs: 60_000, max: 10 }))
+app.use('/api/account', rateLimit({ windowMs: 60_000, max: 5, key: req => `${req.ip}:${String(req.body?.email || '').trim().toLowerCase()}` }))
 app.use('/api/account/password', rateLimit({ windowMs: 60_000, max: 5 }))
 app.use('/api/platform/access', rateLimit({ windowMs: 60_000, max: 5 }))
 app.use('/api/staff/login', rateLimit({ windowMs: 60_000, max: 10 }))
+app.use('/api/staff/login', rateLimit({ windowMs: 60_000, max: 5, key: req => `${req.ip}:${String(req.body?.email || '').trim().toLowerCase()}` }))
 app.use('/api/staff/password', rateLimit({ windowMs: 60_000, max: 5 }))
 app.use('/api/book', rateLimit({ windowMs: 60_000, max: 30 }))
 
