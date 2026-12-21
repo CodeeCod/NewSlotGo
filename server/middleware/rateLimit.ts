@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express'
 
 interface Entry { count: number; resetAt: number }
 const stores = new Map<string, Entry>()
+let nextScopeId = 0
 
 /** Small in-memory limiter. Use behind a trusted proxy only when Express trust proxy is configured. */
 export function rateLimit(options: {
@@ -13,7 +14,7 @@ export function rateLimit(options: {
   const max = options.max ?? 100
   const keyFn = options.key ?? ((req: Request) => req.ip || req.socket.remoteAddress || 'unknown')
   // Different middleware instances must not share counters for the same client.
-  const scope = windowMs + ':' + max + ':'
+  const scope = String(++nextScopeId) + ':'
 
   return (req: Request, res: Response, next: NextFunction) => {
     const now = Date.now()
