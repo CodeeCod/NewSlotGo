@@ -1,13 +1,19 @@
 meta:
-  environment: node
+  environment: nodejs
   toolchain:
     name: npm
     version: 20
-
 build:
+  skip: false
   additionalCommands: npm run build
-
+  artifacts:
+    '*': /
 run:
-  command: npm run start:amvera
-  containerPort: 5000
   persistenceMount: /data
+  scriptName: null
+  scriptArguments: null
+  nodeArguments: null
+  command: npm run start
+  containerPort: 3000
+  singleton: false
+  zeroDowntime: true
