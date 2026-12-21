@@ -124,7 +124,8 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
   const branch=team(id).find(e=>e.id===u.staff)!.branch
   if(u.branch!==undefined&&u.branch!==branch)return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
-  const response={...u,biz,branch,id:Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...u,biz,branch})).lastInsertRowid)}
+  const appointmentId=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...u,biz,branch})).lastInsertRowid)
+  const response={ok:true,id:appointmentId}
   sql.prepare('INSERT INTO booking_idempotency(account,key,request_hash,response,created) VALUES(?,?,?,?,?)')
    .run(id,key,requestHash,JSON.stringify(response),Date.now())
   enqueueNotification('created',id,u.day+' '+time(u.start)+' МСК')
