@@ -271,12 +271,25 @@ test('owner registration, authentication, workspace and public booking flow', as
       branch: branchId, name: 'Клиент интеграционного теста',
       phone: '+79991234567', start: 600,
     };
-    const created = await api(`/api/book/${slug}`, json(payload));
+    const idempotencyHeaders = { 'Idempotency-Key': 'integration-public-booking-key-0001' };
+    const created = await api(`/api/book/${slug}`, {
+      ...json(payload), headers: idempotencyHeaders,
+    });
     assert.equal(created.status, 201);
-    assert.deepEqual(await created.json(), { ok: true });
+    const first = await created.json() as { id: number };
+    assert.ok(first.id > 0);
 
-    const conflict = await api(`/api/book/${slug}`, json(payload));
-    assert.equal(conflict.status, 409);
+    const retry = await api(`/api/book/${slug}`, {
+      ...json(payload), headers: idempotencyHeaders,
+    });
+    assert.equal(retry.status, 200);
+    const replay = await retry.json() as { id: number };
+    assert.equal(replay.id, first.id);
+
+    const conflictingKeyReuse = await api(`/api/book/${slug}`, {
+      ...json({ ...payload, name: 'Другой клиент' }), headers: idempotencyHeaders,
+    });
+    assert.equal(conflictingKeyReuse.status, 409);
 
     const ownerVisits = await api('/api/private/visits', { headers: ownerHeaders });
     assert.equal(ownerVisits.status, 200);
