@@ -46,7 +46,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  sql.exec('CREATE TABLE IF NOT EXISTS booking_page_aliases(slug TEXT PRIMARY KEY,account INTEGER NOT NULL)')
  adminRoutes(app,catalog,team)
  const slugify=(value:string)=>value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[а-яё]/g,c=>({'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'}[c]??c)).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40).replace(/-+$/g,'')
- const uniqueSlug=(company:string,id:number)=>{
+ const uniqueSlug=(company:string)=>{
   const base=slugify(company)||'salon'
   let candidate=base
   let suffix=1
@@ -59,7 +59,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const page=(id:number)=>{
  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'salon'
  const existing=sql.prepare('SELECT slug FROM booking_pages WHERE account=?').get(id) as {slug:string}|undefined
- if(!existing)sql.prepare('INSERT OR IGNORE INTO booking_pages(account,slug) VALUES(?,?)').run(id,uniqueSlug(company,id))
+ if(!existing)sql.prepare('INSERT OR IGNORE INTO booking_pages(account,slug) VALUES(?,?)').run(id,uniqueSlug(company))
  let row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
  if(/^[a-f0-9]{24}$/.test(row.slug)){
   const old=row.slug,next=uniqueSlug(company,id)
