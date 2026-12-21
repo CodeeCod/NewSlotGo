@@ -22,7 +22,8 @@ const brand=<Brand/>
 type Props={showServices:boolean,account:Account|null,set:(a:Account|null)=>void,back:()=>void,embedded?:boolean,login?:boolean,plan?:string,choose?:(id:string)=>void}
 export function Owner({account:a,set,back,showServices,embedded,login,plan,choose}:Props){
  const [extra,view]=useState(''),[staff,portal]=useState(new URLSearchParams(window.location.search).get('recover')==='staff')
- const [services,tab]=useState(showServices),[share,show]=useState(false)\n const [staffAccess,setStaffAccess]=useState<{email:string,ready:boolean,until:number}|null>(null),[accessEmail,setAccessEmail]=useState(''),[inviteCode,setInviteCode]=useState('')
+ const [services,tab]=useState(showServices),[share,show]=useState(false)
+ const [staffAccess,setStaffAccess]=useState<{email:string,ready:boolean,until:number}|null>(null),[accessEmail,setAccessEmail]=useState(''),[inviteCode,setInviteCode]=useState('')
  const [reg,R]=useState(site.registration&&!login),[error,E]=useState(''),[busy,P]=useState(false),[passwordNotice,passNotice]=useState(''),[draft,D]=useState<Employee|null>(null),[archive,H]=useState(false),[search,S]=useState(''),[confirm,C]=useState(false),[recover,Rcv]=useState(new URLSearchParams(window.location.search).get('recover')==='owner')
  async function run(fn:()=>Promise<void>){E('');P(true);try{await fn()}catch(e:any){E(e.status?e.message:'Проверьте подключение и повторите попытку.')}finally{P(false)}}
  const warn=error&&<p role="alert">{error}</p>
