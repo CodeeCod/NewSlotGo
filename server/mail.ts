@@ -53,12 +53,14 @@ export function mailRoutes(app:Express,audit:Log){
  sql.prepare('UPDATE smtp_settings SET settings=? WHERE id=1').run(JSON.stringify({...old.config,enabled:false}))
  audit('Уведомления отключены');res.json({ok:true});return
  }
+ if(!['verify','test','save'].includes(action)){res.status(400).send('Неизвестная операция SMTP.');return}
  const parsed=schema.safeParse(req.body)
- if(!parsed.success||!['verify','test','save'].includes(action)){res.status(400).send('Проверьте SMTP-сервер, порт, логин и оба адреса почты.');return}
+ if(!parsed.success){res.status(400).send('Проверьте SMTP-сервер, порт, логин и адрес отправителя.');return}
  const config=parsed.data
+ if((action!=='verify'||config.recipient!=='')&&!z.string().email().safeParse(config.recipient).success){res.status(400).send('Укажите корректный адрес получателя уведомлений.');return}
  const password=req.body.password
  const reuse=old&&config.host===old.config.host&&config.port===old.config.port&&config.user===old.config.user
- if((!password&&!reuse)||typeof password!=='string'||password.length>1024){res.status(400).send('Введите пароль SMTP для выбранного сервера и логина.');return}
+ if((!password&&!reuse)||(password!==undefined&&(typeof password!=='string'||password.length>1024))){res.status(400).send('Введите пароль SMTP для выбранного сервера и логина.');return}
  try{
  const secret=password?seal(password):old!.secret
  const smtp=await transport(config,secret)
