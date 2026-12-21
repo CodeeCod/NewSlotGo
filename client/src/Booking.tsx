@@ -7,20 +7,52 @@ import {site,Brand} from './Site'
 import type {Account,Branch} from '@shared/team'
 import {profiles,time,today,shift} from '@shared/model'
 type Page={slug:string,enabled:boolean,paused:boolean,restricted:boolean}
-type Info={branches:Branch[],company:string,biz:number,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
+
+type BookingDesign={template:'classic'|'minimal'|'bold',primary:string,background:string,text:string,logo:string,cover:string,title:string,description:string,welcome:string,showPrices:boolean,showServices:boolean,showStaff:boolean,showContacts:boolean,sectionOrder:'services-first'|'staff-first'}
+const defaultDesign:BookingDesign={template:'classic',primary:'#2563eb',background:'#f5f6f8',text:'#172033',logo:'',cover:'',title:'',description:'',welcome:'Выберите услугу и удобное время',showPrices:true,showServices:true,showStaff:true,showContacts:true,sectionOrder:'services-first'}
+const templates:Record<BookingDesign['template'],Partial<BookingDesign>>={
+ classic:{primary:'#2563eb',background:'#f5f6f8',text:'#172033'},
+ minimal:{primary:'#334155',background:'#ffffff',text:'#111827'},
+ bold:{primary:'#7c3aed',background:'#f3e8ff',text:'#27134b'}
+}
+function DesignEditor({value,onChange,onSave,busy}:{value:BookingDesign,onChange:(v:BookingDesign)=>void,onSave:()=>void,busy:boolean}){
+ const patch=(v:Partial<BookingDesign>)=>onChange({...value,...v})
+ return <div className="paper" style={{marginTop:18}}>
+  <h2>Дизайн страницы записи</h2>
+  <p>Настройте внешний вид клиентской страницы. Изменения сохраняются отдельно от услуг и расписания.</p>
+  <label>Готовый шаблон<select value={value.template} onChange={e=>patch({template:e.target.value as BookingDesign['template'],...templates[e.target.value as BookingDesign['template']]})}><option value="classic">Классический</option><option value="minimal">Минимализм</option><option value="bold">Яркий</option></select></label>
+  <div className="row" style={{gap:12,flexWrap:'wrap'}}>
+   <label style={{flex:1,minWidth:130}}>Основной цвет<input type="color" value={value.primary} onChange={e=>patch({primary:e.target.value})}/></label>
+   <label style={{flex:1,minWidth:130}}>Фон<input type="color" value={value.background} onChange={e=>patch({background:e.target.value})}/></label>
+   <label style={{flex:1,minWidth:130}}>Цвет текста<input type="color" value={value.text} onChange={e=>patch({text:e.target.value})}/></label>
+  </div>
+  <label>Логотип — URL изображения<input value={value.logo} maxLength={500} onChange={e=>patch({logo:e.target.value})} placeholder="https://example.com/logo.png"/></label>
+  <label>Обложка — URL изображения<input value={value.cover} maxLength={500} onChange={e=>patch({cover:e.target.value})} placeholder="https://example.com/cover.jpg"/></label>
+  <label>Заголовок страницы<input value={value.title} maxLength={80} onChange={e=>patch({title:e.target.value})} placeholder="Название организации"/></label>
+  <label>Приветствие<input value={value.welcome} maxLength={140} onChange={e=>patch({welcome:e.target.value})} placeholder="Выберите услугу и удобное время"/></label>
+  <label>Описание<textarea value={value.description} maxLength={500} rows={3} onChange={e=>patch({description:e.target.value})} placeholder="Расскажите о вашей организации"/></label>
+  <label>Порядок блоков<select value={value.sectionOrder} onChange={e=>patch({sectionOrder:e.target.value as BookingDesign['sectionOrder']})}><option value="services-first">Сначала услуги, затем специалисты</option><option value="staff-first">Сначала специалисты, затем услуги</option></select></label>
+  <div className="toggle" style={{flexWrap:'wrap'}}>
+   {([['showPrices','Показывать цены'],['showServices','Показывать услуги'],['showStaff','Показывать специалистов'],['showContacts','Показывать контакты филиала']] as const).map(([key,label])=><label key={key} className="row"><input type="checkbox" checked={value[key]} onChange={e=>patch({[key]:e.target.checked})}/>{label}</label>)}
+  </div>
+  <div className="row" style={{justifyContent:'space-between',marginTop:16}}><small>Ссылки на изображения должны начинаться с https://</small><button className="primary" disabled={busy} onClick={onSave}>{busy?'Сохраняем…':'Сохранить дизайн'}</button></div>
+ </div>
+}
+
+type Info={design?:BookingDesign,branches:Branch[],company:string,biz:number,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
 const money=(n:number)=>n.toLocaleString('ru')+' ₽'
 const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateString('ru',{...opts,timeZone:'UTC'})
 const pretty=(day:string)=>date(day,{day:'numeric',month:'long',weekday:'short'})
 export function BookingSettings({a}:{a:Account}){
  const [page,set]=useState<Page>(),[error,fail]=useState(''),[busy,wait]=useState(false),[qr,image]=useState(''),[preview,view]=useState(false),[copied,copy]=useState(false)
- const [editingSlug,editSlug]=useState(false),[slugDraft,setSlugDraft]=useState(''),[slugError,setSlugError]=useState(''),[slugAvailable,setSlugAvailable]=useState<boolean|null>(null),[slugChecking,setSlugChecking]=useState(false)
+ const [design,setDesign]=useState<BookingDesign>(defaultDesign),[designBusy,setDesignBusy]=useState(false),[editingSlug,editSlug]=useState(false),[slugDraft,setSlugDraft]=useState(''),[slugError,setSlugError]=useState(''),[slugAvailable,setSlugAvailable]=useState<boolean|null>(null),[slugChecking,setSlugChecking]=useState(false)
  const sandbox=!site.url&&(location.hostname==='sites.pplx.app'||location.pathname.includes('/proxy/')||location.hostname.startsWith('preview--')||location.origin==='null')
  const slug=page?.slug||''
  const path='/book/'+encodeURIComponent(slug)
  const url=sandbox?path:(site.url||location.origin)+path
  async function load(enabled?:boolean){
  wait(true);fail('')
- try{set(await request('private/page',a.token,enabled===undefined?undefined:{enabled}))}
+ try{set(await request('private/page',a.token,enabled===undefined?undefined:{enabled}));if(enabled===undefined){const d=await request('private/page/design',a.token);setDesign({...defaultDesign,...d})}}
  catch{fail('Не удалось загрузить настройки. Повторите попытку.')}finally{wait(false)}
  }
  useEffect(()=>{load()},[])
@@ -40,6 +72,7 @@ export function BookingSettings({a}:{a:Account}){
   },350)
   return ()=>{cancelled=true;window.clearTimeout(timer)}
  },[slugDraft,editingSlug,slug,a.token])
+ async function saveDesign(){setDesignBusy(true);fail('');try{const saved=await request('private/page/design',a.token,design);setDesign({...defaultDesign,...saved})}catch(e:any){fail(e.message||'Не удалось сохранить дизайн.')}finally{setDesignBusy(false)}}
  async function saveSlug(){
   const value=slugDraft.trim().toLowerCase()
   if(!/^[a-z0-9-]{3,40}$/.test(value)){setSlugError('3–40 символов: a-z, 0-9 и дефис.');return}
@@ -58,7 +91,7 @@ export function BookingSettings({a}:{a:Account}){
  {error&&<p role="alert">{error} <button onClick={()=>load()}>Повторить</button></p>}
  {page&&<><div className="publicStatus"><div><h3>{page.enabled?'Запись открыта':'Запись выключена'}</h3><p>По ссылке клиенты увидят название организации, услуги, цены, имена специалистов и свободное время. Вход не нужен.</p></div>
  {page.paused?<small>{page.restricted?'Онлайн-запись не входит в тариф':'Запись приостановлена администратором'}</small>:<button disabled={busy} className={page.enabled?'border':'primary'} onClick={()=>load(!page.enabled)}>{page.enabled?'Приостановить':'Открыть запись'}</button>}</div>
- <div className="shareGrid"><div><h3><Link2/>Ссылка для клиентов</h3>
+ <DesignEditor value={design} onChange={setDesign} onSave={saveDesign} busy={designBusy}/><div className="shareGrid"><div><h3><Link2/>Ссылка для клиентов</h3>
  <p>Ссылка останется прежней, даже если вы приостановите запись или измените прайс.</p>
  <input aria-label="Ссылка для клиентов" readOnly onFocus={e=>e.target.select()} value={url}/>
  <div className="shareActions">
@@ -92,11 +125,11 @@ export function Booking({slug}:{slug:string}){
  function reset(){idempotency.current=null;T(-1);L(null);E('')}
  const logo=<Brand/>
  if(!info)return <div className="guest">{logo}<p>{error||'Загрузка…'}</p></div>
- const summary=service&&person&&<div className="recap"><b>{service.name}</b><p>{person.name} · {person.role}</p><p>{pretty(day)}{start>=0?' · '+time(start)+' – '+time(start+service.minutes)+' МСК':''}</p><div className="row"><span>{service.minutes} мин</span><strong>{money(service.price)}</strong></div></div>
+ const design={...defaultDesign,...info.design},summary=service&&person&&<div className="recap"><b>{service.name}</b><p>{person.name} · {person.role}</p><p>{pretty(day)}{start>=0?' · '+time(start)+' – '+time(start+service.minutes)+' МСК':''}</p><div className="row"><span>{service.minutes} мин</span>{design.showPrices&&<strong>{money(service.price)}</strong>}</div></div>
  const limit=shift(today(),90)
- return <div className="guest"><div className="guestTop">{logo}<span>Онлайн-запись</span></div>
- <h1><Store/>{info.company}</h1>
- {branch&&<div className="branchChoice">{!done&&info.branches.length>1?<label>Филиал<select value={location} onChange={e=>{pick(+e.target.value);S(0);P(0);reset()}}>{info.branches.map((b,i)=><option key={b.id} value={i}>{b.name}{b.address?' · '+b.address:''}</option>)}</select></label>:<b>{branch.name}</b>}{branch.address&&<p>{branch.address}</p>}</div>}
+ return <div className={'guest booking-'+design.template} style={{background:design.background,color:design.text,'--booking-primary':design.primary} as React.CSSProperties}><div className="guestTop">{design.logo?<img src={design.logo} alt="Логотип" style={{maxHeight:48,maxWidth:150,objectFit:'contain'}}/>:logo}<span>Онлайн-запись</span></div>
+ {design.cover&&<img src={design.cover} alt="Обложка" style={{width:'100%',maxHeight:220,objectFit:'cover',borderRadius:16,marginBottom:18}}/>}<h1>{design.title||info.company}</h1>{design.welcome&&<p>{design.welcome}</p>}{design.description&&<p>{design.description}</p>}
+ {branch&&<div className="branchChoice">{!done&&info.branches.length>1?<label>Филиал<select value={location} onChange={e=>{pick(+e.target.value);S(0);P(0);reset()}}>{info.branches.map((b,i)=><option key={b.id} value={i}>{b.name}{b.address?' · '+b.address:''}</option>)}</select></label>:<b>{branch.name}</b>}{branch.address&&design.showContacts&&<p>{branch.address}</p>}</div>}
  {!service||!person?<div className="paper">Пока нет доступных услуг. Свяжитесь с организацией.</div>:done?<div className="paper successBox"><CalendarCheck/><h2>Вы записаны</h2>{summary}<button className="border wide" onClick={()=>{F(false);reset()}}>Записаться ещё</button></div>:
  <form onSubmit={async e=>{
  e.preventDefault();if(busy||!times?.includes(start))return
@@ -112,10 +145,10 @@ export function Booking({slug}:{slug:string}){
  catch(e:any){if(e.status===409){idempotency.current=null;T(-1);R(rev+1)}E(e.status?e.message:'Проверьте подключение к сети.')}finally{B(false)}
  }}>
  <fieldset disabled={busy} className="paper">
- <h2>Услуга</h2>
- {services.map((s,i)=><button className={'pick '+(i===si?'picked':'')} type="button" key={s.id} aria-pressed={i===si} onClick={()=>{if(i!==si){S(i);P(0);reset()}}}><span>{s.name}<small>{s.minutes} мин</small></span><b>{money(s.price)}</b>{i===si&&<Check/>}</button>)}
- <h2>{profiles[info.biz].post?'Мастер или пост':'Специалист'}</h2>
- <div className="people">{service.people.filter(e=>e.branch===branch?.id).map((u,i)=><button type="button" key={u.id} className={'pick '+(i===pi?'picked':'')} onClick={()=>{if(i!==pi){P(i);reset()}}}><span>{u.name}<small>{u.role}</small></span>{pi===i&&<Check/>}</button>)}</div>
+ {design.showServices&&<><h2>Услуга</h2>
+ {services.map((s,i)=><button className={'pick '+(i===si?'picked':'')} type="button" key={s.id} aria-pressed={i===si} onClick={()=>{if(i!==si){S(i);P(0);reset()}}}><span>{s.name}<small>{s.minutes} мин</small></span><b>{design.showPrices?money(s.price):''}</b>{i===si&&<Check/>}</button>)}</>}
+ {design.showStaff&&<><h2>{profiles[info.biz].post?'Мастер или пост':'Специалист'}</h2>
+ <div className="people">{service.people.filter(e=>e.branch===branch?.id).map((u,i)=><button type="button" key={u.id} className={'pick '+(i===pi?'picked':'')} onClick={()=>{if(i!==pi){P(i);reset()}}}><span>{u.name}<small>{u.role}</small></span>{pi===i&&<Check/>}</button>)}</div></>}
  <h2>Дата и время <small>Москва · UTC+3</small></h2>
  <div className="daypick"><button type="button" aria-label="Предыдущий день" disabled={day<=today()} onClick={()=>{D(shift(day,-1));reset()}}><ChevronLeft/></button><input aria-label="Дата" type="date" required value={day} min={today()} max={limit} onChange={e=>{if(e.target.value){D(e.target.value);reset()}}}/><button type="button" aria-label="Следующий день" disabled={day>=limit} onClick={()=>{D(shift(day,1));reset()}}><ChevronRight/></button></div>
  {!times?<p>Ищем свободное время…</p>:!times.length?<p>Свободного времени нет. Выберите другую дату или специалиста.</p>:<div className="slots">{times.map(t=><button key={t} type="button" className={t===start?'active':'border'} onClick={()=>{idempotency.current=null;T(t);E('')}}>{time(t)}</button>)}</div>}
