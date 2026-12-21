@@ -1,0 +1,63 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import type { Request, Response } from 'express'
+import { rateLimit } from '../server/middleware/rateLimit'
+import { securityHeaders } from '../server/middleware/security'
+
+function response() {
+  const headers = new Map<string, string>()
+  let statusCode = 200
+  let body: unknown
+  const res = {
+    headers,
+    setHeader(name: string, value: string) { headers.set(name.toLowerCase(), value); return this },
+    removeHeader(name: string) { headers.delete(name.toLowerCase()); return this },
+    status(code: number) { statusCode = code; return this },
+    json(value: unknown) { body = value; return this },
+    get statusCode() { return statusCode },
+    get body() { return body },
+  }
+  return res
+}
+
+function request(ip: string) {
+  return { ip, socket: {} } as unknown as Request
+}
+
+test('rate limit counters are isolated between middleware policies', () => {
+  const strict = rateLimit({ windowMs: 60_000, max: 1 })
+  const relaxed = rateLimit({ windowMs: 60_000, max: 2 })
+  const req = request('198.51.100.41')
+
+  let nextCalls = 0
+  const first = response()
+  strict(req, first as unknown as Response, () => { nextCalls += 1 })
+  assert.equal(nextCalls, 1)
+
+  const blocked = response()
+  strict(req, blocked as unknown as Response, () => { nextCalls += 1 })
+  assert.equal(blocked.statusCode, 429)
+
+  for (let i = 0; i < 2; i += 1) {
+    const res = response()
+    relaxed(req, res as unknown as Response, () => { nextCalls += 1 })
+    assert.equal(res.statusCode, 200)
+  }
+  assert.equal(nextCalls, 3)
+})
+
+test('security headers are applied and framework fingerprint is removed', () => {
+  const headers = new Map<string, string>([['x-powered-by', 'Express']])
+  const res = {
+    setHeader(name: string, value: string) { headers.set(name.toLowerCase(), value) },
+    removeHeader(name: string) { headers.delete(name.toLowerCase()) },
+  }
+  let continued = false
+  securityHeaders()(request('198.51.100.42'), res as unknown as Response, () => { continued = true })
+
+  assert.equal(continued, true)
+  assert.equal(headers.get('x-frame-options'), 'DENY')
+  assert.equal(headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(headers.get('referrer-policy'), 'strict-origin-when-cross-origin')
+  assert.equal(headers.has('x-powered-by'), false)
+})
