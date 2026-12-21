@@ -40,7 +40,6 @@ function storeCatalog(id:number,items:Service[],admin:boolean){
  sql.prepare('INSERT INTO catalogs(account,items) VALUES(?,?) ON CONFLICT(account) DO UPDATE SET items=excluded.items').run(id,JSON.stringify(items))
  if(admin)audit('Изменён прайс','№ '+id)
 }
-const attempts=new Map<string,number[]>()
 export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolean}>){
  sql.exec('CREATE TABLE IF NOT EXISTS booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE NOT NULL,enabled INTEGER NOT NULL DEFAULT 0)')
  sql.exec('CREATE TABLE IF NOT EXISTS booking_page_aliases(slug TEXT PRIMARY KEY,account INTEGER NOT NULL)')
@@ -138,9 +137,6 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const p=(reg?registration:credentials).safeParse(req.body)
  if(!p.success){res.status(400).send('Проверьте адрес почты и заполните все поля.');return}
  const {email,password}=p.data
- const recent=(attempts.get(email)||[]).filter(t=>Date.now()-t<60000)
- if(recent.length>=10){res.status(429).send('Слишком много попыток. Повторите через минуту.');return}
- attempts.set(email,[...recent,Date.now()])
  const get=()=>sql.prepare('SELECT * FROM owners WHERE email=?').get(email) as any
  let row=get()
  const salt=row?.salt||randomBytes(16).toString('hex')
