@@ -25,7 +25,7 @@ declare module 'http' {
 app.use(securityHeaders())
 
 app.use(express.json({
-  limit: '1mb',
+  limit: '4.5mb',
   verify: (req, _res, buf) => {
     req.rawBody = buf
   },
