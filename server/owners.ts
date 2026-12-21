@@ -142,6 +142,12 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!row||access(row.id).blocked){res.status(401).send('Войдите в кабинет заново.');return}
  res.locals={...row,key};next()
  })
+ app.get('/api/private/me',(_,res)=>{
+ const id=res.locals.id
+ const owner=sql.prepare('SELECT email,owner,company,biz FROM owners WHERE id=?').get(id) as {email:string,owner:string,company:string,biz:number}|undefined
+ if(!owner){res.sendStatus(401);return}
+ res.json({...owner,plan:assignedPlan(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
+ })
  app.post('/api/private/logout',(_,res)=>{sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key);res.json(true)})
  workspace(app,team,visits,catalog,id=>!!access(id).blocked)
  app.get('/api/private/page',(_,res)=>res.json(page(res.locals.id)))
