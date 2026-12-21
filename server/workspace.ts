@@ -208,7 +208,7 @@ app.get('/api/staff/agenda',(req,res)=>{
     const grant=randomBytes(32).toString('hex')
     const ownerName=(profile.real_name||profile.first_name||'').trim().slice(0,60)
     sql.prepare('INSERT INTO yandex_registration_grants(token,provider_id,email,owner_name,expires) VALUES(?,?,?,?,?)').run(hash(grant),providerId,mail,ownerName,Date.now()+15*60_000)
-    res.redirect(302,'/#yandex=register&token='+encodeURIComponent(grant));return
+    res.redirect(302,'/#yandex=register&token='+encodeURIComponent(grant)+'&email='+encodeURIComponent(mail)+'&name='+encodeURIComponent(ownerName));return
    }
    if(!identity&&role==='owner'){
     const owner=sql.prepare('SELECT id FROM owners WHERE email=?').get(mail) as {id:number}|undefined
