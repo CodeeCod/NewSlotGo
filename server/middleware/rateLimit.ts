@@ -37,7 +37,7 @@ export function rateLimit(options: {
 /** Remove expired keys; callable from tests or a scheduled cleanup. */
 export function clearRateLimits() {
   const now = Date.now()
-  for (const [key, entry] of stores) {
+  stores.forEach((entry, key) => {
     if (now >= entry.resetAt) stores.delete(key)
-  }
+  })
 }
