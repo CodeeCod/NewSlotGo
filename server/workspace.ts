@@ -211,6 +211,8 @@ app.get('/api/staff/agenda',(req,res)=>{
     identity={role:'staff',account:employee.account,staff:employee.staff,email:employee.email}
    }
    if(!identity){fail('not-linked');return}
+   if(identity.role==='owner'&&(!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(identity.account)||blocked(identity.account))){fail('not-linked');return}
+   if(identity.role==='staff'&&(blocked(identity.account)||!team(identity.account).some(e=>e.id===identity!.staff&&e.active)||!sql.prepare('SELECT 1 FROM staff_login WHERE account=? AND staff=?').get(identity.account,identity.staff))){fail('not-linked');return}
    sql.prepare('INSERT INTO yandex_accounts(provider_id,role,account,staff,email,linked) VALUES(?,?,?,?,?,?) ON CONFLICT(provider_id) DO UPDATE SET email=excluded.email').run(providerId,identity.role,identity.account,identity.staff,mail,Date.now())
    const sessionToken=randomBytes(32).toString('hex'),key=hash(sessionToken),expires=Date.now()+12*3600000
    if(identity.role==='owner'){
@@ -219,7 +221,7 @@ app.get('/api/staff/agenda',(req,res)=>{
     sql.prepare('INSERT INTO staff_session(key,account,staff,expires) VALUES(?,?,?,?)').run(key,identity.account,identity.staff,expires)
    }
    audit('Вход через Yandex ID',identity.role==='owner'?'№ '+identity.account:'№ '+identity.account+' / сотрудник '+identity.staff)
-   res.redirect(302,'/?yandex='+identity.role+'&token='+encodeURIComponent(sessionToken))
+   res.redirect(302,'/#yandex='+identity.role+'&token='+encodeURIComponent(sessionToken))
   }catch(error){console.error('Yandex ID OAuth error',error);fail('server')}
  })
 
