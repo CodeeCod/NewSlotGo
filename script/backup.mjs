@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import {mkdir,readdir,stat,unlink} from 'node:fs/promises'
-import {basename,dirname,join,resolve} from 'node:path'
+import {dirname,join,resolve} from 'node:path'
 
 const source=resolve(process.env.SLOTGO_DB||'data.db')
 const directory=resolve(process.env.SLOTGO_BACKUP_DIR||join(dirname(source),'backups'))
