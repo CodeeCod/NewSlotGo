@@ -198,7 +198,7 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(pageResponse.status, 200);
     const page = await pageResponse.json() as { slug: string; enabled: boolean };
     slug = page.slug;
-    assert.ok(slug);
+    assert.equal(slug, 'testovaya-organizatsiya');
     assert.equal(page.enabled, false);
 
     const hidden = await api(`/api/book/${slug}`);
@@ -210,6 +210,25 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(enabled.status, 200);
     const enabledPage = await enabled.json() as { enabled: boolean };
     assert.equal(enabledPage.enabled, true);
+
+    const oldSlug = slug;
+    const availability = await api('/api/private/page/check?slug=testovaya-organizatsiya-booking', {
+      headers: ownerHeaders,
+    });
+    assert.deepEqual(await availability.json(), { available: true });
+
+    const changedSlug = await api('/api/private/page', {
+      method: 'PUT',
+      headers: { ...ownerHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ slug: 'testovaya-organizatsiya-booking' }),
+    });
+    assert.equal(changedSlug.status, 200);
+    const changedPage = await changedSlug.json() as { slug: string };
+    slug = changedPage.slug;
+    assert.equal(slug, 'testovaya-organizatsiya-booking');
+
+    const oldLink = await api(`/api/book/${oldSlug}`);
+    assert.equal(oldLink.status, 200);
 
     const publicPage = await api(`/api/book/${slug}`);
     assert.equal(publicPage.status, 200);
