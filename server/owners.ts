@@ -43,10 +43,29 @@ function storeCatalog(id:number,items:Service[],admin:boolean){
 const attempts=new Map<string,number[]>()
 export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolean}>){
  sql.exec('CREATE TABLE IF NOT EXISTS booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE NOT NULL,enabled INTEGER NOT NULL DEFAULT 0)')
+ sql.exec('CREATE TABLE IF NOT EXISTS booking_page_aliases(slug TEXT PRIMARY KEY,account INTEGER NOT NULL)')
  adminRoutes(app,catalog,team)
+ const slugify=(value:string)=>value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[а-яё]/g,c=>({'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'}[c]??c)).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40).replace(/-+$/g,'')
+ const uniqueSlug=(company:string,id:number)=>{
+  const base=slugify(company)||'salon'
+  let candidate=base
+  let suffix=1
+  while(sql.prepare('SELECT 1 FROM booking_pages WHERE slug=? UNION ALL SELECT 1 FROM booking_page_aliases WHERE slug=? LIMIT 1').get(candidate,candidate)){
+   const tail='-'+(++suffix)
+   candidate=base.slice(0,40-tail.length).replace(/-+$/g,'')+tail
+  }
+  return candidate
+ }
  const page=(id:number)=>{
- sql.prepare('INSERT OR IGNORE INTO booking_pages(account,slug) VALUES(?,?)').run(id,randomBytes(12).toString('hex'))
- const row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
+ const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'salon'
+ const existing=sql.prepare('SELECT slug FROM booking_pages WHERE account=?').get(id) as {slug:string}|undefined
+ if(!existing)sql.prepare('INSERT OR IGNORE INTO booking_pages(account,slug) VALUES(?,?)').run(id,uniqueSlug(company,id))
+ let row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
+ if(/^[a-f0-9]{24}$/.test(row.slug)){
+  const old=row.slug,next=uniqueSlug(company,id)
+  sql.transaction(()=>{sql.prepare('INSERT OR IGNORE INTO booking_page_aliases(slug,account) VALUES(?,?)').run(old,id);sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(next,id)})()
+  row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
+ }
  const restricted=!assignedPlan(id).online
  const paused=!!access(id).paused||restricted
  return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted}
@@ -63,7 +82,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  return times
  }
  app.use('/api/book/:slug',(req,res,next)=>{
- const org=sql.prepare('SELECT id,company,biz FROM owners JOIN booking_pages ON account=id WHERE slug=? AND enabled=1').get(req.params.slug)
+ const org=sql.prepare('SELECT id,company,biz FROM owners JOIN booking_pages ON account=id WHERE (slug=? OR EXISTS (SELECT 1 FROM booking_page_aliases a WHERE a.account=owners.id AND a.slug=?)) AND enabled=1').get(req.params.slug,req.params.slug)
  if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online){res.status(404).send('Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
  res.locals.org=org;next()
  })
@@ -155,7 +174,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const slug=req.query.slug
  if(typeof slug!=='string'||!/^[a-z0-9-]{3,40}$/.test(slug)){res.json({available:false,reason:'invalid'});return}
  const id=res.locals.id
- const row=sql.prepare('SELECT id FROM booking_pages WHERE slug=? AND account<>?').get(slug,id)
+ const row=sql.prepare('SELECT 1 FROM booking_pages WHERE slug=? AND account<>? UNION ALL SELECT 1 FROM booking_page_aliases WHERE slug=? AND account<>? LIMIT 1').get(slug,id,slug,id)
  res.json({available:!row})
  })
  app.put('/api/private/page',(req,res)=>{
@@ -164,7 +183,14 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const slug=req.body?.slug
  if(typeof slug!=='string'||!/^[a-z0-9-]{3,40}$/.test(slug)){res.status(400).send('Ссылка должна содержать 3–40 символов: a-z, 0-9, дефис.');return}
  try{
-  sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(slug,id)
+  const current=sql.prepare('SELECT slug FROM booking_pages WHERE account=?').get(id) as {slug:string}|undefined
+  const collision=sql.prepare('SELECT 1 FROM booking_pages WHERE slug=? AND account<>? UNION ALL SELECT 1 FROM booking_page_aliases WHERE slug=? AND account<>? LIMIT 1').get(slug,id,slug,id)
+  if(collision){res.status(409).send('Этот адрес уже занят. Выберите другой.');return}
+  sql.transaction(()=>{
+   if(current&&current.slug!==slug)sql.prepare('INSERT OR IGNORE INTO booking_page_aliases(slug,account) VALUES(?,?)').run(current.slug,id)
+   sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(slug,id)
+   sql.prepare('DELETE FROM booking_page_aliases WHERE slug=? AND account=?').run(slug,id)
+  }).immediate()
   audit('Изменён адрес онлайн-записи','№ '+id)
   res.json(page(id))
  }catch(e:any){
