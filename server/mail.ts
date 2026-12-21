@@ -9,7 +9,12 @@ import ip from 'ipaddr.js'
 import {z} from 'zod'
 import {sql} from './storage'
 import {publicSite} from './config'
-sql.exec('CREATE TABLE IF NOT EXISTS smtp_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT)')
+sql.exec(`CREATE TABLE IF NOT EXISTS smtp_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT);
+CREATE TABLE IF NOT EXISTS notification_outbox(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,event TEXT NOT NULL,account INTEGER NOT NULL,
+ detail TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,next_attempt INTEGER NOT NULL DEFAULT 0,
+ created INTEGER NOT NULL
+)`)
 const events={register:'Регистрация организации',created:'Новая запись',changed:'Изменение записи',cancelled:'Отмена записи'}
 const schema=z.object({host:z.string().trim().toLowerCase().max(253).regex(/^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/),port:z.union([z.literal(465),z.literal(587),z.literal(2525)]),user:z.string().trim().min(1).max(254),from:z.string().trim().email(),recipient:z.string().trim().email(),enabled:z.boolean(),register:z.boolean(),created:z.boolean(),changed:z.boolean(),cancelled:z.boolean()})
 type Config=z.infer<typeof schema>
@@ -75,13 +80,45 @@ export function mailRoutes(app:Express,audit:Log){
  }
  })
 }
+let draining=false
+async function drainOutbox(){
+ if(draining)return
+ draining=true
+ try{
+  for(;;){
+   const row=sql.prepare('SELECT * FROM notification_outbox WHERE next_attempt<=? ORDER BY id LIMIT 1').get(Date.now()) as
+    {id:number,event:keyof typeof events,account:number,detail:string,attempts:number}|undefined
+   if(!row)break
+   const setting=read()
+   if(!setting)break
+   const org=sql.prepare('SELECT company FROM owners WHERE id=?').get(row.account) as {company:string}|undefined
+   if(!org){sql.prepare('DELETE FROM notification_outbox WHERE id=?').run(row.id);continue}
+   const title=events[row.event]
+   try{
+    const smtp=await transport(setting.config,setting.secret)
+    try{
+     await smtp.sendMail({from:setting.config.from,to:setting.config.recipient,subject:publicSite.name+' · '+title,
+      text:[title,'Организация № '+row.account+': '+org.company,row.detail,'Подробности доступны в кабинете '+publicSite.name+'.'].join('\n')})
+    }finally{smtp.close()}
+    sql.prepare('DELETE FROM notification_outbox WHERE id=?').run(row.id)
+    record('Письмо принято SMTP',title+' · № '+row.account)
+   }catch{
+    const attempts=row.attempts+1
+    const delay=Math.min(6*60*60*1000,30_000*2**Math.min(attempts-1,10))
+    sql.prepare('UPDATE notification_outbox SET attempts=?,next_attempt=? WHERE id=?').run(attempts,Date.now()+delay,row.id)
+    record('Ошибка отправки',title+' · № '+row.account+' · попытка '+attempts)
+    break
+   }
+  }
+ }finally{draining=false}
+}
+const worker=setInterval(()=>{void drainOutbox()},5_000)
+worker.unref()
 export function notify(event:keyof typeof events,id:number,detail=''){
  const setting=read()
  if(!setting?.config.enabled||!setting.config[event])return
- const {config,secret}=setting
- const org=sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as any
- const title=events[event]
- void transport(config,secret).then(smtp=>smtp.sendMail({from:config.from,to:config.recipient,subject:publicSite.name+' · '+title,text:[title,'Организация № '+id+': '+org.company,detail,'Подробности доступны в кабинете '+publicSite.name+'.'].join('\n')})).then(()=>record('Письмо принято SMTP',title+' · № '+id)).catch(()=>record('Ошибка отправки',title+' · № '+id))
+ sql.prepare('INSERT INTO notification_outbox(event,account,detail,created) VALUES(?,?,?,?)').run(event,id,detail,Date.now())
+ void drainOutbox()
 }
 
 export async function sendRecoveryMail(to:string,link:string){
