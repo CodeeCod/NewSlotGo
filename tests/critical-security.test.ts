@@ -147,7 +147,7 @@ test('password reset rejects expired and wrong-purpose tokens and revokes active
   const owner = sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number };
   const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
-  const expiredToken = 'expired-owner-reset-token-2026';
+  const expiredToken = 'expired-owner-reset-token-2026-with-valid-length';
   sql.prepare('INSERT INTO password_resets VALUES(?,?,?,?,?)')
     .run(digest(expiredToken), 'owner', owner.id, null, Date.now() - 1);
 
@@ -157,7 +157,7 @@ test('password reset rejects expired and wrong-purpose tokens and revokes active
   }));
   assert.equal(expired.status, 400);
 
-  const wrongPurposeToken = 'staff-purpose-reset-token-2026';
+  const wrongPurposeToken = 'staff-purpose-reset-token-2026-with-valid-length';
   sql.prepare('INSERT INTO password_resets VALUES(?,?,?,?,?)')
     .run(digest(wrongPurposeToken), 'staff', owner.id, 1, Date.now() + 60_000);
 
@@ -179,7 +179,7 @@ test('password reset rejects expired and wrong-purpose tokens and revokes active
   assert.equal(activeLogin.status, 200);
   const active = await activeLogin.json() as { token: string };
 
-  const validToken = 'valid-owner-reset-token-2026';
+  const validToken = 'valid-owner-reset-token-2026-with-valid-length';
   sql.prepare('INSERT INTO password_resets VALUES(?,?,?,?,?)')
     .run(digest(validToken), 'owner', owner.id, null, Date.now() + 60_000);
 
