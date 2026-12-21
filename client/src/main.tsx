@@ -10,7 +10,9 @@ import './admin.css'
 import {loadSite,site} from './Site'
 
 
-const slug=new URLSearchParams(location.search).get('book')
+const legacySlug=new URLSearchParams(location.search).get('book')
+const routeSlug=location.pathname.match(/^\/book\/([^/]+)\/?$/)?.[1]
+const bookingSlug=routeSlug?decodeURIComponent(routeSlug):legacySlug
 const root=createRoot(document.getElementById('root')!)
 const preview=document.querySelector<HTMLMetaElement>('meta[name="slotgo-entry"]')?.content
 const path=preview||((location.pathname.endsWith('/index.html')||location.pathname.endsWith('/')&&location.pathname.includes('/proxy/'))?'/':location.pathname)
@@ -20,15 +22,15 @@ function calendar(){
 }
 function start(){
  loadSite().then(async()=>{
- if(path!=='/'){
+ if(path!=='/'&&!routeSlug){
  const entry=location.origin+path
  const status=await request('platform/status','',{entry})
  const {Admin}=await import('./Admin')
  document.title=site.name+' · Суперадминистратор'
  root.render(<ErrorBoundary><Admin entry={entry} initialReady={status.ready} back={()=>preview?calendar():location.assign('/')}/></ErrorBoundary>)
- }else if(slug!==null){
+ }else if(bookingSlug!==null){
  document.title=site.name+' · Онлайн-запись'
- root.render(<ErrorBoundary><Booking slug={slug}/></ErrorBoundary>)
+ root.render(<ErrorBoundary><Booking slug={bookingSlug}/></ErrorBoundary>)
  }else calendar()
  }).catch(e=>root.render(e.status===404?<p>Страница не найдена.</p>:<button className="wide" onClick={start}>Не удалось загрузить параметры сайта. Повторить</button>))
 }
