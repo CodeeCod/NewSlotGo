@@ -12,7 +12,10 @@ export default defineConfig({
     },
   },
   root: path.resolve(import.meta.dirname, "client"),
-  base: "./",
+  // The client app is served from both / and /book/:slug. Absolute asset
+  // URLs keep Vite's generated CSS/JS requests rooted at /assets instead of
+  // incorrectly resolving them beneath /book/ for nested booking routes.
+  base: "/",
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
