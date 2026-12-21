@@ -31,7 +31,11 @@ app.use(express.json({
   },
 }))
 app.use(express.urlencoded({ extended: false, limit: '100kb' }))
-app.use(structuredLogging())\n\n// Public read access to profile images; uploads remain behind authenticated API routes.\nfs.mkdirSync(avatarDir,{recursive:true})\napp.use('/avatars',express.static(avatarDir,{fallthrough:false,maxAge:'1d',immutable:true}))
+app.use(structuredLogging())
+
+// Public read access to profile images; uploads remain behind authenticated API routes.
+fs.mkdirSync(avatarDir,{recursive:true})
+app.use('/avatars',express.static(avatarDir,{fallthrough:false,maxAge:'1d',immutable:true}))
 
 // Support clients that send the session token as a Bearer credential.
 app.use('/api', (req, _res, next) => {
