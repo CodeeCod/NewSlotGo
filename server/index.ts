@@ -53,6 +53,10 @@ app.get('/api/health', (_req, res) => {
 // and static assets retain their existing behavior.
 app.use('/api/visits', rateLimit({ windowMs: 60_000, max: 30 }))
 app.use('/api/account', rateLimit({ windowMs: 60_000, max: 10 }))
+app.use('/api/account/password', rateLimit({ windowMs: 60_000, max: 5 }))
+app.use('/api/platform/access', rateLimit({ windowMs: 60_000, max: 5 }))
+app.use('/api/staff/login', rateLimit({ windowMs: 60_000, max: 10 }))
+app.use('/api/staff/password', rateLimit({ windowMs: 60_000, max: 5 }))
 app.use('/api/book', rateLimit({ windowMs: 60_000, max: 30 }))
 
 ;(async () => {
