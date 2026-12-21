@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import {mkdir,readdir,stat,unlink} from 'node:fs/promises'
+import {chmod,mkdir,readdir,stat,unlink} from 'node:fs/promises'
 import {dirname,join,resolve} from 'node:path'
 
 const source=resolve(process.env.SLOTGO_DB||'data.db')
@@ -9,10 +9,12 @@ const keep=14
 const db=new Database(source,{readonly:true,fileMustExist:true})
 let target=''
 try{
- await mkdir(directory,{recursive:true})
+ await mkdir(directory,{recursive:true,mode:0o700})
+ await chmod(directory,0o700)
  const stamp=new Date().toISOString().replace(/[:.]/g,'-')
  target=join(directory,'slotgo-'+stamp+'.sqlite')
  await db.backup(target)
+ await chmod(target,0o600)
 } catch(error) {
  if(target)await unlink(target).catch(()=>{})
  throw error
