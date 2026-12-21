@@ -30,11 +30,11 @@ async function waitForServer(child: ChildProcess) {
 
 before(async () => {
   directory = await mkdtemp(join(tmpdir(), 'newslotgo-frontend-'));
-  server = spawn(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'server/index.ts'], {
+  server = spawn(process.execPath, ['dist/index.cjs'], {
     cwd: process.cwd(),
     env: {
       ...process.env,
-      NODE_ENV: 'development',
+      NODE_ENV: 'production',
       PORT: String(port),
       SLOTGO_DB: join(directory, 'frontend.sqlite'),
       ALLOW_REGISTRATION: 'true',
