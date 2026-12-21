@@ -86,7 +86,7 @@ test('parallel booking, branch isolation, move and cancellation', async () => {
 
   // A retried public booking request must return the original appointment.
   const idempotencyKey = 'booking-retry-test-key-2026';
-  const idempotentBody = { ...common, start: 720, staff: staffA, branch: 0 };
+  const idempotentBody = { ...common, start: 900, staff: staffA, branch: 0 };
   const firstAttempt = await api(`/api/book/${slug}`, idempotentBody, undefined, { 'Idempotency-Key': idempotencyKey });
   assert.equal(firstAttempt.status, 201);
   const firstResult = await firstAttempt.json() as { id: number };
