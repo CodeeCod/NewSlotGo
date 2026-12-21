@@ -62,7 +62,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!existing)sql.prepare('INSERT OR IGNORE INTO booking_pages(account,slug) VALUES(?,?)').run(id,uniqueSlug(company))
  let row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
  if(/^[a-f0-9]{24}$/.test(row.slug)){
-  const old=row.slug,next=uniqueSlug(company,id)
+  const old=row.slug,next=uniqueSlug(company)
   sql.transaction(()=>{sql.prepare('INSERT OR IGNORE INTO booking_page_aliases(slug,account) VALUES(?,?)').run(old,id);sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(next,id)})()
   row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
  }
