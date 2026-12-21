@@ -56,4 +56,5 @@ function readAdmin(){
 }
 export const configuredAdmin=readAdmin()
 
-// Persistent directory for employee profile photos. Configure /data/avatars on Amvera.\nexport const avatarDir=path.resolve(process.env.SLOTGO_AVATAR_DIR||'data/avatars')\n
+// Persistent directory for employee profile photos. Configure /data/avatars on Amvera.
+export const avatarDir=path.resolve(process.env.SLOTGO_AVATAR_DIR||'data/avatars')
