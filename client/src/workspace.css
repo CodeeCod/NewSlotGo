@@ -50,3 +50,8 @@
  .reportFilter input{font-size:13px;padding:10px 4px}
 }
 @media(max-width:395px){.owner.ownerManage>header nav svg{display:none}}
+
+.staffProfileHeading{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+.staffProfileHeading h2{margin:0 0 7px}
+.staffPortalAvatar{width:64px;height:64px;flex:none;border-radius:50%;object-fit:cover;background:var(--bg)}
+.staffPortalPlaceholder{display:grid;place-items:center;font-weight:650;color:var(--text)}
