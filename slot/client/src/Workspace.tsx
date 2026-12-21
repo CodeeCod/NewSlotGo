@@ -1,0 +1,109 @@
+import {useEffect,useState} from 'react'
+import {ArrowLeft,ChevronLeft,ChevronRight,MapPin,Plus,RefreshCw,X} from 'lucide-react'
+import type {Account,Branch,Employee,LoadRow} from '@shared/team'
+import {today,shift,time} from '@shared/model'
+import {request} from './Owner'
+import {Brand} from './Site'
+import './workspace.css'
+
+const message=(e:any)=>e.status&&e.status<500?e.message:'Нет связи с сервером. Повторите попытку.'
+const hours=(m:number)=>Math.floor(m/60)+' ч'+(m%60?' '+m%60+' мин':'')
+const pct=(n:number,d:number)=>d?Math.round(100*n/d)+'%':'Нет смен'
+const week=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
+export function Branches({a,update}:{a:Account,update:(b:Branch[])=>void}){
+ const [draft,edit]=useState<Branch>(),[error,fail]=useState(''),[busy,wait]=useState(false)
+ async function save(b:Branch){
+  wait(true);fail('')
+  try{update(await request('private/branches',a.token,b));edit(undefined)}catch(e){fail(message(e))}finally{wait(false)}
+ }
+ return <section className="workPanel">
+ <div className="row"><h1>Филиалы</h1><button className="primary" onClick={()=>{fail('');edit({id:-1,name:'',address:'',active:true})}}><Plus/>Добавить филиал</button></div>
+ <p>Назначьте сотрудников или посты в разделе «Сотрудники», а в разделе «Услуги» выберите филиалы для каждой услуги. Клиент увидит адрес, когда в нём есть доступные услуги с исполнителями.</p>
+ {!draft&&error&&<p role="alert">{error}</p>}
+ <div className="locationGrid">{a.branches.map(b=><div key={b.id} className="workCard">
+ <h2><MapPin/>{b.name}</h2><p>{b.address||'Адрес не указан'}</p>
+ <small>{b.active?'В команде: '+a.team.filter(e=>e.active&&(e.branch??0)===b.id).length:'В архиве'}</small>
+ <div className="row"><button className="border" onClick={()=>{fail('');edit(b)}}>Изменить</button>
+ {b.id!==0&&<button disabled={busy} onClick={()=>save({...b,active:!b.active})}>{b.active?'В архив':'Восстановить'}</button>}</div>
+ </div>)}</div>
+ {draft&&<div className="veil"><article role="dialog"><div className="row"><h2>{draft.id===-1?'Новый филиал':'Изменить филиал'}</h2><button aria-label="Закрыть" disabled={busy} onClick={()=>{edit(undefined);fail('')}}><X/></button></div>
+ <form onSubmit={e=>{e.preventDefault();save(draft)}}>
+ <label>Название филиала<input autoFocus required maxLength={60} value={draft.name} onChange={e=>edit({...draft,name:e.target.value})}/></label>
+ <label>Адрес<input required maxLength={150} value={draft.address} onChange={e=>edit({...draft,address:e.target.value})}/></label>
+ {error&&<p role="alert">{error}</p>}<button className="primary wide" disabled={busy}>Сохранить филиал</button></form></article></div>}
+ </section>
+}
+export function Report({a}:{a:Account}){
+ const [from,F]=useState(today),[to,T]=useState(shift(today(),6)),[location,B]=useState(-1),[rows,set]=useState<LoadRow[]>(),[error,fail]=useState(''),[rev,R]=useState(0)
+ useEffect(()=>{
+  let live=true;set(undefined);fail('')
+  if(!from||!to){fail('Выберите обе даты.');return}
+  request('private/load?from='+from+'&to='+to,a.token).then(r=>{if(live)set(r)}).catch(e=>{if(live)fail(message(e))})
+  return ()=>{live=false}
+ },[from,to,rev,a.token])
+ const data=(rows||[]).filter(x=>location<0||x.branch===location)
+ const total=(key:'count'|'minutes'|'capacity'|'amount')=>data.reduce((n,r)=>n+r[key],0)
+ return <section className="workPanel"><div className="row"><h1>Загрузка команды</h1><button className="border" onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button></div>
+ <div className="reportFilter"><label>С<input type="date" value={from} onChange={e=>F(e.target.value)}/></label><label>По<input type="date" value={to} onChange={e=>T(e.target.value)}/></label>
+ <label>Филиал<select value={location} onChange={e=>B(+e.target.value)}><option value={-1}>Все филиалы</option>{a.branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label></div>
+ <div className="quickRange">{[1,7,30].map(n=><button key={n} className="border" onClick={()=>{F(today());T(shift(today(),n-1))}}>{n===1?'Сегодня':n+' дней'}</button>)}</div>
+ {error?<p role="alert">{error}</p>:!rows?<p>Загрузка…</p>:!data.length?<p>В этом филиале пока нет сотрудников или записей.</p>:<>
+ <div className="reportTotals">{[['Загрузка',pct(total('minutes'),total('capacity'))],['Визиты',total('count')],['Занято',hours(total('minutes'))],['Сумма записей',total('amount').toLocaleString('ru')+' ₽']].map(([k,v])=><div className="workCard" key={k}><small>{k}</small><b>{v}</b></div>)}</div>
+ <div className="workCard">{data.map(r=><div className="loadLine" key={r.staff+':'+r.branch}>
+ <div><b>{r.name}</b><small>{a.branches.find(b=>b.id===r.branch)?.name}</small></div>
+ <div><b>{pct(r.minutes,r.capacity)}</b><progress max={r.capacity||1} value={r.capacity?r.minutes:0}/><small>{hours(r.minutes)} из {hours(r.capacity)}</small></div>
+ <div><b>{r.amount.toLocaleString('ru')} ₽</b><small>Записей: {r.count}</small></div></div>)}</div></>}
+ <p>Загрузка = минуты записей / минуты смен по текущему графику. Обе даты включены, время московское. Если график менялся, оценка прошлых периодов приблизительная. Сумма записей не означает фактическую оплату.</p>
+ </section>
+}
+type Entry={staff:number,email:string,ready:number,until:number}
+export function Access({a,close}:{a:Account,close:()=>void}){
+ const [list,set]=useState<Entry[]>(),[id,pick]=useState(a.team.find(e=>e.active)?.id),[code,C]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false)
+ useEffect(()=>{request('private/directory',a.token).then(set).catch(e=>fail(message(e)))},[a.token])
+ const current=list?.find(e=>e.staff===id)
+ async function apply(action:string,email?:string){
+  if(current&&!window.confirm('Текущий доступ сотрудника будет закрыт. Продолжить?'))return
+  wait(true);fail('')
+  try{const r=await request('private/access',a.token,{action,staff:id,email});set(r.list);C(r.code||'')}catch(e){fail(message(e))}finally{wait(false)}
+ }
+ return <div className="veil"><article role="dialog"><div className="row"><h2>Личный кабинет сотрудника</h2><button disabled={busy} aria-label="Закрыть" onClick={close}><X/></button></div>
+ <p>Сотрудник увидит только свои смены и записи. Ему не будут доступны настройки, отчёты и телефоны клиентов.</p>
+ <label>Сотрудник<select disabled={busy} value={id} onChange={e=>{pick(+e.target.value);C('');fail('')}}>{a.team.filter(e=>e.active).map(e=><option key={e.id} value={e.id}>{e.name} · {a.branches.find(b=>b.id===e.branch)?.name}</option>)}</select></label>
+ {list&&<form key={id} onSubmit={e=>{e.preventDefault();apply('invite',String(new FormData(e.currentTarget).get('email')))}}><label>Почта сотрудника<input name="email" type="email" required defaultValue={current?.email}/></label>
+ {current&&<p>{current.ready?'Доступ открыт':current.until>Date.now()?'Ожидается первый вход':'Код истёк'}</p>}
+ {code&&<div className="inviteBox">Передайте код лично. Он действует 24 часа и показывается один раз.<input aria-label="Код приглашения" readOnly value={code} onFocus={e=>e.target.select()}/><small>Войти → Я сотрудник → Первый вход. Письмо не отправляется.</small></div>}
+ <button className="primary wide" disabled={busy}>{current?'Выдать новый код':'Создать приглашение'}</button>
+ {current&&<button className="danger wide" type="button" disabled={busy} onClick={()=>apply('revoke')}>Отозвать доступ</button>}</form>}
+ {error&&<p role="alert">{error}</p>}</article></div>
+}
+type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
+export function StaffPortal({back}:{back:()=>void}){
+ const [token,session]=useState(''),[first,toggle]=useState(false),[day,D]=useState(today),[data,set]=useState<Agenda>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0)
+ useEffect(()=>{
+  if(!token||!day)return
+  let live=true
+  const load=()=>request('staff/agenda?day='+day,token).then(d=>{if(live){set(d);fail('')}}).catch(e=>{if(live){set(undefined);fail(message(e));if(e.status===401)session('')}})
+  load();const interval=setInterval(load,30000)
+  return ()=>{live=false;clearInterval(interval)}
+ },[token,day,rev])
+ function go(d:string){set(undefined);D(d)}
+ if(!token)return <div className="owner auth"><header><Brand/><button onClick={back}><ArrowLeft/>Назад</button></header><article>
+ <h1>Кабинет сотрудника</h1><div className="toggle">{['Вход','Первый вход'].map((s,i)=><button key={s} className={first===!!i?'on':''} onClick={()=>{toggle(!!i);fail('')}}>{s}</button>)}</div>
+ <form key={String(first)} onSubmit={async e=>{
+  e.preventDefault();wait(true);fail('')
+  try{const r=await request('staff/login','',Object.fromEntries(new FormData(e.currentTarget)));session(r.token);D(today())}catch(e){fail(message(e))}finally{wait(false)}
+ }}>
+ <label>Почта сотрудника<input type="email" name="email" autoComplete="email" required/></label>
+ {first&&<label>Код от владельца<input required name="code" autoComplete="off"/></label>}
+ <label>{first?'Придумайте пароль':'Пароль'}<input type="password" required minLength={8} maxLength={128} name="password" autoComplete={first?'new-password':'current-password'} placeholder="Не менее 8 символов"/></label>
+ {error&&<p role="alert">{error}</p>}<button disabled={busy} className="primary wide">{first?'Активировать кабинет':'Войти'}</button>
+ <small>Для первого входа или сброса пароля получите одноразовый код у владельца.</small></form></article></div>
+ return <div className="owner"><header><Brand/><button className="logout" onClick={async()=>{try{await request('staff/logout',token,{})}finally{session('');set(undefined);back()}}}>Выйти</button></header>
+ <div className="myAgenda"><div className="row"><h1>Мои записи</h1><button onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button></div>
+ <div className="daySelect"><button aria-label="Вчера" disabled={!day} onClick={()=>go(shift(day,-1))}><ChevronLeft/></button><input type="date" aria-label="День" value={day} onChange={e=>go(e.target.value)}/><button aria-label="Завтра" disabled={!day} onClick={()=>go(shift(day,1))}><ChevronRight/></button><button className="border" onClick={()=>{D(today());R(rev+1)}}>Сегодня</button></div>
+ {error?<p role="alert">{error}</p>:!data?<p>{day?'Загрузка…':'Выберите дату'}</p>:<>
+ <div className="workCard"><h2>{data.person.name}</h2><p>{data.company} · {data.location.name} · {data.location.address}</p><b>{week.filter((_,i)=>data.person.days.includes(i)).join(', ')} · {time(data.person.from)} – {time(data.person.to)} МСК</b></div>
+ <h3>Визитов: {data.rows.length} · {hours(data.rows.reduce((s,r)=>s+r.minutes,0))}</h3>
+ {data.rows.map(v=><div key={v.id} className="workCard personalVisit"><b>{time(v.start)} – {time(v.start+v.minutes)}</b><h3>{v.service}</h3><p>{v.name} · {v.branch}</p>{v.detail&&<p>{v.detail}</p>}</div>)}
+ {!data.rows.length&&<p>На этот день записей нет.</p>}</>}</div></div>
+}

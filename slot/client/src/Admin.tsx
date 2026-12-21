@@ -1,0 +1,120 @@
+import {useState,useEffect} from 'react'
+import {ArrowLeft,Building2,Users,Tags,Mail,History,LogOut,ShieldCheck,ChevronRight,RefreshCw,X,Send,Plug,Search} from 'lucide-react'
+import {request} from './Owner'
+import {Services} from './Services'
+import {profiles} from "@shared/model"
+import type {Service} from '@shared/model'
+import type {Branch,Employee} from '@shared/team'
+type Org={branches:Branch[],id:number,owner:string,email:string,company:string,biz:number,blocked:number,paused:number,enabled:number,team:Employee[],catalog:Service[],visits:number}
+type Data={orgs:Org[],email:string,log:{stamp:number,id:number,event:string,detail:string}[]}
+import {Layers} from 'lucide-react'
+import {Rates} from './Rates'
+import type {Pricing} from '@shared/plans'
+const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции']
+const icons=[Building2,Users,Tags,Mail,History,Layers]
+import {Brand} from './Site'
+const brand=<Brand/>
+const msg=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
+const count=(o:Org)=>o.catalog.filter(s=>s.active).length
+export function Admin({entry,initialReady,back}:{entry:string,initialReady:boolean,back:()=>void}){
+ const [token,session]=useState(''),[ready,state]=useState(initialReady),[code,apply]=useState(''),[loading,wait]=useState(false),[error,fail]=useState('')
+ const [tab,T]=useState(0),[data,set]=useState<Omit<Data,'orgs'>&{pricing:Pricing,orgs:(Org&{plan:string})[]}>(),[search,Q]=useState(''),[id,select]=useState(0),[modal,M]=useState(''),[employee,person]=useState<Employee>(),[filter,H]=useState('all')
+ function clear(){T(0);session('');set(undefined);select(0);Q('');M('');person(undefined);H('all')}
+ async function run(fn:()=>Promise<void>){
+ wait(true);fail('')
+ try{await fn()}catch(e:any){if(e.status===401&&token)clear();fail(msg(e))}finally{wait(false)}
+ }
+ const api=(path:string,body?:unknown,t=token)=>request('admin/'+path,t,body)
+ async function reload(t=token){set(await api('data',undefined,t))}
+ const alert=error&&<p role="alert">{error}</p>
+ if(!data)return <div className="owner auth rootAuth"><header>{brand}<button onClick={back}><ArrowLeft/>Назад</button></header><article>
+ <ShieldCheck className="adminMark"/><h1>Суперадминистратор</h1>
+ {ready===undefined?<p>Проверка настроек…</p>:code?<><p>Заявка создана. Передайте этот идентификатор оператору сервера для активации в течение 24 часов. Пароль передавать не нужно.</p><code>{code}</code><button className="primary wide" onClick={()=>{apply('');state(true)}}>Перейти ко входу</button></>:<>
+ <p>{ready?'Вход в панель управления платформой.':'Создайте заявку на первый административный аккаунт. Для доступа потребуется подтверждение на сервере.'}</p>
+ <form onSubmit={e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));run(async()=>{
+ const r=await request('platform/access','',{...f,create:!ready,entry})
+ if(r.code)apply(r.code);else{await reload(r.token);session(r.token)}
+ })}}>
+ <label>{ready?'Логин или почта администратора':'Почта администратора'}<input type={ready?'text':'email'} name="email" autoComplete="username" required/></label>
+ <label>Пароль<input type="password" name="password" minLength={12} maxLength={128} required placeholder="Не менее 12 символов" autoComplete={ready?'current-password':'new-password'}/></label>
+ <button className="primary wide" disabled={loading}>{ready?'Войти в панель':'Создать заявку'}</button></form>
+ {!ready&&<button className="link wide" onClick={()=>state(true)}>Заявка уже подтверждена</button>}</>}
+ {alert}</article></div>
+ const orgs=data.orgs,o=orgs.find(u=>u.id===id)||orgs[0]
+ const matches=(s:string)=>s.toLowerCase().includes(search.trim().toLowerCase())
+ const visible=orgs.filter(u=>matches([u.owner,u.email,u.company,u.id].join(' '))&&(filter==='all'||!!(tab===0?u.paused:u.blocked)===(filter==='blocked')))
+ const staff=orgs.flatMap(u=>u.team.map(e=>({e,u}))).filter(({e,u})=>matches([e.name,e.role,u.company].join(' ')))
+ function go(n:number){T(n);M('');Q('');H('all');fail('')}
+ function open(u:Org,mode:string){select(u.id);M(mode);fail('')}
+ function manage(action:string,extra:object={}){run(async()=>{await api('manage',{id:o.id,action,...extra});await reload();M('')})}
+ return <div className="platform"><header>{brand}<span><ShieldCheck/>Суперадминистратор</span><button onClick={()=>run(async()=>{await api('logout',{});clear();state(true)})}><LogOut/>Выйти</button></header>
+ <div className="adminLayout"><aside><small>УПРАВЛЕНИЕ</small><nav>{tabs.map((name,i)=>{const Icon=icons[i];return <button key={name} className={tab===i?'marked':''} onClick={()=>{go(i);run(()=>reload())}}><Icon/>{name}</button>})}</nav>
+ <div className="divider"><small>АДМИНИСТРАТОР</small><p>{data.email}</p></div></aside>
+ <main><div className="row"><h1>{tabs[tab]}</h1><button className="border" title="Обновить" disabled={loading} onClick={()=>run(()=>reload())}><RefreshCw/>Обновить</button></div>
+ {!modal&&alert}
+ {tab<2&&<>
+ <div className="adminStats">{(tab===0?[['Всего организаций',orgs.length],['Запись открыта',orgs.filter(u=>u.enabled&&!u.paused).length],['Активных услуг',orgs.reduce((a,u)=>a+count(u),0)]]:[['Владельцев',orgs.length],['Сотрудников',orgs.reduce((a,u)=>a+u.team.filter(e=>e.active).length,0)],['Вход заблокирован',orgs.filter(u=>u.blocked).length]]).map(([text,n])=><div key={text}><small>{text}</small><b>{n}</b></div>)}</div>
+ <div className="directory"><label className="search"><Search/><input placeholder={tab?'Имя, почта или организация':'Организация или владелец'} value={search} onChange={e=>Q(e.target.value)}/></label>
+ <select aria-label="Фильтр" value={filter} onChange={e=>H(e.target.value)}><option value="all">{tab?'Все владельцы':'Все организации'}</option><option value="active">{tab?'Вход разрешён':'Без ограничений'}</option><option value="blocked">{tab?'Заблокированные':'Приостановленные'}</option>{tab===1&&<option value="staff">Сотрудники</option>}</select></div>
+ <div className="registry">{filter==='staff'?staff.map(({u,e})=><button key={e.id} onClick={()=>{person(e);open(u,'Сотрудник')}}><span><b>{e.name}</b><small>{e.role}</small></span><span>{u.company}</span><span>{e.active?'В команде':'Архив'}</span><ChevronRight/></button>):visible.map(u=><button key={u.id} onClick={()=>open(u,tab?'Владелец':'Организация')}>
+ <span><b>{tab?u.owner:u.company}</b><small>{tab?u.email:profiles[u.biz].label+' · № '+u.id}</small></span>
+ <span>{tab?u.company:u.owner}<small>{tab?'Владелец':'Услуг: '+count(u)+' · Записей: '+u.visits}</small></span>
+ <span className={tab?u.blocked?'stopped':'good':u.paused?'stopped':u.enabled?'good':''}>{tab?u.blocked?'Заблокирован':'Вход разрешён':u.paused?'Приостановлена':u.enabled?'Запись открыта':'Запись выключена'}</span><ChevronRight/></button>)}
+ {!(filter==='staff'?staff:visible).length&&<p>Нет результатов</p>}</div></>}
+ {tab===2&&(o?<><label className="orgSelect">Организация<select value={o.id} onChange={e=>select(+e.target.value)}>{orgs.map(u=><option key={u.id} value={u.id}>{u.company} · № {u.id}</option>)}</select></label>
+ <Services branches={o.branches} key={o.id} items={o.catalog} team={o.team} save={async item=>{await api('org/'+o.id+'/services',item);await reload()}}/></>:<p>Организаций пока нет.</p>)}
+ {tab===3&&<MailPanel token={token}/>}
+ {tab===5&&<Rates key={data.pricing.revision} rates={data.pricing} orgs={orgs} save={async pricing=>{await api('pricing',pricing);await reload()}}/>}
+ {tab===4&&<div className="registry log">{data.log.map(l=><div key={l.id}><small>{new Date(l.stamp).toLocaleString('ru',{timeZone:'Europe/Moscow'})} МСК</small><b>{l.event}</b><span>{l.detail}</span></div>)}</div>}
+ </main></div>
+ {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>
+ {['Владелец','Организация'].includes(modal)?<>
+ {modal==='Организация'&&<form className="rateAssign" onSubmit={e=>{
+ e.preventDefault();const plan=new FormData(e.currentTarget).get('plan')
+ run(async()=>{await api('subscription',{account:o.id,plan});await reload();M('')})
+ }}><label>Тариф организации<select name="plan" defaultValue={o.plan}>{data.pricing.plans.filter(p=>p.status==='active'||p.id===o.plan).map(p=><option key={p.id} disabled={p.status!=='active'} value={p.id}>{p.name} · {p.price} ₽/мес.</option>)}</select></label>
+ <small>Лимит команды и доступ к онлайн-записи изменятся сразу.</small><button disabled={loading} className="border wide">Назначить тариф</button></form>}
+ <form onSubmit={e=>{e.preventDefault();manage('profile',Object.fromEntries(new FormData(e.currentTarget)))}}>
+ <label>Организация<input required name="company" maxLength={60} defaultValue={o.company}/></label>
+ <label>Владелец<input required name="owner" maxLength={60} defaultValue={o.owner}/></label>
+ <p>{o.email}</p><button className="primary wide" disabled={loading}>Сохранить профиль</button></form>
+ {modal==='Организация'?<><button className="border wide" onClick={()=>go(2)}>Управлять услугами</button><button className="wide danger" onClick={()=>M('Доступ к записи')}>{o.paused?'Снять ограничение':'Приостановить онлайн-запись'}</button></>:<><button className="border wide" onClick={()=>M('Завершить сеансы')}>Завершить все сеансы</button><button className="wide danger" onClick={()=>M('Доступ владельца')}>{o.blocked?'Разблокировать':'Заблокировать вход'}</button></>}
+ </>:modal==='Сотрудник'&&employee?<><h3>{employee.name} · {employee.role}</h3><p>Сотрудник не имеет отдельного пароля. Архивирование убирает его из новых записей.</p><button className="wide border" disabled={loading} onClick={()=>run(async()=>{await api('org/'+o.id+'/team',{...employee,active:!employee.active});await reload();M('')})}>{employee.active?'Переместить в архив':'Вернуть в команду'}</button></>:<>
+ <p>{modal==='Доступ владельца'?o.blocked?'Владелец снова сможет войти.':'Все сеансы владельца завершатся. Онлайн-запись останется без изменений.':modal==='Доступ к записи'?o.paused?'Вернутся настройки записи, выбранные владельцем.':'Клиенты не смогут записаться по ссылке. Владелец сохранит доступ.':'Владельцу потребуется заново войти на всех устройствах.'}</p>
+ <button className="primary wide" disabled={loading} onClick={()=>modal==='Доступ к записи'?manage('paused',{value:!o.paused}):modal==='Доступ владельца'?manage('blocked',{value:!o.blocked}):manage('revoke')}>Подтвердить</button></>}
+ {alert}</article></div>}</div>
+}
+function MailPanel({token}:{token:string}){
+ const [config,set]=useState<any>(),[message,tell]=useState(''),[busy,wait]=useState(false),[error,fail]=useState(''),[ask,confirm]=useState('')
+ const defaults={host:'',port:465,from:'',user:'',recipient:'',password:'',enabled:false,created:true,changed:true,cancelled:true,register:false}
+ async function load(){set({...defaults,...await request('admin/mail',token)})}
+ useEffect(()=>{load().catch(e=>fail(msg(e)))},[])
+ function edit(k:string,v:any){set({...config,[k]:v});tell('');fail('')}
+ async function action(op:string){
+ wait(true);fail('');tell('');confirm('')
+ try{
+ await request('admin/mail/'+op,token,config)
+ if(['save','disable','disconnect'].includes(op))await load()
+ tell(({save:'Подключение проверено, параметры сохранены.',verify:'Подключение и авторизация проверены. Письмо не отправлялось.',test:'SMTP-сервер принял тестовое письмо.',disable:'Уведомления выключены.',disconnect:'Настройки удалены.'} as any)[op])
+ }catch(e){fail(msg(e))}finally{wait(false)}
+ }
+ if(!config)return <p>{error||'Загрузка…'}</p>
+ const input=(k:string,label:string,type='text',placeholder='')=><label>{label}<input type={type} autoComplete={type==='password'?'new-password':'off'} placeholder={placeholder} value={config[k]} onChange={e=>edit(k,e.target.value)}/></label>
+ const toggle=(k:string,title:string)=><label key={k} className="switch"><input type="checkbox" checked={config[k]} onChange={e=>edit(k,e.target.checked)}/>{title}</label>
+ return <div className="mailSettings">
+ <div><h2><Plug/>Почтовый сервер</h2><p>{config.saved?'Подключение сохранено. Оставьте пароль пустым, чтобы не менять его.':'Укажите параметры почтового провайдера. Сохранение проверит доступ без отправки письма.'}</p>
+ {input('host','SMTP-сервер','text','smtp.example.com')}
+ <label>Порт и шифрование<select value={config.port} onChange={e=>edit('port',+e.target.value)}><option value={465}>465 · TLS</option><option value={587}>587 · STARTTLS</option><option value={2525}>2525 · STARTTLS</option></select></label>
+ {input('user','Логин')}{input('password','Пароль приложения','password',config.saved?'Сохранён':'')}{input('from','Адрес отправителя','email')}
+ <button className="border wide" disabled={busy} onClick={()=>action('verify')}>Проверить подключение</button></div>
+ <div><h2><Mail/>Уведомления</h2><p>Один служебный ящик для событий всей платформы. В письмах нет имён и телефонов клиентов.</p>
+ {input('recipient','Получатель уведомлений','email')}
+ {toggle('enabled','Включить автоотправку')}
+ <div className="divider">{[['register','Регистрация организации'],['created','Новая запись'],['changed','Изменение записи'],['cancelled','Отмена записи']].map(([k,t])=>toggle(k,t))}</div>
+ <button className="border wide" disabled={busy||!config.recipient} onClick={()=>confirm('test')}><Send/>Тестовое письмо</button>
+ <button className="primary wide" disabled={busy} onClick={()=>action('save')}>Сохранить настройки</button>
+ {config.saved&&<><button className="link wide" disabled={busy} onClick={()=>action('disable')}>Остановить отправку</button><button className="danger wide" disabled={busy} onClick={()=>confirm('disconnect')}>Отключить сервер</button></>}
+ <p role="status">{busy?'Выполняется проверка…':message}</p>{error&&<p role="alert">{error}</p>}</div>
+ {ask&&<div className="veil"><article role="dialog"><h2>{ask==='test'?'Отправить тестовое письмо?':'Отключить SMTP?'}</h2><p>{ask==='test'?'Получатель: '+config.recipient:'Настройки и сохранённый пароль будут удалены.'}</p><button className="primary wide" onClick={()=>action(ask)}>Подтвердить</button><button className="wide" onClick={()=>confirm('')}>Отмена</button></article></div>}
+ </div>
+}

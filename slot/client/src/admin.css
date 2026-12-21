@@ -1,0 +1,88 @@
+.rootAuth .adminMark{background:#eeebff;color:var(--blue);padding:12px;width:50px;height:50px;border-radius:15px;margin-bottom:16px}
+.rootAuth code{display:block;padding:16px;text-align:center;letter-spacing:2px;background:#f4f5ff;border-radius:10px;font-size:16px}
+.platform{background:#f7f8fc;min-height:100dvh}
+.platform header{background:white;gap:24px}
+.platform header>span,.platform h2,.directory,.switch{display:flex;align-items:center;gap:9px}
+.platform header>span{color:var(--gray);font-weight:530}
+.platform header button{margin-left:auto}
+.adminLayout{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:calc(100dvh - 72px)}
+.adminLayout aside{width:auto;background:white;padding:32px 18px;overflow-wrap:anywhere}
+.adminLayout aside small{font-weight:600;letter-spacing:.8px}
+.adminLayout nav{display:grid;height:auto;margin:18px 0;gap:5px}
+.adminLayout nav button{justify-content:start;gap:12px;padding:13px 12px;border:none;border-radius:9px;font-size:14px}
+.adminLayout nav button.marked{background:#f0eeff;color:var(--blue)}
+.adminLayout main{display:block;width:100%;min-width:0;height:auto;padding:26px clamp(18px,3vw,50px);max-width:1450px;margin:0 auto}
+.adminStats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:21px 0 28px}
+.adminStats>div,.registry,.mailSettings>div:not(.veil){border:1px solid var(--line);border-radius:14px;background:white}
+.adminStats>div{padding:18px 21px}
+.adminStats b{display:block;font-size:24px;margin-top:8px}
+.directory{justify-content:space-between;margin-bottom:14px}
+.directory .search{width:340px}
+.directory select{width:auto;font-size:13px}
+.registry>button,.registry.log>div{display:grid;width:100%;gap:18px;grid-template-columns:1.3fr 1fr .9fr 20px;padding:18px 21px;align-items:center;text-align:left;font-weight:450;border-radius:0;overflow-wrap:anywhere}
+.registry>button+button,.registry.log>div+div{border-top:1px solid var(--line)}
+.registry small{display:block;margin-top:4px}
+.registry>button>span{min-width:0}
+.registry .stopped{color:#b6382f}
+.registry .good{color:#097356}
+.registry>p{padding:20px}
+.registry.log,.mailSettings,.orgSelect{margin-top:22px}
+.registry.log>div{grid-template-columns:1fr 1.3fr 1fr;font-size:13px}
+.platform .services h1{display:none}
+.platform .services>.row:first-child{justify-content:flex-end}
+.platform .services .toggle{margin-left:0}
+.platform .services .tools{margin:16px 0;flex-wrap:wrap}
+.platform .orgSelect{max-width:500px}
+.platform .mailSettings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+.mailSettings>div:not(.veil){padding:24px;min-width:0}
+.mailSettings h2{font-size:17px}
+.mailSettings h2 svg{color:var(--blue)}
+.switch{cursor:pointer;display:flex;margin:14px 0}
+.switch input{flex:none;width:17px;height:17px;accent-color:var(--blue)}
+.mailSettings [role=status]{color:#127560}
+@media(max-width:960px){
+.adminLayout{display:block}.adminLayout aside{padding:10px;border:0;border-bottom:1px solid var(--line)}
+.adminLayout aside>.divider,.adminLayout aside>small{display:none}
+.adminLayout nav{display:flex;flex-wrap:wrap;margin:0;justify-content:center;order:initial}
+.adminLayout nav button{width:auto;height:auto;padding:10px;gap:5px;font-size:13px}
+.adminLayout main{padding:18px}
+}
+@media(max-width:760px){
+.platform header{height:62px;gap:8px;padding:10px 12px}
+.platform header>span{font-size:12px}
+.platform header button,.platform .border{font-size:12px;padding:7px}
+.platform header span svg{display:none}
+.adminLayout nav{gap:1px}
+.adminLayout nav button{font-size:12px;padding:7px;gap:4px}
+.adminLayout main{padding:16px 10px}
+.platform .mailSettings{grid-template-columns:1fr}
+.adminStats{gap:6px;margin:16px 0}
+.adminStats>div{padding:10px;display:flex;flex-direction:column;justify-content:space-between}
+.adminStats b{font-size:20px}
+.directory{flex-wrap:wrap}.directory select,.directory .search{width:100%}
+.registry>button,.registry.log>div{grid-template-columns:minmax(0,1fr) 16px;gap:8px;padding:14px;font-size:13px}
+.registry>button span,.registry.log>div>*{grid-column:1}
+.registry>button svg{grid-column:2;grid-row:1/4}
+.platform .services .tools{gap:12px}
+.platform .services .search{width:100%}
+}
+.brand.customBrand{max-width:min(32vw,230px);font-size:20px;letter-spacing:-.6px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.rates{overflow-wrap:anywhere}
+.rates>.row{margin-top:28px;flex-wrap:wrap;gap:10px}
+.rates>.row h2{font-size:17px}
+.rates p{line-height:1.55;margin:12px 0 18px;color:#636c82}
+.rateGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(335px,100%),1fr));gap:16px}
+.rateGrid>div,.rateOptions{background:white;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.rateGrid>div{padding:20px;display:flex;flex-direction:column;min-width:0}
+.rateGrid h3{margin:0;font-size:19px}
+.rateGrid b{font-size:26px;letter-spacing:-1px}
+.rateGrid small,.rateOptions small{flex:none}
+.rateGrid .row{gap:10px;margin-bottom:18px;flex-wrap:wrap}
+.rateGrid .row:last-child{margin:auto 0 0;padding-top:15px;border-top:1px solid var(--line)}
+.rateGrid span{display:flex;gap:8px;margin-bottom:12px}
+.rateGrid span svg{color:var(--blue);width:16px}
+.rateOptions button{width:100%;justify-content:start;text-align:left;padding:16px;border-radius:0;border-bottom:1px solid var(--line)}
+.rateOptions small{margin-left:auto;padding-right:8px}
+.rateAssign{border-bottom:1px solid var(--line);padding-bottom:14px}
+.rates article{max-height:90dvh;overflow:auto}
+.rates article p[role=alert]{color:#a22a38}
