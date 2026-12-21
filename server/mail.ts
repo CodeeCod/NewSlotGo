@@ -91,7 +91,7 @@ export function enqueueNotification(event:keyof typeof events,id:number,detail='
  const setting=read()
  if(!setting?.config.enabled||!setting.config[event])return
  outbox.enqueue(event,id,detail)
- void outbox.processPending()
+ void outbox.drain()
 }
 export const notify=enqueueNotification
 
@@ -102,6 +102,6 @@ export async function sendRecoveryMail(to:string,link:string){
  await smtp.sendMail({
   from:setting.config.from,to,
   subject:publicSite.name+' · Восстановление пароля',
-  text:['Получен запрос на восстановление пароля.', 'Чтобы задать новый пароль, откройте ссылку:',link,'Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали восстановление, просто проигнорируйте письмо.'].join('\n')
+  text:['Получен запрос на восстановление пароля.', 'Чтобы задать новый пароль, откройте ссылку:',link,'Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали восстановление, просто проигнорируйте письмо.'].join('\\n')
  })
 }
