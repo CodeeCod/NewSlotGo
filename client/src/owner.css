@@ -31,3 +31,16 @@
 .choosers input{width:18px;height:18px;accent-color:var(--blue);flex:none}
 .choosers small{font-weight:400}
 .noStaff{color:#a24912}
+
+/* Owner settings page */
+.ownerSettings{gap:18px;align-items:flex-start}
+.ownerSettings>div:first-child>p{margin:8px 0 0}
+.ownerSettings .settingsCard{width:min(680px,100%);margin:0;padding:26px;border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 32px #2227510a}
+.ownerSettings .settingsHeading{display:flex;align-items:flex-start;gap:12px;margin-bottom:20px}
+.ownerSettings .settingsHeading>svg{width:22px;height:22px;color:var(--blue);margin-top:2px}
+.ownerSettings .settingsHeading h2{font-size:17px}
+.ownerSettings .settingsHeading p{margin:5px 0 0;font-size:13px}
+.ownerSettings form{max-width:480px;margin:0}
+.ownerSettings form label{margin:0 0 16px}
+.ownerSettings form button{margin-top:4px}
+@media(max-width:760px){.ownerSettings .settingsCard{padding:18px}.ownerSettings .settingsCard article{padding:0}}
