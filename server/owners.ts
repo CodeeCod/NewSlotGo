@@ -173,6 +173,23 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!owner){res.sendStatus(401);return}
  res.json({...owner,plan:assignedPlan(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
  })
+ app.post('/api/private/password',(req,res)=>{
+ const parsed=z.object({currentPassword:z.string().min(1).max(128),password:z.string().min(8).max(128)}).safeParse(req.body)
+ if(!parsed.success){res.status(400).send('Новый пароль должен содержать от 8 до 128 символов.');return}
+ const id=res.locals.id
+ const row=sql.prepare('SELECT salt,pass FROM owners WHERE id=?').get(id) as {salt:string,pass:Buffer}|undefined
+ if(!row){res.sendStatus(401);return}
+ const current=await derive(parsed.data.currentPassword,row.salt,64) as Buffer
+ if(current.length!==row.pass.length||!timingSafeEqual(current,row.pass)){res.status(400).send('Текущий пароль указан неверно.');return}
+ const salt=randomBytes(16).toString('hex')
+ const pass=await derive(parsed.data.password,salt,64) as Buffer
+ sql.transaction(()=>{
+  sql.prepare('UPDATE owners SET salt=?,pass=? WHERE id=?').run(salt,pass,id)
+  sql.prepare('DELETE FROM sessions WHERE account=? AND key<>?').run(id,res.locals.key)
+ }).immediate()
+ audit('Изменён пароль владельца','№ '+id)
+ res.json({ok:true})
+ })
  app.post('/api/private/profile',(req,res)=>{
  const parsed=z.object({owner:name,company:name}).safeParse(req.body)
  if(!parsed.success){res.status(400).send('Укажите имя владельца и название организации.');return}
