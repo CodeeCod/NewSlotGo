@@ -12,10 +12,12 @@ export function rateLimit(options: {
   const windowMs = options.windowMs ?? 60_000
   const max = options.max ?? 100
   const keyFn = options.key ?? ((req: Request) => req.ip || req.socket.remoteAddress || 'unknown')
+  // Different middleware instances must not share counters for the same client.
+  const scope = windowMs + ':' + max + ':'
 
   return (req: Request, res: Response, next: NextFunction) => {
     const now = Date.now()
-    const key = keyFn(req)
+    const key = scope + keyFn(req)
     let entry = stores.get(key)
 
     if (!entry || now >= entry.resetAt) {
@@ -41,3 +43,7 @@ export function clearRateLimits() {
     if (now >= entry.resetAt) stores.delete(key)
   })
 }
+
+// Keep memory bounded even when clients stop returning after a rate-limit window.
+const cleanup = setInterval(clearRateLimits, 60_000)
+cleanup.unref()
