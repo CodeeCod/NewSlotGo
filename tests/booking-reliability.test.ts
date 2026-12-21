@@ -79,8 +79,8 @@ test('parallel booking, branch isolation, move and cancellation', async () => {
   const common = { day, service: 0, start: 600, name: 'Клиент', phone: '+79991234567' };
 
   const parallel = await Promise.all([
-    api(`/api/book/${slug}`, { ...common, staff: staffA, branch: 0 }),
-    api(`/api/book/${slug}`, { ...common, staff: staffA, branch: 0, name: 'Другой клиент' }),
+    api(`/api/book/${slug}`, { ...common, staff: staffA, branch: 0 }, undefined, { 'Idempotency-Key': 'parallel-booking-attempt-0001' }),
+    api(`/api/book/${slug}`, { ...common, staff: staffA, branch: 0, name: 'Другой клиент' }, undefined, { 'Idempotency-Key': 'parallel-booking-attempt-0002' }),
   ]);
   assert.deepEqual(parallel.map((response) => response.status).sort(), [201, 409]);
 
@@ -99,7 +99,7 @@ test('parallel booking, branch isolation, move and cancellation', async () => {
 
   const otherBranch = await api(`/api/book/${slug}`, {
     ...common, staff: staffB, branch: branch.id, name: 'Клиент второго филиала',
-  });
+  }, undefined, { 'Idempotency-Key': 'second-branch-booking-0001' });
   assert.equal(otherBranch.status, 201);
 
   const created = await api('/api/private/visits', {
