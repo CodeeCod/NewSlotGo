@@ -96,7 +96,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   }
   res.json(rows)
  })
- app.post('/api/private/access',(req,res)=>{
+ app.post('/api/private/access',async(req,res)=>{
   const {id}=res.locals
   const p=z.discriminatedUnion('action',[z.object({action:z.literal('invite'),staff:staffId,email}),z.object({action:z.literal('revoke'),staff:staffId})]).safeParse(req.body)
   if(!p.success||!team(id).some(e=>e.active&&e.id===p.data.staff)){res.status(400).send('Проверьте сотрудника и почту.');return}
