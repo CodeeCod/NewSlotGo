@@ -42,6 +42,12 @@ export function Owner({account:a,set,back,showServices,embedded,login,plan,choos
  const team=a.team.filter(e=>e.active!==archive),visible=team.filter(e=>(e.name+' '+e.role).toLowerCase().includes(search.trim().toLowerCase()))
  function edit(e:Employee,ask=false){E('');C(ask);D(e);setStaffAccess(null);setAccessEmail('');setInviteCode('');if(e.id>0&&!posts)request('private/directory',owner.token).then((list:any[])=>{const entry=list.find(x=>x.staff===e.id)||null;setStaffAccess(entry);setAccessEmail(entry?.email||'')}).catch(err=>E(err.status?err.message:'Не удалось загрузить доступ сотрудника.'))}
   async function changeStaffAccess(action:'invite'|'revoke'){if(!draft?.id)return;if(action==='revoke'&&!window.confirm('Доступ сотрудника будет закрыт. Продолжить?'))return;const email=accessEmail.trim();if(action==='invite'&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)){E('Укажите корректную почту сотрудника.');return}await run(async()=>{const result=await request('private/access',owner.token,{action,staff:draft.id,...(action==='invite'?{email}:{})});const entry=result.list.find((x:any)=>x.staff===draft.id)||null;setStaffAccess(entry);setAccessEmail(entry?.email||'');setInviteCode(result.code||'')})}
+ async function uploadAvatar(staff:number,file:File){
+ if(file.size>3*1024*1024){E('Изображение должно быть не больше 3 МБ.');return}
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type)){E('Поддерживаются PNG, JPEG и WebP.');return}
+ const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Не удалось прочитать файл.'));reader.readAsDataURL(file)})
+ await run(async()=>{const result=await request('private/team/'+staff+'/avatar',a!.token,{image});set({...a!,team:a!.team.map(e=>e.id===staff?{...e,avatar:result.avatar}:e)})})
+}
  function save(u:Employee,password=''){run(async()=>{const result=await request('private/team',a!.token,u);if(password&&u.id)await request('private/team/'+u.id+'/password',a!.token,{password});set({...a!,team:result});D(null);S('');H(!u.active)})}
  const posts=profiles[a.biz].post
  const add=<div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{posts&&<button className="border" onClick={()=>edit({...blank,name:'Пост № '+(a.team.length+1),role:profiles[a.biz].label})}><Plus/>Добавить пост</button>}<button className="primary" onClick={()=>edit(blank)}><Plus/>Добавить сотрудника</button></div>
