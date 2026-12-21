@@ -190,6 +190,19 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  audit('Изменён пароль владельца','№ '+id)
  res.json({ok:true})
  })
+ app.post('/api/private/team/:staff/password',async(req,res)=>{
+ const staff=Number(req.params.staff),parsed=z.object({password:z.string().min(8).max(128)}).safeParse(req.body)
+ if(!Number.isSafeInteger(staff)||staff<=0||!parsed.success){res.status(400).send('Пароль должен содержать от 8 до 128 символов.');return}
+ if(!team(res.locals.id).some(e=>e.id===staff&&e.active)){res.status(404).send('Активный сотрудник не найден.');return}
+ const row=sql.prepare('SELECT salt FROM staff_login WHERE account=? AND staff=?').get(res.locals.id,staff) as {salt:string|null}|undefined
+ if(!row){res.status(409).send('Сначала настройте сотруднику доступ в разделе «Доступ».');return}
+ const salt=randomBytes(16).toString('hex')
+ const pass=await derive(parsed.data.password,salt,64) as Buffer
+ sql.prepare('UPDATE staff_login SET salt=?,pass=?,invite=NULL,until=NULL WHERE account=? AND staff=?').run(salt,pass,res.locals.id,staff)
+ sql.prepare('DELETE FROM staff_session WHERE account=? AND staff=?').run(res.locals.id,staff)
+ audit('Владелец изменил пароль сотрудника','№ '+res.locals.id+' / сотрудник '+staff)
+ res.json({ok:true})
+ })
  app.post('/api/private/profile',(req,res)=>{
  const parsed=z.object({owner:name,company:name}).safeParse(req.body)
  if(!parsed.success){res.status(400).send('Укажите имя владельца и название организации.');return}
