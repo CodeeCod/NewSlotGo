@@ -34,7 +34,7 @@ app.use(structuredLogging())
 // Support clients that send the session token as a Bearer credential.
 app.use('/api', (req, _res, next) => {
   const auth = req.get('Authorization')
-  if (auth && /^Bearer\\s+/i.test(auth)) {
+  if (auth && /^Bearer\s+/i.test(auth)) {
     req.headers['x-slot'] = auth.slice(7)
   }
   next()
