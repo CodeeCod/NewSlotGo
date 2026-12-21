@@ -27,13 +27,13 @@ app.use(express.json({
     req.rawBody = buf
   },
 }))
-app.use(express.urlencoded({ extended: false }))
+app.use(express.urlencoded({ extended: false, limit: '100kb' }))
 app.use(structuredLogging())
 
 // Support clients that send the session token as a Bearer credential.
 app.use('/api', (req, _res, next) => {
   const auth = req.get('Authorization')
-  if (auth && /^Bearer\s+/i.test(auth)) {
+  if (auth && /^Bearer\\s+/i.test(auth)) {
     req.headers['x-slot'] = auth.slice(7)
   }
   next()
@@ -60,9 +60,11 @@ app.use('/api/book', rateLimit({ windowMs: 60_000, max: 30 }))
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500
-    const message = err.message || 'Internal Server Error'
     console.error('Internal Server Error:', err)
     if (res.headersSent) return next(err)
+    const message = process.env.NODE_ENV === 'production'
+      ? 'Внутренняя ошибка сервера.'
+      : err.message || 'Internal Server Error'
     return res.status(status).json({ message })
   })
 
