@@ -15,3 +15,34 @@ section{min-width:0;flex:1;display:flex;flex-direction:column}.toolbar{gap:14px;
 @media(max-width:1150px){aside{width:243px;padding:18px 14px}.toolbar{gap:7px;padding:16px 12px}.head{padding:0 8px}.head i{display:none}.person{font-size:13px;gap:7px}.person img{width:33px;height:33px}h1 span{display:none}}
 @media(max-width:960px){main>aside{display:none}.mobile{display:flex}article aside{width:auto;background:white;border:none;padding:0}.mini{row-gap:1px}.divider{margin-top:9px;padding-top:8px}.filter{padding:4px}.summary{display:none}}
 @media(max-width:760px){:root{--rail:51px;--col:max(155px,calc((100vw - 51px)/2))}header{height:108px;padding:12px 14px 0;flex-wrap:wrap;gap:5px}.brand{font-size:24px}.shop{font-size:12px;gap:5px}nav{height:46px;width:100%;justify-content:space-around;gap:5px}nav button{font-size:13px}main{height:calc(100dvh - 108px)}.toolbar{gap:4px;padding:10px}.toolbar .border{font-size:12px;padding:8px}.toolbar .arrows{gap:0}.toolbar .arrows button{padding:5px}h1{font-size:16px}.toggle button{padding:6px}.toolbar .primary{position:fixed;bottom:18px;right:15px;z-index:6;box-shadow:0 4px 18px #382db547}.scroll,.agenda{padding-bottom:72px}.head{padding:0 5px}.person{font-size:12px;gap:5px}.event{padding:5px 6px;left:3px;right:3px;font-size:12px}.event b{font-size:13px}.line span{left:-47px}.agenda button{display:grid;grid-template-columns:1fr 1fr;font-size:12px}.agenda svg{display:none}article{padding:15px}.slots{grid-template-columns:repeat(4,1fr)}.pair{gap:6px}input,select{padding:10px 4px}}
+
+
+/* Stage 3: make the agenda view comfortable on narrow screens. */
+@media(max-width:760px){
+ .agenda{background:#f7f8fc;padding:10px 10px 88px}
+ .agenda>button{
+  display:grid;
+  grid-template-columns:76px minmax(0,1fr) 18px;
+  grid-template-rows:auto auto auto;
+  align-items:center;
+  gap:5px 10px;
+  margin:0 0 9px;
+  padding:13px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:#fff;
+  text-align:left;
+ }
+ .agenda>button>b{grid-column:1;grid-row:1/4;align-self:stretch;display:flex;align-items:center;color:var(--blue);font-size:13px;white-space:nowrap}
+ .agenda>button>strong{grid-column:2;grid-row:1;font-size:14px;min-width:0;overflow-wrap:anywhere}
+ .agenda>button>span{grid-column:2;grid-row:2;color:var(--gray);font-size:12px;min-width:0}
+ .agenda>button>.person{grid-column:2;grid-row:3;min-width:0;font-size:12px}
+ .agenda>button>.person img,.agenda>button>.person .initial{width:25px;height:25px}
+ .agenda>button>.person small{display:none}
+ .agenda>button>svg{display:block;grid-column:3;grid-row:1/4;color:var(--gray);width:16px}
+ .agenda>button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+ .agenda>p{margin:10px 0;padding:22px 14px;background:white;border:1px solid var(--line);border-radius:12px;text-align:center}
+ .toolbar{row-gap:8px}
+ .toolbar h1{flex:1;min-width:0}
+ .toolbar .toggle{margin-left:0}
+}
