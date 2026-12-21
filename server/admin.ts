@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS admin_sessions(key TEXT PRIMARY KEY,expires INTEGER);
 CREATE TABLE IF NOT EXISTS controls(account INTEGER PRIMARY KEY,blocked INTEGER DEFAULT 0,paused INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY,stamp INTEGER,event TEXT,detail TEXT);`)
 export function audit(event:string,detail=''){
- sql.prepare('INSERT INTO activity(stamp,event,detail) VALUES(?,?,?)').run(Date.now(),event,detail)
+ sql.prepare('INSERT INTO activity(stamp,event,detail) VALUES(?,?,?)').run(Date.now(),event,detail.slice(0,500))
 }
 export function access(id:number){
  return (sql.prepare('SELECT blocked,paused FROM controls WHERE account=?').get(id) as any)||{blocked:0,paused:0}
@@ -42,20 +42,30 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  const code=randomBytes(8).toString('hex').toUpperCase()
  sql.prepare('DELETE FROM admin_requests WHERE expires<=?').run(Date.now())
  sql.prepare('INSERT INTO admin_requests VALUES(?,?,?,?,?)').run(code,p.data.email,salt,hash,Date.now()+86400000)
+ audit('Создана заявка суперадминистратора','Заявка на '+p.data.email)
  res.json({code});return
  }
- if(create||!row||row.email!==p.data.email||!timingSafeEqual(hash,row.pass)){audit('Неудачный вход суперадминистратора',digest(p.data.email).slice(0,16));res.status(401).send('Проверьте данные входа и статус активации.');return}
+ if(create||!row||row.email!==p.data.email||!timingSafeEqual(hash,row.pass)){
+ audit('Неудачный вход суперадминистратора','Логин: '+digest(p.data.email).slice(0,16))
+ res.status(401).send('Проверьте данные входа и статус активации.');return
+ }
  const token=randomBytes(32).toString('hex')
  sql.prepare('INSERT INTO admin_sessions VALUES(?,?)').run(digest(scope+token),Date.now()+sessionMs)
- audit('Вход администратора')
+ audit('Вход суперадминистратора','Аккаунт: '+row.email)
  res.json({token})
  })
  app.use('/api/admin',(req,res,next)=>{
  const key=digest(scope+(req.get('X-Slot')||''))
- if(!sql.prepare('SELECT 1 FROM admin_sessions WHERE key=? AND expires>?').get(key,Date.now())){res.status(401).send('Войдите в панель заново.');return}
+ if(!sql.prepare('SELECT 1 FROM admin_sessions WHERE key=? AND expires>?').get(key,Date.now())){
+ res.status(401).send('Войдите в панель заново.');return
+ }
  res.locals.adminKey=key;next()
  })
- app.post('/api/admin/logout',(_,res)=>{sql.prepare('DELETE FROM admin_sessions WHERE key=?').run(res.locals.adminKey);res.json(true)})
+ app.post('/api/admin/logout',(_,res)=>{
+ sql.prepare('DELETE FROM admin_sessions WHERE key=?').run(res.locals.adminKey)
+ audit('Выход суперадминистратора')
+ res.json(true)
+ })
  pricingRoutes(app,audit)
  app.get('/api/admin/data',(_,res)=>{
  const rates=pricing()
@@ -65,33 +75,41 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  res.json({pricing:rates,email:admin().email,orgs:rows.map(r=>{
  const plan=assignedPlan(r.id,rates)
  return {...r,plan:plan.id,enabled:plan.online?r.enabled:0,team:team(r.id),branches:branches(r.id),catalog:catalog(r.id,r.biz)}
- }),log:sql.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 100').all()})
+ }),log:sql.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 300').all()})
  })
  app.post('/api/admin/manage',(req,res)=>{
  const p=z.object({id:z.number().int().positive(),action:z.enum(['profile','blocked','paused','revoke']),value:z.boolean().optional(),owner:z.string().trim().min(1).max(60).optional(),company:z.string().trim().min(1).max(60).optional()}).safeParse(req.body)
  if(!p.success){res.status(400).send('Проверьте данные.');return}
  const {id,action,value,owner,company}=p.data
- if(!sql.prepare('SELECT id FROM owners WHERE id=?').get(id)){res.sendStatus(404);return}
- let event=''
+ const previous=sql.prepare('SELECT owner,company FROM owners WHERE id=?').get(id) as {owner:string,company:string}|undefined
+ if(!previous){res.sendStatus(404);return}
+ let event='',detail='Организация № '+id+' · '+previous.company
  if(action==='profile'){
  if(!owner||!company){res.status(400).send('Укажите имя и организацию.');return}
  sql.prepare('UPDATE owners SET owner=?,company=? WHERE id=?').run(owner,company,id)
- event='Обновлён профиль'
- }else if(action==='revoke')event='Сеансы завершены'
- else{
+ event='Изменён профиль организации'
+ detail+=' · Владелец: '+previous.owner+' → '+owner+' · Название: '+previous.company+' → '+company
+ }else if(action==='revoke'){
+ event='Завершены все сеансы владельца'
+ }else{
  if(value===undefined){res.sendStatus(400);return}
  sql.prepare('INSERT OR IGNORE INTO controls(account) VALUES(?)').run(id)
  if(action==='paused'){
  sql.prepare('UPDATE controls SET paused=? WHERE account=?').run(+value,id)
- event=value?'Организация приостановлена':'Организация возобновлена'
+ event=value?'Приостановлена онлайн-запись':'Возобновлена онлайн-запись'
  }else{
  sql.prepare('UPDATE controls SET blocked=? WHERE account=?').run(+value,id)
- event=value?'Вход заблокирован':'Вход разрешён'
+ event=value?'Заблокирован вход владельца':'Разблокирован вход владельца'
  }
+ detail+=' · '+(value?'Включено ограничение':'Ограничение снято')
  }
- if(action==='revoke'||action==='blocked'&&value)sql.prepare('DELETE FROM sessions WHERE account=?').run(id)
- if(action==='revoke'||action==='blocked'&&value)sql.prepare('DELETE FROM staff_session WHERE account=?').run(id)
- audit(event,'№ '+id);res.json(true)
+ if(action==='revoke'||action==='blocked'&&value){
+ const owners=sql.prepare('DELETE FROM sessions WHERE account=?').run(id).changes
+ const staff=sql.prepare('DELETE FROM staff_session WHERE account=?').run(id).changes
+ detail+=' · Завершено сеансов: '+(owners+staff)
+ }
+ audit(event,detail)
+ res.json(true)
  })
  app.use('/api/admin/org/:account',(req,res,next)=>{
  const row=sql.prepare('SELECT id,biz FROM owners WHERE id=?').get(Number(req.params.account)) as any
