@@ -55,6 +55,11 @@ type StaffLogin={account:number,staff:number,email:string,invite:string,until:nu
 export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:number)=>Visit[],catalog:(id:number,biz:number)=>Service[],blocked:(id:number)=>boolean){
  const directory=(id:number)=>sql.prepare('SELECT staff,email,pass IS NOT NULL AS ready,until FROM staff_login WHERE account=?').all(id)
  app.get('/api/private/directory',(_,res)=>res.json(directory(res.locals.id)))
+ app.post('/api/private/team/:staff/avatar',async(req,res)=>{
+  const staff=Number(req.params.staff),id=res.locals.id
+  if(!Number.isSafeInteger(staff)||!team(id).some(e=>e.id===staff)){res.sendStatus(404);return}
+  res.json({avatar:await saveAvatar(id,staff,req.body?.image)})
+ })
  app.post('/api/private/branches',(req,res)=>{
   const {id}=res.locals
   const p=z.object({id:z.number().int().min(-1),name:z.string().trim().min(1).max(60),address:z.string().trim().max(150),active:z.boolean()}).safeParse(req.body)
@@ -132,7 +137,12 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   res.json({token})
  })
  app.post('/api/staff/logout',(req,res)=>{sql.prepare('DELETE FROM staff_session WHERE key=?').run(hash(req.get('X-Slot')||''));res.json(true)})
- app.get('/api/staff/agenda',(req,res)=>{
+  app.post('/api/staff/avatar',async(req,res)=>{
+  const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
+  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.sendStatus(401);return}
+  res.json({avatar:await saveAvatar(user.account,user.staff,req.body?.image)})
+ })
+app.get('/api/staff/agenda',(req,res)=>{
   const user=sql.prepare('SELECT account,staff,company,biz FROM staff_session JOIN owners ON owners.id=account WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number,company:string,biz:number}|undefined
   const e=user&&team(user.account).find(x=>x.active&&x.id===user.staff)
   if(!user||!e||blocked(user.account)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
