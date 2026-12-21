@@ -20,12 +20,13 @@ const address = server.address();
 assert.ok(address && typeof address !== 'string');
 const base = `http://127.0.0.1:${address.port}`;
 
-async function api(path: string, body?: unknown, token?: string) {
+async function api(path: string, body?: unknown, token?: string, extraHeaders: Record<string, string> = {}) {
   return fetch(base + path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       ...(token ? { 'X-Slot': token } : {}),
+      ...extraHeaders,
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -82,6 +83,19 @@ test('parallel booking, branch isolation, move and cancellation', async () => {
     api(`/api/book/${slug}`, { ...common, staff: staffA, branch: 0, name: 'Другой клиент' }),
   ]);
   assert.deepEqual(parallel.map((response) => response.status).sort(), [201, 409]);
+
+  // A retried public booking request must return the original appointment.
+  const idempotencyKey = 'booking-retry-test-key-2026';
+  const idempotentBody = { ...common, start: 720, staff: staffA, branch: 0 };
+  const firstAttempt = await api(`/api/book/${slug}`, idempotentBody, undefined, { 'Idempotency-Key': idempotencyKey });
+  assert.equal(firstAttempt.status, 201);
+  const firstResult = await firstAttempt.json() as { id: number };
+  const retryAttempt = await api(`/api/book/${slug}`, idempotentBody, undefined, { 'Idempotency-Key': idempotencyKey });
+  assert.equal(retryAttempt.status, 200);
+  const retryResult = await retryAttempt.json() as { id: number };
+  assert.equal(retryResult.id, firstResult.id);
+  const conflictingRetry = await api(`/api/book/${slug}`, { ...idempotentBody, name: 'Другой клиент' }, undefined, { 'Idempotency-Key': idempotencyKey });
+  assert.equal(conflictingRetry.status, 409);
 
   const otherBranch = await api(`/api/book/${slug}`, {
     ...common, staff: staffB, branch: branch.id, name: 'Клиент второго филиала',
