@@ -1,0 +1,129 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+
+const port = 4179;
+const baseUrl = `http://127.0.0.1:${port}`;
+let directory = '';
+let server: ChildProcess | undefined;
+let browser: Browser;
+let page: Page;
+
+async function waitForServer(child: ChildProcess) {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error(`Frontend test server exited with code ${child.exitCode}`);
+    try {
+      const response = await fetch(`${baseUrl}/api/health`);
+      if (response.ok) return;
+    } catch {
+      // The development server is still starting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  throw new Error('Frontend test server did not become ready within 60 seconds');
+}
+
+before(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'newslotgo-frontend-'));
+  server = spawn(process.execPath, ['node_modules/tsx/dist/cli.mjs', 'server/index.ts'], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      NODE_ENV: 'development',
+      PORT: String(port),
+      SLOTGO_DB: join(directory, 'frontend.sqlite'),
+      ALLOW_REGISTRATION: 'true',
+      SITE_NAME: 'SlotGo',
+      SUPERADMIN_LOGIN: '',
+      SUPERADMIN_PASSWORD: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let serverOutput = '';
+  server.stdout?.on('data', (chunk) => { serverOutput += chunk.toString(); });
+  server.stderr?.on('data', (chunk) => { serverOutput += chunk.toString(); });
+  try {
+    await waitForServer(server);
+  } catch (error) {
+    throw new Error(`${String(error)}\n${serverOutput}`);
+  }
+  browser = await chromium.launch({ headless: true });
+});
+
+after(async () => {
+  await browser?.close();
+  if (server && server.exitCode === null) {
+    server.kill('SIGTERM');
+    await new Promise<void>((resolve) => {
+      const timeout = setTimeout(() => {
+        server?.kill('SIGKILL');
+        resolve();
+      }, 5_000);
+      server?.once('exit', () => {
+        clearTimeout(timeout);
+        resolve();
+      });
+    });
+  }
+  if (directory) await rm(directory, { recursive: true, force: true });
+});
+
+async function openPage() {
+  const context = await browser.newContext();
+  const current = await context.newPage();
+  await current.goto(baseUrl, { waitUntil: 'networkidle' });
+  return { context, page: current };
+}
+
+test('landing page opens the owner login and displays validation feedback', async () => {
+  const { context, page: current } = await openPage();
+  try {
+    await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
+    await current.getByRole('button', { name: 'Войти' }).first().click();
+    await current.getByRole('heading', { name: 'Кабинет владельца' }).waitFor();
+    await current.getByLabel('Электронная почта').fill('missing.owner@example.test');
+    await current.getByLabel('Пароль').fill('Wrong-password-2026');
+    await current.getByRole('button', { name: 'Войти' }).last().click();
+    await current.getByRole('alert').waitFor();
+    assert.match(await current.getByRole('alert').innerText(), /невер|пользователь|парол/i);
+  } finally {
+    await context.close();
+  }
+});
+
+test('owner can register, enter the workspace, open the calendar and log out', async () => {
+  const { context, page: current } = await openPage();
+  try {
+    await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
+    await current.getByRole('button', { name: /начать бесплатно/i }).click();
+    await current.getByLabel('Ваше имя').fill('Frontend Test Owner');
+    await current.getByLabel('Название организации').fill('Frontend Test Studio');
+    await current.getByLabel('Электронная почта').fill('frontend.owner@example.test');
+    await current.getByLabel('Пароль').fill('Frontend-test-password-2026');
+    await current.getByRole('button', { name: 'Создать кабинет' }).click();
+
+    await current.getByRole('heading', { name: 'Сотрудники' }).waitFor({ timeout: 15_000 });
+    await current.getByText('Frontend Test Studio').first().waitFor();
+    await current.getByRole('button', { name: /календарь/i }).click();
+    await current.getByRole('heading', { name: 'В команде пока нет сотрудников' }).waitFor();
+    await current.getByRole('button', { name: 'Управление командой' }).waitFor();
+
+    await current.getByRole('button', { name: 'Кабинет владельца' }).count().catch(() => 0);
+    await current.getByRole('button', { name: 'На главную' }).count().catch(() => 0);
+    await current.getByRole('button', { name: /выйти/i }).click();
+    await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
+    const storage = await current.evaluate(() => ({
+      token: localStorage.getItem('slotgo_token'),
+      account: localStorage.getItem('slotgo_account'),
+    }));
+    assert.equal(storage.token, null);
+    assert.equal(storage.account, null);
+  } finally {
+    await context.close();
+  }
+});
