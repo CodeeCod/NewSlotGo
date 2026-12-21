@@ -44,7 +44,7 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  sql.prepare('INSERT INTO admin_requests VALUES(?,?,?,?,?)').run(code,p.data.email,salt,hash,Date.now()+86400000)
  res.json({code});return
  }
- if(create||!row||row.email!==p.data.email||!timingSafeEqual(hash,row.pass)){res.status(401).send('Проверьте данные входа и статус активации.');return}
+ if(create||!row||row.email!==p.data.email||!timingSafeEqual(hash,row.pass)){audit('Неудачный вход суперадминистратора',digest(p.data.email).slice(0,16));res.status(401).send('Проверьте данные входа и статус активации.');return}
  const token=randomBytes(32).toString('hex')
  sql.prepare('INSERT INTO admin_sessions VALUES(?,?)').run(digest(scope+token),Date.now()+sessionMs)
  audit('Вход администратора')
