@@ -46,3 +46,8 @@ section{min-width:0;flex:1;display:flex;flex-direction:column}.toolbar{gap:14px;
  .toolbar h1{flex:1;min-width:0}
  .toolbar .toggle{margin-left:0}
 }
+
+
+/* Stage 4: make the selected appointment clear before saving. */
+.booking-summary{margin:8px 0 14px;padding:10px 12px;border:1px solid #dcd7ff;border-radius:10px;background:#f7f5ff;color:#4434a8;font-size:13px;font-weight:550}
+.slots button[aria-pressed="true"]{box-shadow:0 0 0 2px #c9c1ff inset}
