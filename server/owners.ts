@@ -11,7 +11,8 @@ import {adminRoutes,access,audit} from './admin'
 import {notify} from './mail'
 import {publicSite} from './config'
 import {assign,assignedPlan,pricing} from './plans'
-import {time} from '../shared/model'\nimport {requestRecovery,resetPassword} from './recovery'
+import {time} from '../shared/model'
+import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
 const name=z.string().trim().min(1).max(60)

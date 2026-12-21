@@ -5,7 +5,8 @@ import {promisify} from 'node:util'
 import {sql} from './storage'
 import {shift,type Service} from '../shared/model'
 import type {Visit} from '../shared/schema'
-import type {Employee,Branch,LoadRow} from '../shared/team'\nimport {requestRecovery,resetPassword} from './recovery'
+import type {Employee,Branch,LoadRow} from '../shared/team'
+import {requestRecovery,resetPassword} from './recovery'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
  CREATE TABLE IF NOT EXISTS staff_login(staff INTEGER PRIMARY KEY, account INTEGER, email TEXT UNIQUE, invite TEXT, until INTEGER, salt TEXT, pass BLOB);
