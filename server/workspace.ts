@@ -27,7 +27,7 @@ export function avatar(id:number,staff:number):string|null{
 }
 async function saveAvatar(account:number,staff:number,data:unknown){
  if(typeof data!=='string'||data.length>4_200_000)throw Object.assign(new Error('Изображение должно быть не больше 3 МБ.'),{status:400})
- const match=/^data:image\/png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data)
+ const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data)
  if(!match)throw Object.assign(new Error('Поддерживаются изображения PNG, JPEG и WebP.'),{status:400})
  const bytes=Buffer.from(match[2],'base64')
  if(bytes.length>3*1024*1024)throw Object.assign(new Error('Изображение должно быть не больше 3 МБ.'),{status:400})
