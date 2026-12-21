@@ -114,12 +114,13 @@ async function drainOutbox(){
 }
 const worker=setInterval(()=>{void drainOutbox()},5_000)
 worker.unref()
-export function notify(event:keyof typeof events,id:number,detail=''){
+export function enqueueNotification(event:keyof typeof events,id:number,detail=''){
  const setting=read()
  if(!setting?.config.enabled||!setting.config[event])return
  sql.prepare('INSERT INTO notification_outbox(event,account,detail,created) VALUES(?,?,?,?)').run(event,id,detail,Date.now())
  void drainOutbox()
 }
+export const notify=enqueueNotification
 
 export async function sendRecoveryMail(to:string,link:string){
  const setting=read()
