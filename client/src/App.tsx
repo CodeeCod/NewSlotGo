@@ -48,7 +48,7 @@ function Calendar({a,manage,home}:{a:Account|null,manage:(s?:boolean)=>void,home
  if(a){businesses[a.biz]=a.company;for(const e of active){names[e.id]=e.name;roles[a.biz][e.id]=e.role}}
  const avatar=(i:number)=>a?<span className={'initial c'+i%4}>{initials(names[i])}</span>:demoAvatar(i)
  const work=(i:number,d:string,t:number,len:number)=>!a||working(active.find(e=>e.id===i),d,t,len)
- const [day,D]=state(today),[month,M]=state(today().slice(0,7)+'-01'),[biz,B]=state(a?.biz??0),[shown,F]=state(ids),[list,L]=state(false),[dialog,A]=state(''),[v,V]=state<Visit>(empty),[error,E]=state(''),[busy,P]=state(false),[clock,T]=state(minute),[mobile]=state(()=>matchMedia('(max-width:760px)').matches)
+ const [day,D]=state(today),[month,M]=state(today().slice(0,7)+'-01'),[biz,B]=state(a?.biz??0),[shown,F]=state(ids),[list,L]=state(()=>matchMedia('(max-width:760px)').matches),[dialog,A]=state(''),[v,V]=state<Visit>(empty),[error,E]=state(''),[busy,P]=state(false),[clock,T]=state(minute),[mobile]=state(()=>matchMedia('(max-width:760px)').matches)
  const {data:bundle,isError,refetch,isPending}=useQuery<{rows:Visit[],items:Service[]}>({queryKey:a?['private',a.email]:['demo',biz],queryFn:async()=>a?request('private/calendar',a.token):{rows:await request('visits'),items:initialCatalog(biz)},refetchOnMount:'always',refetchOnWindowFocus:'always',refetchInterval:10000})
  const data=bundle?.rows||[],items=bundle?.items||a?.catalog||initialCatalog(biz)
  const [fixed,lock]=state<number|null>(null)
