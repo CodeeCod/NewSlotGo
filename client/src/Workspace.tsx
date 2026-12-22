@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {ArrowLeft,ChevronLeft,ChevronRight,MapPin,Plus,RefreshCw,X} from 'lucide-react'
+import {ArrowLeft,CalendarDays,CalendarCheck,ChevronDown,ChevronLeft,ChevronRight,Clock3,LogOut,MapPin,Phone,Plus,RefreshCw,Scissors,UserRound,X,CircleHelp} from 'lucide-react'
 import type {Account,Branch,Employee,LoadRow} from '@shared/team'
 import {today,shift,time} from '@shared/model'
 import {request} from './Owner'
@@ -76,42 +76,85 @@ export function Access({a,close}:{a:Account,close:()=>void}){
  {current&&<button className="danger wide" type="button" disabled={busy} onClick={()=>apply('revoke')}>Отозвать доступ</button>}</form>}
  {error&&<p role="alert">{error}</p>}</article></div>
 }
-type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,phone:string,price:number,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
+type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,phone:string,price:number,service:string,detail?:string,start:number,minutes:number,branch:string,day:string}[]}
+const dateText=(value:string,options:Intl.DateTimeFormatOptions)=>new Date(value+'T12:00:00').toLocaleDateString('ru-RU',options)
 export function StaffPortal({back}:{back:()=>void}){
  const recoveryToken=new URLSearchParams(window.location.search).get('token')||''
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexToken=yandexParams.get('yandex')==='staff'?yandexParams.get('token')||'':''
- const [token,session]=useState(()=>yandexToken||localStorage.getItem('slotgo_staff_token')||''),[first,toggle]=useState(false),[day,D]=useState(today),[data,set]=useState<Agenda>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0)
+ const [token,session]=useState(()=>yandexToken||localStorage.getItem('slotgo_staff_token')||''),[first,toggle]=useState(false),[day,D]=useState(today),[data,set]=useState<Agenda>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0),[profileOpen,showProfile]=useState(false),[expanded,expand]=useState<number[]>([])
  useEffect(()=>{if(yandexToken){localStorage.setItem('slotgo_staff_token',yandexToken);window.history.replaceState({},'',window.location.pathname+window.location.search)}},[yandexToken])
  useEffect(()=>{
   if(!token||!day)return
   let live=true
-  const load=()=>request('staff/agenda?day='+day,token).then(d=>{if(live){set(d);fail('')}}).catch(e=>{if(live){set(undefined);fail(message(e));if(e.status===401){localStorage.removeItem('slotgo_staff_token');session('')}}})
+  const dates=Array.from({length:7},(_,i)=>shift(day,i))
+  const load=()=>Promise.all(dates.map(d=>request('staff/agenda?day='+d,token).then((agenda:Agenda)=>({agenda,day:d})))).then(results=>{
+   if(live){const first=results[0].agenda;set({...first,rows:results.flatMap(({agenda,day:d})=>agenda.rows.map(row=>({...row,day:d}))).sort((a,b)=>a.day.localeCompare(b.day)||a.start-b.start)});fail('')}
+  }).catch(e=>{if(live){set(undefined);fail(message(e));if(e.status===401){localStorage.removeItem('slotgo_staff_token');session('')}}})
   load();const interval=setInterval(load,30000)
   return ()=>{live=false;clearInterval(interval)}
  },[token,day,rev])
  async function uploadMyAvatar(file:File){
- if(file.size>3*1024*1024||!['image/png','image/jpeg','image/webp'].includes(file.type)){fail('Выберите PNG, JPEG или WebP размером до 3 МБ.');return}
- const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Не удалось прочитать файл.'));reader.readAsDataURL(file)})
- wait(true);fail('');try{const result=await request('staff/avatar',token,{image});set(current=>current?{...current,person:{...current.person,avatar:result.avatar}}:current)}catch(e){fail(message(e))}finally{wait(false)}
-}
- function go(d:string){set(undefined);D(d)}
+  if(file.size>3*1024*1024||!['image/png','image/jpeg','image/webp'].includes(file.type)){fail('Выберите PNG, JPEG или WebP размером до 3 МБ.');return}
+  const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Не удалось прочитать файл.'));reader.readAsDataURL(file)})
+  wait(true);fail('');try{const result=await request('staff/avatar',token,{image});set(current=>current?{...current,person:{...current.person,avatar:result.avatar}}:current)}catch(e){fail(message(e))}finally{wait(false)}
+ }
+ async function logout(){try{await request('staff/logout',token,{})}finally{localStorage.removeItem('slotgo_staff_token');session('');set(undefined);back()}}
+ function go(d:string){set(undefined);D(d);expand([])}
+ const avatar=data?.person.avatar
+ const initials=data?.person.name.trim().split(/\\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()
  if(!token)return <div className="owner auth"><header><Brand/><button onClick={back}><ArrowLeft/>Назад</button></header><article>
  <h1>{recoveryToken?'Новый пароль':'Кабинет сотрудника'}</h1>{!recoveryToken&&<div className="toggle">{['Вход','Первый вход'].map((s,i)=><button key={s} className={first===!!i?'on':''} onClick={()=>{toggle(!!i);fail('')}}>{s}</button>)}</div>}
  <form key={String(first)+recoveryToken} onSubmit={async e=>{
   e.preventDefault();wait(true);fail('')
-  try{const data=Object.fromEntries(new FormData(e.currentTarget));if(recoveryToken){await request('staff/password/reset','',{...data,token:recoveryToken});fail('Пароль изменён. Войдите с новым паролем.');window.history.replaceState({},'',window.location.pathname);return}const r=await request('staff/login','',data);localStorage.setItem('slotgo_staff_token',r.token);session(r.token);D(today())}catch(e){fail(message(e))}finally{wait(false)}
+  try{const values=Object.fromEntries(new FormData(e.currentTarget));if(recoveryToken){await request('staff/password/reset','',{...values,token:recoveryToken});fail('Пароль изменён. Войдите с новым паролем.');window.history.replaceState({},'',window.location.pathname);return}const r=await request('staff/login','',values);localStorage.setItem('slotgo_staff_token',r.token);session(r.token);D(today())}catch(e){fail(message(e))}finally{wait(false)}
  }}>
  <label>Почта сотрудника<input type="email" name="email" autoComplete="email" required/></label>
  {!recoveryToken&&first&&<label>Код от владельца<input required name="code" autoComplete="off"/></label>}
  <label>{recoveryToken?'Новый пароль':first?'Придумайте пароль':'Пароль'}<input type="password" required minLength={8} maxLength={128} name="password" autoComplete={first?'new-password':'current-password'} placeholder="Не менее 8 символов"/></label>
  {error&&<p role="alert">{error}</p>}<button disabled={busy} className="primary wide">{recoveryToken?'Сохранить пароль':first?'Активировать кабинет':'Войти'}</button>
  <small>Для первого входа получите одноразовый код у владельца.</small></form>{!recoveryToken&&<button type="button" className="border wide" onClick={()=>window.location.assign('/api/auth/yandex/start?role=staff')}>Войти через Yandex ID</button>}{!first&&!recoveryToken&&<button className="link wide" onClick={()=>{const email=(document.querySelector('.owner.auth input[name=email]') as HTMLInputElement)?.value||'';wait(true);fail('');request('staff/password/request','',{email}).then(()=>fail('Если адрес привязан к активному кабинету, письмо со ссылкой отправлено.')).catch(e=>fail(message(e))).finally(()=>wait(false))}}>Забыли пароль?</button>}</article></div>
- return <div className="owner"><header><Brand/><button className="logout" onClick={async()=>{try{await request('staff/logout',token,{})}finally{localStorage.removeItem('slotgo_staff_token');session('');set(undefined);back()}}}>Выйти</button></header>
- <div className="myAgenda"><div className="row"><h1>Мои записи</h1><button onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button></div>
- <div className="daySelect"><button aria-label="Вчера" disabled={!day} onClick={()=>go(shift(day,-1))}><ChevronLeft/></button><input type="date" aria-label="День" value={day} onChange={e=>go(e.target.value)}/><button aria-label="Завтра" disabled={!day} onClick={()=>go(shift(day,1))}><ChevronRight/></button><button className="border" onClick={()=>{D(today());R(rev+1)}}>Сегодня</button></div>
- {error?<p role="alert">{error}</p>:!data?<p>{day?'Загрузка…':'Выберите дату'}</p>:<>
- <div className="workCard staffProfile"><div className="staffProfileHeading">{data.person.avatar?<img className="staffPortalAvatar" src={data.person.avatar} alt="Аватар"/>:<span className="staffPortalAvatar staffPortalPlaceholder">{data.person.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()}</span>}<div><h2>{data.person.name}</h2><label className="avatarUpload">Изменить фото<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event=>{const file=event.target.files?.[0];if(file)uploadMyAvatar(file);event.target.value=''}}/></label></div></div><p>{data.company} · {data.location.name} · {data.location.address}</p><b>{week.filter((_,i)=>data.person.days.includes(i)).join(', ')} · {time(data.person.from)} – {time(data.person.to)} МСК</b></div>
- <h3>Визитов: {data.rows.length} · {hours(data.rows.reduce((s,r)=>s+r.minutes,0))}</h3>
- {data.rows.map(v=><div key={v.id} className="workCard personalVisit"><b>{time(v.start)} – {time(v.start+v.minutes)}</b><h3>{v.service}</h3><p>{v.name} · {v.branch}</p><p className="visitContact"><a href={'tel:'+v.phone}>{v.phone}</a><b>{v.price.toLocaleString('ru-RU')} ₽</b></p>{v.detail&&<p>{v.detail}</p>}</div>)}
- {!data.rows.length&&<p>На этот день записей нет.</p>}</>}</div></div>
+ return <div className="owner staffPortal">
+  <header className="staffTopbar"><Brand/><button className="staffUserMenu" onClick={()=>showProfile(!profileOpen)} aria-expanded={profileOpen}>
+   {avatar?<img className="staffTopAvatar" src={avatar} alt=""/>:<span className="staffTopAvatar staffPortalPlaceholder">{initials}</span>}
+   <span><b>{data?.person.name||'Сотрудник'}</b><small>Сотрудник</small></span><ChevronDown/>
+  </button></header>
+  <div className="staffLayout">
+   <aside className="staffSidebar">
+    <nav aria-label="Меню сотрудника">
+     <button className={!profileOpen?'selected':''} onClick={()=>showProfile(false)}><CalendarCheck/>Мои записи</button>
+     <button className={profileOpen?'selected':''} onClick={()=>showProfile(true)}><UserRound/>Профиль</button>
+     <button onClick={logout}><LogOut/>Выход</button>
+    </nav>
+    <div className="staffHelp"><CircleHelp/><b>Нужна помощь?</b><p>Обратитесь к владельцу салона или организации.</p></div>
+   </aside>
+   <main className="staffMain">
+    {profileOpen?<section className="staffProfilePage">
+     <div className="staffPageHeading"><div><h1>Профиль</h1><p>Личные данные и рабочее расписание</p></div></div>
+     {!data?<p>{error||'Загрузка профиля…'}</p>:<div className="staffProfileCard">
+      <div className="staffProfileHeading">{avatar?<img className="staffPortalAvatar" src={avatar} alt="Аватар"/>:<span className="staffPortalAvatar staffPortalPlaceholder">{initials}</span>}<div><h2>{data.person.name}</h2><label className="avatarUpload">Изменить фото<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event=>{const file=event.target.files?.[0];if(file)uploadMyAvatar(file);event.target.value=''}}/></label></div></div>
+      <dl><dt>Организация</dt><dd>{data.company}</dd><dt>Филиал</dt><dd>{data.location.name}</dd><dt>Адрес</dt><dd>{data.location.address||'Не указан'}</dd><dt>Рабочие дни</dt><dd>{week.filter((_,i)=>data.person.days.includes(i)).join(', ')||'Не указаны'}</dd><dt>График</dt><dd>{time(data.person.from)} – {time(data.person.to)} МСК</dd></dl>
+     </div>}
+    </section>:<section className="staffAgendaPage">
+     <div className="staffPageHeading"><div><h1>Мои записи</h1><p>{data?.person.name||'Ваше расписание'} · расписание на неделю</p></div><button className="staffRefresh" onClick={()=>R(rev+1)} aria-label="Обновить записи"><RefreshCw/></button></div>
+     <div className="staffDateBar"><div className="staffDateRange"><CalendarDays/><b>{dateText(day,{day:'2-digit',month:'2-digit',year:'numeric'})} – {dateText(shift(day,6),{day:'2-digit',month:'2-digit',year:'numeric'})}</b></div><div className="staffDateControls"><button aria-label="Предыдущая неделя" onClick={()=>go(shift(day,-7))}><ChevronLeft/></button><input type="date" aria-label="Начало недели" value={day} onChange={e=>go(e.target.value)}/><button aria-label="Следующая неделя" onClick={()=>go(shift(day,7))}><ChevronRight/></button><button className="staffToday" onClick={()=>go(today())}>Сегодня</button></div></div>
+     {error?<p role="alert" className="staffError">{error}</p>:!data?<p className="staffLoading">Загружаем записи…</p>:<>
+      <div className="staffWeekSummary"><b>{data.rows.length}</b> {data.rows.length===1?'запись':data.rows.length>=2&&data.rows.length<=4?'записи':'записей'} за неделю <span>·</span> {hours(data.rows.reduce((sum,row)=>sum+row.minutes,0))}</div>
+      <div className="staffVisits">
+       {data.rows.map(v=><article key={v.id} className="staffVisitCard">
+        <div className="staffClient">
+         <span className="staffClientAvatar">{v.name.trim().split(/\\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span>
+         <div><b>{v.name}</b><a href={'tel:'+v.phone}><Phone/>{v.phone}</a></div>
+        </div>
+        <div className="staffService"><Scissors/><div><b>{v.service}</b><small>{v.detail||'Услуга'}</small><strong>{v.price.toLocaleString('ru-RU')} ₽</strong></div></div>
+        <div className="staffVisitWhen"><div><Clock3/><b>{dateText(v.day,{day:'2-digit',month:'2-digit',year:'numeric'})}, {time(v.start)}</b></div><div><MapPin/><span>{v.branch}</span></div></div>
+        <button className="staffDetailsButton" aria-expanded={expanded.includes(v.id)} onClick={()=>expand(current=>current.includes(v.id)?current.filter(id=>id!==v.id):[...current,v.id])}>{expanded.includes(v.id)?'Скрыть':'Подробнее'}</button>
+        {expanded.includes(v.id)&&<div className="staffVisitDetails"><b>Длительность:</b> {hours(v.minutes)}{v.detail&&<><span> · </span><b>Комментарий:</b> {v.detail}</>}</div>}
+       </article>)}
+      </div>
+      {!data.rows.length&&<div className="staffEmpty"><CalendarDays/><b>На этой неделе записей нет</b><p>Здесь появятся ваши ближайшие клиенты и записи.</p></div>}
+     </>}
+    </section>}
+   </main>
+  </div>
+ </div>
 }
