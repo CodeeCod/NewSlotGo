@@ -44,6 +44,13 @@ test('parallel booking, branch isolation, move and cancellation', async () => {
   });
   assert.equal(registration.status, 200);
   const { token } = await registration.json() as { token: string };
+  // This scenario explicitly tests multi-branch booking, so enable that plan option.
+  const pricingRow = sql.prepare('SELECT document FROM pricing WHERE id=1').get() as { document: string };
+  const pricing = JSON.parse(pricingRow.document);
+  pricing.plans = pricing.plans.map((plan: { id: string; options: string[] }) =>
+    plan.id === 'start' ? { ...plan, options: [...new Set([...plan.options, 'branches'])] } : plan,
+  );
+  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing));
 
   const branchResponse = await api('/api/private/branches', {
     id: -1, name: 'Второй филиал', address: 'Тестовый адрес', active: true,
