@@ -106,7 +106,7 @@ try{
  const form={email:staffEmail,password:randomUUID(),code}
  for(const [k,v] of Object.entries(form))await g.locator('[name='+k+']').fill(v)
  await click('Активировать кабинет',g);await g.getByLabel('Начало недели').fill(day)
- await g.getByText('Елена · Центр').waitFor()
+ await g.getByText('Елена',{exact:true}).waitFor();await g.getByText('Центр',{exact:true}).waitFor();assert.equal(await g.locator('.staffVisitCard').count(),1)
  assert(!(await g.locator('body').innerText()).includes('Ольга'))
  await shot('staff',g)
  assert.equal((await post('staff/login',form)).status(),401)
