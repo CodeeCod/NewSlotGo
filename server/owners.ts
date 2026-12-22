@@ -158,6 +158,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const randomPassword=randomBytes(48).toString('hex')
   const pass=await derive(randomPassword,salt,64) as Buffer
   const token=randomBytes(32).toString('hex')
+  const profile=JSON.parse(grant.profile_json||'{}') as {login?:string|null,firstName?:string|null,lastName?:string|null,sex?:string|null,phone?:string|null,avatar?:string|null,email?:string|null}
   let account=0
   try{
    account=sql.transaction(()=>{
@@ -166,7 +167,6 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
     if(sql.prepare('SELECT 1 FROM owners WHERE email=?').get(current.email))throw new Error('email-exists')
     const created=sql.prepare('INSERT INTO owners(email,owner,company,biz,salt,pass) VALUES(?,?,?,?,?,?)').run(current.email,owner,company,biz,salt,pass)
     const id=Number(created.lastInsertRowid)
-    const profile=JSON.parse(current.profile_json||'{}') as {login?:string|null,firstName?:string|null,lastName?:string|null,sex?:string|null,phone?:string|null,avatar?:string|null,email?:string|null}
     sql.prepare('UPDATE owners SET yandex_login=?,yandex_first_name=?,yandex_last_name=?,yandex_sex=?,yandex_phone=?,yandex_avatar=?,yandex_email=? WHERE id=?').run(profile.login||null,profile.firstName||null,profile.lastName||null,profile.sex||null,profile.phone||null,profile.avatar||null,profile.email||current.email,id)
     assign(id,selected.id)
     sql.prepare('INSERT INTO yandex_accounts(provider_id,role,account,staff,email,linked) VALUES(?,?,?,?,?,?)').run(current.provider_id,'owner',id,null,current.email,Date.now())
