@@ -8,7 +8,7 @@ type Snapshot={settings:Settings,stats:{organizations:number,publicBookingPages:
 const errorText=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
 export function CeoPanel({token}:{token:string}){
  const [data,setData]=useState<Snapshot>(),[hosts,setHosts]=useState<Host[]>([]),[hostId,setHostId]=useState(''),[oauth,setOauth]=useState(''),[report,setReport]=useState<any>(),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('')
- async function load(){const value=await request('admin/ceo',token);setData(value);setHostId(value.webmaster.hostId||'')}
+ async function load(){const value=await request('admin/ceo',token);setData(value);setHostId(value.webmaster.hostId||'');if(value.webmaster.connected){const available=await request('admin/ceo/webmaster/hosts',token);setHosts(available.hosts||[])}}
  useEffect(()=>{load().catch(e=>setError(errorText(e)))},[])
  async function action(fn:()=>Promise<void>){setBusy(true);setError('');setMessage('');try{await fn()}catch(e:any){setError(errorText(e))}finally{setBusy(false)}}
  function edit(k:keyof Settings,v:any){if(data)setData({...data,settings:{...data.settings,[k]:v}})}
@@ -22,13 +22,13 @@ export function CeoPanel({token}:{token:string}){
  const toggle=(k:keyof Settings,label:string)=><label className="switch"><input type="checkbox" checked={Boolean(data.settings[k])} onChange={e=>edit(k,e.target.checked)}/>{label}</label>
  return <div className="ceoPanel">
   <div className="adminStats">{[['Организации',data.stats.organizations],['Публичные страницы записи',data.stats.publicBookingPages],['Сотрудники',data.stats.employees],['Записи',data.stats.appointments]].map(([label,value])=><div key={String(label)}><small>{label}</small><b>{value}</b></div>)}</div>
-  <section className="ceoCard"><h2><Activity/>SEO и индексация</h2><p>Централизованные параметры поисковой индексации SlotGo и публичных страниц онлайн-записи.</p>
+  <div className="ceoCard"><h2><Activity/>SEO и индексация</h2><p>Централизованные параметры поисковой индексации SlotGo и публичных страниц онлайн-записи.</p>
    {field('siteUrl','Основной адрес сайта','url')}{field('siteTitle','Название сайта')}{field('siteDescription','Описание сайта')}
    <div className="divider">{toggle('indexingEnabled','Разрешить индексацию сайта')}{toggle('indexBookingPages','Добавлять публичные страницы записи в sitemap')}{toggle('sitemapEnabled','Публиковать sitemap.xml')}</div>
    <button className="primary wide" disabled={busy} onClick={()=>action(save)}><Save/>Сохранить SEO-настройки</button>
    <p><a href="/robots.txt" target="_blank" rel="noreferrer">robots.txt</a> · <a href="/sitemap.xml" target="_blank" rel="noreferrer">sitemap.xml</a></p>
-  </section>
-  <section className="ceoCard"><h2><Globe/>Яндекс Вебмастер</h2><p>Подключите OAuth-токен приложения Яндекс OAuth с правами webmaster:hostinfo и webmaster:verify. Токен хранится зашифрованным на сервере и не возвращается в браузер. Срок действия токена по документации Яндекса — 6 месяцев.</p>
+  </div>
+  <div className="ceoCard"><h2><Globe/>Яндекс Вебмастер</h2><p>Подключите OAuth-токен приложения Яндекс OAuth с правами webmaster:hostinfo и webmaster:verify. Токен хранится зашифрованным на сервере и не возвращается в браузер. Срок действия токена по документации Яндекса — 6 месяцев.</p>
    {!data.webmaster.connected?<><label>OAuth-токен<input type="password" autoComplete="new-password" value={oauth} onChange={e=>setOauth(e.target.value)} placeholder="y0_…" /></label><button className="primary wide" disabled={busy||oauth.trim().length<20} onClick={()=>action(connect)}>Подключить Яндекс Вебмастер</button></>:<>
     <p><ShieldCheck/> Подключено · ID пользователя: {data.webmaster.userId}</p>
     {(hosts.length>0||!data.webmaster.hostId)&&<><label>Сайт в Яндекс Вебмастере<select value={hostId} onChange={e=>setHostId(e.target.value)}><option value="">Выберите сайт…</option>{hosts.map(h=><option key={h.hostId} value={h.hostId}>{h.asciiHostUrl}</option>)}</select></label><button className="border wide" disabled={busy||!hostId} onClick={()=>action(selectHost)}>Сохранить выбранный сайт</button></>}
@@ -36,7 +36,7 @@ export function CeoPanel({token}:{token:string}){
     <button className="danger wide" disabled={busy} onClick={()=>action(disconnect)}><Unplug/>Отключить интеграцию</button>
    </>}
    {report&&<div className="ceoReport"><h3>Сводка Яндекс Вебмастера</h3><pre>{JSON.stringify(report.summary,null,2)}</pre><h3>Популярные поисковые запросы</h3><pre>{JSON.stringify(report.queries,null,2)}</pre></div>}
-  </section>
+  </div>
   <p role="status">{busy?'Выполняется запрос…':message}</p>{error&&<p role="alert">{error}</p>}
  </div>
 }
