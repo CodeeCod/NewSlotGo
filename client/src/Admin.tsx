@@ -48,14 +48,16 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  const staff=orgs.flatMap(u=>u.team.map(e=>({e,u}))).filter(({e,u})=>matches([e.name,e.role,u.company].join(' ')))
  function go(n:number){T(n);M('');Q('');H('all');fail('')}
  function open(u:Org,mode:string){select(u.id);M(mode);fail('')}
- function impersonate(role:'owner'|'staff',staff?:number){
+ function impersonate(){
   run(async()=>{
-   const result=await api('impersonate',{account:o.id,role,...(staff?{staff}:{})})
-   try{sessionStorage.setItem('slotgo_admin_entry',entry)}catch{}
+   const result=await api('impersonate',{account:o.id})
+   try{
+    sessionStorage.setItem('slotgo_admin_entry',entry)
+    sessionStorage.setItem('slotgo_pre_impersonation_token',localStorage.getItem('slotgo_token')||'')
+    sessionStorage.setItem('slotgo_pre_impersonation_account',localStorage.getItem('slotgo_account')||'')
+   }catch{throw new Error('Не удалось сохранить сессию суперадминистратора в текущей вкладке.')}
    const target=new URL('/',window.location.origin)
    target.searchParams.set('admin_impersonation','1')
-   target.searchParams.set('role',role)
-   if(staff)target.searchParams.set('staff',String(staff))
    target.hash='yandex=owner&token='+encodeURIComponent(result.token)
    window.location.assign(target.toString())
   })
@@ -93,9 +95,9 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  <label>Организация<input required name="company" maxLength={60} defaultValue={o.company}/></label>
  <label>Владелец<input required name="owner" maxLength={60} defaultValue={o.owner}/></label>
  <p>{o.email}</p>{o.yandex_email&&<div className="yandexAdminProfile">{o.yandex_avatar&&<img src={o.yandex_avatar} alt="Аватар Yandex ID"/>}<div><b>Профиль Yandex ID</b><small>{[o.yandex_first_name,o.yandex_last_name].filter(Boolean).join(' ')||o.owner} · {o.yandex_login?'@'+o.yandex_login:'без логина'}</small><small>{o.yandex_email} · {o.yandex_phone||'телефон не предоставлен'} · {o.yandex_sex||'пол не указан'}</small></div></div>}<button className="primary wide" disabled={loading}>Сохранить профиль</button></form>
- {modal==='Владелец'&&<button className="primary wide" disabled={loading} onClick={()=>impersonate('owner')}>Войти от имени владельца</button>}
+ {modal==='Владелец'&&<button className="primary wide" disabled={loading} onClick={()=>impersonate()}>Войти от имени владельца</button>}
  {modal==='Организация'?<><button className="border wide" onClick={()=>go(2)}>Управлять услугами</button><button className="wide danger" onClick={()=>M('Доступ к записи')}>{o.paused?'Снять ограничение':'Приостановить онлайн-запись'}</button></>:<><button className="border wide" onClick={()=>M('Завершить сеансы')}>Завершить все сеансы</button><button className="wide danger" onClick={()=>M('Доступ владельца')}>{o.blocked?'Разблокировать':'Заблокировать вход'}</button></>}
- </>:modal==='Сотрудник'&&employee?<><h3>{employee.name} · {employee.role}</h3><p>Сотрудник не имеет отдельного пароля. Архивирование убирает его из новых записей.</p><button className="primary wide" disabled={loading} onClick={()=>impersonate('staff',employee.id)}>Войти от имени сотрудника</button><button className="wide border" disabled={loading} onClick={()=>run(async()=>{await api('org/'+o.id+'/team',{...employee,active:!employee.active});await reload();M('')})}>{employee.active?'Переместить в архив':'Вернуть в команду'}</button></>:<>
+ </>:modal==='Сотрудник'&&employee?<><h3>{employee.name} · {employee.role}</h3><p>Сотрудник не имеет отдельного пароля. Архивирование убирает его из новых записей.</p><button className="wide border" disabled={loading} onClick={()=>run(async()=>{await api('org/'+o.id+'/team',{...employee,active:!employee.active});await reload();M('')})}>{employee.active?'Переместить в архив':'Вернуть в команду'}</button></>:<>
  <p>{modal==='Доступ владельца'?o.blocked?'Владелец снова сможет войти.':'Все сеансы владельца завершатся. Онлайн-запись останется без изменений.':modal==='Доступ к записи'?o.paused?'Вернутся настройки записи, выбранные владельцем.':'Клиенты не смогут записаться по ссылке. Владелец сохранит доступ.':'Владельцу потребуется заново войти на всех устройствах.'}</p>
  <button className="primary wide" disabled={loading} onClick={()=>modal==='Доступ к записи'?manage('paused',{value:!o.paused}):modal==='Доступ владельца'?manage('blocked',{value:!o.blocked}):manage('revoke')}>Подтвердить</button></>}
  {alert}</article></div>}</div>
