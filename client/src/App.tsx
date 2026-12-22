@@ -17,7 +17,7 @@ const demoAvatar=(i:number)=><img src={'./'+photos[i]+'.jpg'} alt=""/>
 const empty={id:0,start:-1,service:0,staff:0,name:'',phone:'',biz:0,day:''}
 export default function App(){
  const recovery=new URLSearchParams(window.location.search).get('recover')
- const impersonationQuery=new URLSearchParams(window.location.search),isImpersonating=impersonationQuery.get('admin_impersonation')==='1',impersonationRole=impersonationQuery.get('role')||'owner',impersonationStaff=Number(impersonationQuery.get('staff')||0)
+ const isImpersonating=new URLSearchParams(window.location.search).get('admin_impersonation')==='1'
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexRole=yandexParams.get('yandex'),yandexToken=yandexParams.get('token')||''
  const [impersonationToken]=state(yandexToken)
  const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register'||yandexRole==='staff'||isImpersonating)
@@ -46,15 +46,16 @@ export default function App(){
    const adminToken=sessionStorage.getItem('slotgo_admin_token')||''
    if(!adminToken)throw new Error('Сессия суперадминистратора не найдена. Откройте панель в этой вкладке.')
    await request('admin/impersonation/exit',adminToken,{token:impersonationToken||a?.token||''})
-   localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')
+   const previousToken=sessionStorage.getItem('slotgo_pre_impersonation_token')||'',previousAccount=sessionStorage.getItem('slotgo_pre_impersonation_account')||''
+   if(previousToken&&previousAccount){localStorage.setItem('slotgo_token',previousToken);localStorage.setItem('slotgo_account',previousAccount)}
+   else{localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}
+   sessionStorage.removeItem('slotgo_pre_impersonation_token');sessionStorage.removeItem('slotgo_pre_impersonation_account')
    const entry=sessionStorage.getItem('slotgo_admin_entry')||'/'
    window.location.assign(entry)
   }catch(error:any){window.alert(error.message||'Не удалось завершить режим имперсонации.')}
  }
- const impersonatedStaff=a?.team?.find(e=>e.id===impersonationStaff)
- const impersonationLabel=impersonationRole==='staff'?'сотрудника '+(impersonatedStaff?.name||('#'+impersonationStaff)):'владельца '+(a?.owner||'')
  return <QueryClientProvider client={queryClient}><>
- {isImpersonating&&<div className="impersonationBanner" role="status"><div><strong>Режим имперсонации</strong><span>{a?<>Вы работаете от имени {impersonationLabel} · {a.company}</>:'Сессия пользователя завершена. Вернитесь в панель суперадминистратора.'}</span></div><button onClick={stopImpersonation}>Вернуться в Суперадминистратор</button></div>}
+ {isImpersonating&&<div className="impersonationBanner" role="status"><div><strong>Режим имперсонации</strong><span>{a?<>Вы работаете от имени владельца {a.owner} · {a.company}</>:'Сессия владельца завершена. Вернитесь в панель суперадминистратора.'}</span></div><button onClick={stopImpersonation}>Вернуться в Суперадминистратор</button></div>}
  {authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div>:ownerOnly?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}
  </></QueryClientProvider>
 }
