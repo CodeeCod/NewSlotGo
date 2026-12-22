@@ -129,6 +129,10 @@ test('owner can register, enter the workspace, open the calendar and log out', a
 
     await current.getByRole('heading', { name: 'Сотрудники' }).waitFor({ timeout: 15_000 });
     await current.getByText('Frontend Test Studio').first().waitFor();
+    await current.getByRole('button', { name: 'Сменить тариф' }).click();
+    await current.getByRole('heading', { name: 'Смена тарифа' }).waitFor();
+    await current.getByText('Текущий тариф').waitFor();
+    await current.getByRole('button', { name: 'Закрыть' }).last().click();
     await current.getByRole('button', { name: /календарь/i }).click();
     await current.getByRole('heading', { name: 'В команде пока нет сотрудников' }).waitFor();
     await current.getByRole('button', { name: 'Управление командой' }).waitFor();
