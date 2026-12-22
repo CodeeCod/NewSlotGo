@@ -11,3 +11,5 @@ test('new appointment events are emitted only after successful creation',()=>{co
 test('VAPID private key is encrypted at rest and configurable by superadmin',()=>{const s=fs.readFileSync('server/push.ts','utf8');assert.match(s,/createCipheriv\('aes-256-gcm'/);assert.match(s,/createDecipheriv\('aes-256-gcm'/);assert.match(s,/INSERT OR REPLACE INTO push_config/);assert.match(s,/app\.post\('\/api\/admin\/push\/generate'/);assert.doesNotMatch(s,/PUSH_VAPID_PRIVATE_KEY/);});
 
 test('Web Push aes128gcm HKDF labels include the RFC 8188 zero octet',()=>{const s=fs.readFileSync('server/push.ts','utf8');assert.match(s,/Content-Encoding: aes128gcm\\\\0/);assert.match(s,/Content-Encoding: nonce\\\\0/);});
+
+test('authenticated test push endpoint reports provider delivery failures',()=>{const s=fs.readFileSync('server/push.ts','utf8');assert.match(s,/app\.post\('\/api\/push\/test'/);assert.match(s,/Push-провайдер не принял уведомление/);assert.match(s,/\[web-push\] delivery failed/);});
