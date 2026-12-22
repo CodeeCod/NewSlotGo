@@ -12,7 +12,7 @@ sql.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,email TEXT,owner TEXT,compa
 const {assign}=await import('../server/plans')
 const {ensureWallet,billingSummary,ledger,processDueSubscriptions,credit}=await import('../server/billing')
 const now=Date.UTC(2026,0,31,12)
-sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(1,?,?,?,?,?)'.replace('?,?,?,?,?','?,?,?,?,?')).run('billing@example.test','Владелец','Тестовая организация',0)
+sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(1,?,?,?,0)').run('billing@example.test','Владелец','Тестовая организация')
 const pricing=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
 pricing.plans=[{...pricing.plans[0],id:'paid',name:'Платный',price:990,status:'active' as const}]
 sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing))
