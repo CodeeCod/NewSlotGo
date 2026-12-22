@@ -105,6 +105,7 @@ export function ceoRoutes(app:Express,audit:Audit){
    res.json({connected:true,userId:String(user.user_id),hostId:selected,hosts:hosts.map((h:any)=>({hostId:String(h.host_id),asciiHostUrl:String(h.ascii_host_url||h.host_url||h.host_id)}))})
   }catch(error:any){res.status(error.status===401?401:422).send(error.status===401?'OAuth-токен отклонён Яндексом. Проверьте срок действия и права доступа.':'Не удалось получить список сайтов Яндекс Вебмастера: '+String(error.message||'ошибка').slice(0,180))}
  })
+ app.get('/api/admin/ceo/webmaster/hosts',async(_,res)=>{ try{ const token=getToken(),stored=webmasterRow(); if(!token||!stored){res.status(409).send('Яндекс Вебмастер не подключён.');return} const data=JSON.parse(stored.settings),userId=String(data.webmasterUserId||''); const result=await webmaster('/user/'+encodeURIComponent(userId)+'/hosts',token); res.json({hosts:hostsList(result).map((h:any)=>({hostId:String(h.host_id),asciiHostUrl:String(h.ascii_host_url||h.host_url||h.host_id)}))}) }catch{res.status(422).send('Не удалось получить список сайтов Яндекс Вебмастера.')} })
  app.post('/api/admin/ceo/webmaster/select',async(req,res)=>{
   const parsed=z.object({hostId:z.string().trim().min(1).max(500)}).safeParse(req.body)
   if(!parsed.success){res.status(400).send('Выберите сайт из списка Яндекс Вебмастера.');return}
