@@ -170,6 +170,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
     const id=Number(created.lastInsertRowid)
     sql.prepare('UPDATE owners SET yandex_login=?,yandex_first_name=?,yandex_last_name=?,yandex_sex=?,yandex_phone=?,yandex_avatar=?,yandex_email=? WHERE id=?').run(profile.login||null,profile.firstName||null,profile.lastName||null,profile.sex||null,profile.phone||null,profile.avatar||null,profile.email||current.email,id)
     assign(id,selected.id)
+    ensureWallet(id)
     sql.prepare('INSERT INTO yandex_accounts(provider_id,role,account,staff,email,linked) VALUES(?,?,?,?,?,?)').run(current.provider_id,'owner',id,null,current.email,Date.now())
     sql.prepare('DELETE FROM yandex_registration_grants WHERE token=?').run(digest(grantToken))
     sql.prepare('INSERT INTO sessions(key,account,expires) VALUES(?,?,?)').run(digest(token),id,Date.now()+12*3600000)
