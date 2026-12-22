@@ -236,7 +236,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!parsed.success){res.status(400).send('Выберите доступный тариф.');return}
   const result=changeOwnerPlan(res.locals.id,parsed.data.plan)
   if(!result.ok){
-   if(result.reason==='insufficient_funds'){res.status(409).json({error:'Недостаточно средств на балансе для оплаты тарифа.',requiredKop:result.requiredKop,balanceKop:result.balanceKop});return}
+   if(result.reason==='insufficient_funds'&&'requiredKop' in result){res.status(409).json({error:'Недостаточно средств на балансе для оплаты тарифа.',requiredKop:result.requiredKop,balanceKop:result.balanceKop});return}
    if(result.reason==='same_plan'){res.status(409).send('Этот тариф уже подключён.');return}
    if(result.reason==='not_found'){res.sendStatus(404);return}
    res.status(400).send('Выбранный тариф недоступен.');return
