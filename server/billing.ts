@@ -67,7 +67,7 @@ export function credit(account:number,amountKop:number,actor:string,now=Date.now
   return billingSummary(account)
  }).immediate()
 }
-const topupSchema=z.object({account:z.number().int().positive(),amount:z.number().finite().positive().max(10000000)})
+const topupSchema=z.object({account:z.number().int().positive(),amount:z.number().finite().min(0.01).max(10000000)})
 export function billingRoutes(app:Express,audit:(event:string,detail:string)=>void){
  app.get('/api/admin/billing/:account',(req,res)=>{
   const account=Number(req.params.account)
