@@ -77,7 +77,7 @@ export function billingRoutes(app:Express,audit:(event:string,detail:string)=>vo
  app.post('/api/admin/billing/topup',(req,res)=>{
   const p=topupSchema.safeParse(req.body)
   if(!p.success||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(p.data?.account)){res.status(400).send('Укажите организацию и сумму пополнения в рублях.');return}
-  const actor=String(req.get('X-Slot')||'Суперадминистратор').slice(0,100)
+  const actor=(sql.prepare('SELECT email FROM platform_admin WHERE id=1').get() as {email:string}|undefined)?.email||'Суперадминистратор'
   const result=credit(p.data.account,Math.round(p.data.amount*100),actor)
   audit('Пополнен виртуальный баланс',`Организация № ${p.data.account} · +${(Math.round(p.data.amount*100)/100).toFixed(2)} ₽`)
   res.json({wallet:result,ledger:ledger(p.data.account)})
