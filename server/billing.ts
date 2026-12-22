@@ -28,6 +28,8 @@ export function ledger(account:number){
  return sql.prepare('SELECT id,amount_kop AS amountKop,kind,description,period,actor,created_at AS createdAt FROM billing_ledger WHERE account=? ORDER BY id DESC LIMIT 100').all(account)
 }
 export function processDueSubscriptions(now=Date.now()){
+ const existing=sql.prepare('SELECT id FROM owners WHERE id NOT IN (SELECT account FROM billing_wallets)').all() as {id:number}[]
+ for(const row of existing)ensureWallet(row.id,now)
  const accounts=sql.prepare('SELECT account FROM billing_wallets WHERE next_charge_at<=?').all(now) as {account:number}[]
  let charged=0,debts=0
  for(const {account} of accounts){
