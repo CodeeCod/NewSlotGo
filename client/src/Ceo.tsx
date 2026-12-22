@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {Activity,Globe,Search,ShieldCheck,Unplug,RefreshCw,Save,ExternalLink} from 'lucide-react'
+import {Activity,Globe,ShieldCheck,Unplug,RefreshCw,Save} from 'lucide-react'
 import {request} from './Owner'
 
 type Settings={siteUrl:string,siteTitle:string,siteDescription:string,indexingEnabled:boolean,indexBookingPages:boolean,sitemapEnabled:boolean}
