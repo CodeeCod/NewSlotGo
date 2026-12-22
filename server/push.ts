@@ -4,7 +4,7 @@ import {lookup} from 'node:dns/promises'
 import {readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
-import {createCipheriv,createDecipheriv} from 'node:crypto'
+import {createDecipheriv} from 'node:crypto'
 import ip from 'ipaddr.js'
 import {sql} from './storage'
 const b64=(v:Buffer|string)=>Buffer.from(v).toString('base64url'),unb64=(v:string)=>Buffer.from(v,'base64url')
@@ -13,7 +13,7 @@ sql.exec('CREATE TABLE IF NOT EXISTS push_config(id INTEGER PRIMARY KEY CHECK(id
 function encryptionKey(){const file=process.env.SLOTGO_KEY_FILE||join(homedir(),'.slotgo-mail-key');if(!existsSync(file))writeFileSync(file,randomBytes(32),{mode:0o600,flag:'wx'});const k=readFileSync(file);if(k.length!==32)throw Error('Invalid encryption key');return k}
 function sealSecret(v:string){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',encryptionKey(),iv),body=Buffer.concat([c.update(v,'utf8'),c.final()]);return Buffer.concat([iv,c.getAuthTag(),body]).toString('base64')}
 function openSecret(v:string){const b=Buffer.from(v,'base64'),c=createDecipheriv('aes-256-gcm',encryptionKey(),b.subarray(0,12));c.setAuthTag(b.subarray(12,28));return Buffer.concat([c.update(b.subarray(28)),c.final()]).toString('utf8')}
-const config=()=>sql.prepare('SELECT public_key,private_key,subject FROM push_config WHERE id=1').get() as any
+const config=()=>sql.prepare('SELECT public_key,private_key,subject,updated FROM push_config WHERE id=1').get() as any
 const pub=()=>config()?.public_key||''
 const vapidKeys=()=>{const row=config();if(!row)throw Error('Web Push VAPID keys are not configured');const p=unb64(row.public_key),s=unb64(openSecret(row.private_key));if(p.length!==65||s.length!==32)throw Error('Web Push VAPID keys are invalid');return {p,s,subject:row.subject}}
 export function generateVapidKeys(){const e=createECDH('prime256v1');e.generateKeys();return {publicKey:e.getPublicKey().toString('base64url'),privateKey:e.getPrivateKey().toString('base64url')}}
