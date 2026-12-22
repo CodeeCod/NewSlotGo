@@ -67,7 +67,7 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
   await t.test('blocks every disabled feature on the server, even with direct API calls', async () => {
     setPlan({
       id: 'locked', name: 'Ограниченный', price: 0, description: '',
-      status: 'active', limit: 1, online: false, options: [],
+      status: 'active', limit: 1, online: true, options: [],
     })
 
     assert.equal((await api('/api/private/calendar', { headers })).status, 403)
@@ -76,6 +76,14 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal((await api('/api/private/services', { ...json({}), headers })).status, 403)
     assert.equal((await api('/api/private/branches', { ...json({}), headers })).status, 403)
     assert.equal((await api('/api/private/load?from=2026-12-22&to=2026-12-22', { headers })).status, 403)
+    assert.equal((await api('/api/private/page', { ...json({ enabled: true }), headers })).status, 403)
+  })
+
+  await t.test('online booking cannot be enabled when calendar is excluded', async () => {
+    setPlan({
+      id: 'no-online', name: 'Без онлайн-записи', price: 0, description: '',
+      status: 'active', limit: 1, online: false, options: ['calendar'],
+    })
     assert.equal((await api('/api/private/page', { ...json({ enabled: true }), headers })).status, 403)
   })
 
