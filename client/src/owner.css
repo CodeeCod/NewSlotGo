@@ -49,3 +49,12 @@
 .staffAvatar{object-fit:cover;overflow:hidden}
 .avatarUpload{display:inline-flex;align-items:center;justify-content:center;gap:5px;margin:0;padding:7px 10px;border:1px solid var(--line);border-radius:8px;color:var(--blue);font-size:12px;cursor:pointer;white-space:nowrap}
 .avatarUpload input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+
+
+/* Yandex ID profile details */
+.yandexProfile{display:flex;align-items:center;gap:14px;margin:4px 0 18px}
+.yandexProfile img{width:64px;height:64px;border-radius:50%;object-fit:cover;background:#f1f2f6}
+.yandexProfile p{margin:5px 0 0}
+.ownerSettings .settingsCard dl{display:grid;grid-template-columns:minmax(130px, .7fr) minmax(0,1.3fr);gap:9px 16px;margin:0;max-width:480px;font-size:14px}
+.ownerSettings .settingsCard dt{color:#697187}
+.ownerSettings .settingsCard dd{margin:0;overflow-wrap:anywhere}
