@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react'
 import {API_BASE} from './lib/queryClient'
 type Props={token:string}
 function keyBytes(v:string){const s=v.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-v.length%4)%4),raw=atob(s),a=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)a[i]=raw.charCodeAt(i);return a}
-async function call(path:string,token:string,method='GET',body?:unknown){const r=await fetch(API_BASE+'/api/'+path,{method,headers:{'X-Slot':token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});if(!r.ok)throw Error(await r.text()||'Не удалось выполнить операцию.');return r.json()}
+async function call(path:string,token:string,method='GET',body?:unknown){const r=await fetch(API_BASE+'/api/'+path,{method,headers:{'X-Slot':token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});if(!r.ok){const raw=await r.text();let message=raw;try{message=JSON.parse(raw).message||raw}catch{}throw Error(message||'Не удалось выполнить операцию.')}return r.json()}
 export function PushSettings({token}:Props){
  const [supported,S]=useState(false),[enabled,E]=useState(false),[busy,B]=useState(false),[error,F]=useState(''),[notice,N]=useState(''),[permission,P]=useState<NotificationPermission>('default')
  useEffect(()=>{let live=true;const ok='serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;S(ok);if(!ok)return;P(Notification.permission);call('push/subscription',token).then(r=>{if(live)E(r.subscriptions.length>0)}).catch(e=>{if(live)F(e.message)});return()=>{live=false}},[token])
