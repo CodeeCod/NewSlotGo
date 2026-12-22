@@ -10,7 +10,7 @@ process.env.NODE_ENV='test'
 const {sql}=await import('../server/storage')
 sql.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,email TEXT,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB)')
 const {assign}=await import('../server/plans')
-const {ensureWallet,billingSummary,ledger,processDueSubscriptions,credit}=await import('../server/billing')
+const {ensureWallet,billingSummary,ledger,processDueSubscriptions,credit,changeOwnerPlan}=await import('../server/billing')
 const now=Date.UTC(2026,0,31,12)
 sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(1,?,?,?,0)').run('billing@example.test','Владелец','Тестовая организация')
 const pricing=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
@@ -19,6 +19,7 @@ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(prici
 assign(1,'paid')
 ensureWallet(1,now)
 const februaryDue=Date.UTC(2026,1,28,12)
+const assignedPlanForTest=(account:number)=>(sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}).plan
 
 after(async()=>{sql.close();await rm(directory,{recursive:true,force:true})})
 
@@ -67,4 +68,53 @@ test('new organizations receive a zero-ruble wallet with a monthly billing date'
  assert.equal(wallet.balanceKop,0)
  assert.equal(wallet.debtKop,0)
  assert.equal(wallet.nextChargeAt,Date.UTC(2026,1,28,12))
+})
+
+test('owner can switch to an active plan when balance covers its full monthly fee',()=>{
+ const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ current.plans.push({...current.plans[0],id:'premium',name:'Премиум',price:1490,status:'active'})
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
+ credit(1,200000,'test',februaryDue+2)
+ const before=billingSummary(1).balanceKop
+ const result=changeOwnerPlan(1,'premium',februaryDue+3)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).plan.id,'premium')
+ assert.equal(billingSummary(1).balanceKop,before-149000)
+ assert.equal(assignedPlanForTest(1),'premium')
+ const entry=ledger(1)[0] as any
+ assert.equal(entry.kind,'charge')
+ assert.equal(entry.amountKop,-149000)
+ assert.match(entry.description,/Премиум/)
+})
+
+test('owner cannot switch plan when balance is even one kopeck below the monthly fee',()=>{
+ const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ current.plans.push({...current.plans[0],id:'enterprise',name:'Корпоративный',price:500,status:'active'})
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
+ sql.prepare('UPDATE billing_wallets SET balance_kop=49999,debt_kop=0 WHERE account=1').run()
+ assert.equal((JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document).plans.find((p:any)=>p.id==='enterprise')).price,500)
+ assert.equal(billingSummary(1).balanceKop,49999)
+ const result=changeOwnerPlan(1,'enterprise',februaryDue+4)
+ assert.equal(result.ok,false)
+ assert.equal((result as any).reason,'insufficient_funds')
+ assert.equal(billingSummary(1).balanceKop,49999)
+ assert.equal(assignedPlanForTest(1),'premium')
+})
+
+test('owner cannot switch to a hidden or upcoming plan',()=>{
+ const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ current.plans.push({...current.plans[0],id:'coming',name:'Скоро',status:'soon'})
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
+ const result=changeOwnerPlan(1,'coming',februaryDue+5)
+ assert.equal(result.ok,false)
+ assert.equal((result as any).reason,'unavailable')
+ assert.equal(assignedPlanForTest(1),'premium')
+})
+
+test('owner cannot pay for the same plan twice',()=>{
+ const before=billingSummary(1).balanceKop
+ const result=changeOwnerPlan(1,'premium',februaryDue+6)
+ assert.equal(result.ok,false)
+ assert.equal((result as any).reason,'same_plan')
+ assert.equal(billingSummary(1).balanceKop,before)
 })

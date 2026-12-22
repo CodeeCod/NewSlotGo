@@ -11,7 +11,7 @@ import {adminRoutes,access,audit} from './admin'
 import {notify,enqueueNotification} from './mail'
 import {publicSite} from './config'
 import {assign,assignedPlan,hasOption,pricing} from './plans'
-import {ensureWallet,billingSummary,ledger} from './billing'
+import {ensureWallet,billingSummary,ledger,changeOwnerPlan} from './billing'
 import {time} from '../shared/model'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
@@ -231,6 +231,19 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  next()
  })
  app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id)})})
+ app.post('/api/private/plan',(req,res)=>{
+  const parsed=z.object({plan:z.string().regex(/^[a-z0-9-]{1,50}$/)}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Выберите доступный тариф.');return}
+  const result=changeOwnerPlan(res.locals.id,parsed.data.plan)
+  if(!result.ok){
+   if(result.reason==='insufficient_funds'&&'requiredKop' in result){res.status(409).json({error:'Недостаточно средств на балансе для оплаты тарифа.',requiredKop:result.requiredKop,balanceKop:result.balanceKop});return}
+   if(result.reason==='same_plan'){res.status(409).send('Этот тариф уже подключён.');return}
+   if(result.reason==='not_found'){res.sendStatus(404);return}
+   res.status(400).send('Выбранный тариф недоступен.');return
+  }
+  audit('Владелец изменил тариф','№ '+res.locals.id+' · '+result.plan.name+' · списано '+result.plan.price+' ₽')
+  res.json({plan:result.plan,billing:result.billing})
+ })
  app.get('/api/private/me',(_,res)=>{
  const id=res.locals.id
  const owner=sql.prepare('SELECT email,owner,company,biz,yandex_login,yandex_first_name,yandex_last_name,yandex_sex,yandex_phone,yandex_avatar,yandex_email FROM owners WHERE id=?').get(id) as any

@@ -1,7 +1,7 @@
 import type {Express} from 'express'
 import {z} from 'zod'
 import {sql} from './storage'
-import {assignedPlan} from './plans'
+import {assignedPlan,assign,pricing} from './plans'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS billing_wallets(
  account INTEGER PRIMARY KEY REFERENCES owners(id), balance_kop INTEGER NOT NULL DEFAULT 0,
@@ -67,6 +67,26 @@ export function credit(account:number,amountKop:number,actor:string,now=Date.now
   sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,actor,created_at) VALUES(?,?,'topup',?,?,?)").run(account,amountKop,'Ручное пополнение баланса',actor,now)
   if(debtPayment)sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,actor,created_at) VALUES(?,?,'debt_payment',?,?,?)").run(account,-debtPayment,'Погашение задолженности',actor,now)
   return billingSummary(account)
+ }).immediate()
+}
+
+export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
+ const target=pricing().plans.find(p=>p.id===planId&&p.status==='active')
+ if(!target)return {ok:false as const,reason:'unavailable'}
+ ensureWallet(account,now)
+ return sql.transaction(()=>{
+  const owner=sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)
+  if(!owner)return {ok:false as const,reason:'not_found'}
+  const current=assignedPlan(account)
+  if(current.id===target.id)return {ok:false as const,reason:'same_plan'}
+  const wallet=sql.prepare('SELECT balance_kop,debt_kop FROM billing_wallets WHERE account=?').get(account) as {balance_kop:number,debt_kop:number}
+  const charge=target.price*100
+  if(wallet.debt_kop>0||wallet.balance_kop<charge)return {ok:false as const,reason:'insufficient_funds',requiredKop:charge,balanceKop:wallet.balance_kop}
+  sql.prepare('UPDATE billing_wallets SET balance_kop=balance_kop-?,updated_at=? WHERE account=?').run(charge,now,account)
+  assign(account,target.id)
+  if(charge>0)sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'charge',?,?,?)")
+   .run(account,-charge,'Смена тарифа · '+target.name,'plan-change:'+now,now)
+  return {ok:true as const,plan:target,billing:billingSummary(account)}
  }).immediate()
 }
 const topupSchema=z.object({account:z.number().int().positive(),amount:z.number().finite().min(0.01).max(10000000)})
