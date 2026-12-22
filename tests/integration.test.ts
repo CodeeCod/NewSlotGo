@@ -116,6 +116,13 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(result.company, 'Тестовая организация');
     assert.equal(result.plan.id, 'start');
     token = result.token;
+    // This flow exercises branch management; grant that capability in its fixture plan.
+    const pricingRow = sql.prepare('SELECT document FROM pricing WHERE id=1').get() as { document: string };
+    const pricing = JSON.parse(pricingRow.document);
+    pricing.plans = pricing.plans.map((plan: { id: string; options: string[] }) =>
+      plan.id === 'start' ? { ...plan, options: [...new Set([...plan.options, 'branches'])] } : plan,
+    );
+    sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing));
   });
 
   const ownerHeaders = { 'X-Slot': token };
