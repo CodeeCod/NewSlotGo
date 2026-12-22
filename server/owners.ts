@@ -332,6 +332,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const items=catalog(id,biz),parsed=serviceSchema.safeParse(req.body)
  if(!parsed.success){res.status(400).send('Проверьте название, цену и длительность.');return}
  const u=parsed.data,old=items[u.id]
+ if(!hasOption(id,'branches')&&u.branchIds?.some(key=>key!==0)){res.status(403).send('Назначение услуг нескольким филиалам не входит в тариф.');return}
  const locations=branches(id)
  if(u.branchIds?.some(key=>!locations.some(b=>b.id===key&&(b.active||old?.branchIds?.includes(key))))){
   res.status(400).send('Выберите филиалы своей организации.');return
