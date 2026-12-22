@@ -9,12 +9,15 @@ function renderSeo(distPath:string,pathname:string,base=false){
   const settings=publicSeoSettings()
   const isBooking=pathname.startsWith('/book/')
   const robots=settings.indexingEnabled&&pathname!==adminEntry.path&&(!isBooking||settings.indexBookingPages)?'index,follow':'noindex,nofollow'
-  const canonical=settings.siteUrl.replace(/\\/$/,'')+pathname
+  const origin=settings.siteUrl.endsWith('/')?settings.siteUrl.slice(0,-1):settings.siteUrl
+  const canonical=origin+pathname
   const escape=(value:string)=>value.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
   const tags='<title>'+escape(settings.siteTitle)+'</title><meta name="description" content="'+escape(settings.siteDescription)+'"><meta name="robots" content="'+robots+'"><link rel="canonical" href="'+escape(canonical)+'">'
   let html=fs.readFileSync(path.join(distPath,'index.html'),'utf8')
-  html=html.replace(/<title>[\\s\\S]*?<\\/title>/i,'').replace('<head>','<head>'+tags+(base?'<base href="/">':''))
-  return html
+  const titleStart=html.indexOf('<title>')
+  const titleEnd=html.indexOf('</title>',titleStart)
+  if(titleStart>=0&&titleEnd>=0)html=html.slice(0,titleStart)+html.slice(titleEnd+8)
+  return html.replace('<head>','<head>'+tags+(base?'<base href="/">':''))
 }
 export function serveStatic(app: Express) {
   const distPath = path.resolve(__dirname, 'public')
@@ -36,7 +39,8 @@ export function serveStatic(app: Express) {
   })
 
   app.get("/{*path}", (req, res) => {
-    if(req.path.replace(/\\/$/,'')!==adminEntry.path){res.sendStatus(404);return}
+    const requestPath=req.path.endsWith('/')?req.path.slice(0,-1):req.path
+    if(requestPath!==adminEntry.path){res.sendStatus(404);return}
     res.set('Cache-Control','no-store')
     res.type('html').send(renderSeo(distPath,adminEntry.path,true))
   })
