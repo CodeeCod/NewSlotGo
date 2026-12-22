@@ -165,7 +165,9 @@ app.get('/api/staff/agenda',(req,res)=>{
  // Yandex ID OAuth: bind a stable Yandex account to an existing owner or invited staff login.
  sql.exec(`CREATE TABLE IF NOT EXISTS yandex_auth_states(state TEXT PRIMARY KEY,role TEXT NOT NULL,expires INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS yandex_accounts(provider_id TEXT PRIMARY KEY,role TEXT NOT NULL,account INTEGER NOT NULL,staff INTEGER,email TEXT NOT NULL,linked INTEGER NOT NULL);
- CREATE TABLE IF NOT EXISTS yandex_registration_grants(token TEXT PRIMARY KEY,provider_id TEXT NOT NULL,email TEXT NOT NULL,owner_name TEXT NOT NULL,expires INTEGER NOT NULL);`)
+ CREATE TABLE IF NOT EXISTS yandex_registration_grants(token TEXT PRIMARY KEY,provider_id TEXT NOT NULL,email TEXT NOT NULL,owner_name TEXT NOT NULL,expires INTEGER NOT NULL,profile_json TEXT NOT NULL DEFAULT '{}');`)
+ const grantColumns=sql.prepare('PRAGMA table_info(yandex_registration_grants)').all() as {name:string}[]
+ if(!grantColumns.some(c=>c.name==='profile_json'))sql.exec("ALTER TABLE yandex_registration_grants ADD COLUMN profile_json TEXT NOT NULL DEFAULT '{}'")
  app.get('/api/auth/yandex/start',(req,res)=>{
   const role=req.query.role
   const clientId=process.env.YANDEX_CLIENT_ID||''
@@ -199,8 +201,9 @@ app.get('/api/staff/agenda',(req,res)=>{
    if(!tokenData.access_token){fail('token');return}
    const profileResponse=await fetch('https://login.yandex.ru/info?format=json',{headers:{Authorization:'OAuth '+tokenData.access_token}})
    if(!profileResponse.ok){fail('profile');return}
-   const profile=await profileResponse.json() as {id?:string|number,default_email?:string,emails?:string[],real_name?:string,first_name?:string}
+   const profile=await profileResponse.json() as {id?:string|number,login?:string,default_email?:string,emails?:string[],real_name?:string,first_name?:string,last_name?:string,sex?:string,default_phone?:{number?:string},default_avatar_id?:string}
    const providerId=String(profile.id||''),mail=(profile.default_email||'').trim().toLowerCase()
+   const yandexProfile={login:profile.login||null,firstName:profile.first_name||null,lastName:profile.last_name||null,realName:profile.real_name||null,sex:profile.sex||null,phone:profile.default_phone?.number||null,avatar:profile.default_avatar_id?'https://avatars.yandex.net/get-yapic/'+encodeURIComponent(profile.default_avatar_id)+'/islands-200':null,email:mail}
    if(!providerId||!mail||!profile.emails?.some(v=>v.toLowerCase()===mail)){fail('email');return}
    const intent=saved.role==='owner:register'?'register':'login',role=intent==='register'?'owner':saved.role
    let identity=sql.prepare('SELECT role,account,staff,email FROM yandex_accounts WHERE provider_id=?').get(providerId) as {role:string,account:number,staff:number|null,email:string}|undefined
@@ -208,7 +211,7 @@ app.get('/api/staff/agenda',(req,res)=>{
    if(!identity&&role==='owner'&&intent==='register'&&!sql.prepare('SELECT 1 FROM owners WHERE email=?').get(mail)){
     const grant=randomBytes(32).toString('hex')
     const ownerName=(profile.real_name||profile.first_name||'').trim().slice(0,60)
-    sql.prepare('INSERT INTO yandex_registration_grants(token,provider_id,email,owner_name,expires) VALUES(?,?,?,?,?)').run(hash(grant),providerId,mail,ownerName,Date.now()+15*60_000)
+    sql.prepare('INSERT INTO yandex_registration_grants(token,provider_id,email,owner_name,expires,profile_json) VALUES(?,?,?,?,?,?)').run(hash(grant),providerId,mail,ownerName,Date.now()+15*60_000,JSON.stringify(yandexProfile))
     res.redirect(302,'/#yandex=register&token='+encodeURIComponent(grant)+'&email='+encodeURIComponent(mail)+'&name='+encodeURIComponent(ownerName));return
    }
    if(!identity&&role==='owner'){
@@ -224,6 +227,7 @@ app.get('/api/staff/agenda',(req,res)=>{
    if(identity.role==='owner'&&(!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(identity.account)||blocked(identity.account))){fail('not-linked');return}
    if(identity.role==='staff'&&(blocked(identity.account)||!team(identity.account).some(e=>e.id===identity!.staff&&e.active)||!sql.prepare('SELECT 1 FROM staff_login WHERE account=? AND staff=?').get(identity.account,identity.staff))){fail('not-linked');return}
    sql.prepare('INSERT INTO yandex_accounts(provider_id,role,account,staff,email,linked) VALUES(?,?,?,?,?,?) ON CONFLICT(provider_id) DO UPDATE SET email=excluded.email').run(providerId,identity.role,identity.account,identity.staff,mail,Date.now())
+   if(identity.role==='owner')sql.prepare('UPDATE owners SET yandex_login=?,yandex_first_name=?,yandex_last_name=?,yandex_sex=?,yandex_phone=?,yandex_avatar=?,yandex_email=? WHERE id=?').run(yandexProfile.login,yandexProfile.firstName,yandexProfile.lastName,yandexProfile.sex,yandexProfile.phone,yandexProfile.avatar,yandexProfile.email,identity.account)
    const sessionToken=randomBytes(32).toString('hex'),key=hash(sessionToken),expires=Date.now()+12*3600000
    if(identity.role==='owner'){
     sql.prepare('INSERT INTO sessions(key,account,expires) VALUES(?,?,?)').run(key,identity.account,expires)
