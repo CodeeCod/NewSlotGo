@@ -215,10 +215,27 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  res.json({token,email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(row.id),team:team(row.id),branches:branches(row.id),catalog:catalog(row.id,row.biz)})
  })
  app.use('/api/private',(req,res,next)=>{
- const key=digest(req.get('X-Slot')||'')
- const row=sql.prepare('SELECT id,biz FROM owners JOIN sessions ON account=id WHERE key=? AND expires>?').get(key,Date.now()) as any
- if(!row||access(row.id).blocked){res.status(401).send('Войдите в кабинет заново.');return}
- res.locals={...row,key};next()
+ const token=req.get('X-Slot')||'',key=digest(token),now=Date.now()
+ const row=sql.prepare('SELECT id,biz FROM owners JOIN sessions ON account=id WHERE key=? AND expires>?').get(key,now) as any
+ if(row&&!access(row.id).blocked){res.locals={...row,key};next();return}
+ const impersonation=sql.prepare(`SELECT i.account AS id,o.biz,i.admin_key AS adminKey
+  FROM impersonation_sessions i
+  JOIN admin_sessions a ON a.key=i.admin_key AND a.expires>?
+  JOIN owners o ON o.id=i.account
+  WHERE i.key=? AND i.expires>?`).get(now,key,now) as any
+ if(!impersonation){res.status(401).send('Войдите в кабинет заново.');return}
+ res.locals={id:impersonation.id,biz:impersonation.biz,key,adminKey:impersonation.adminKey,impersonating:true}
+ if(['POST','PUT','PATCH','DELETE'].includes(req.method)&&!['/impersonation/exit','/logout'].includes(req.path)){
+  res.once('finish',()=>{if(res.statusCode<400)audit('Действие суперадминистратора в режиме impersonation',`Организация № ${impersonation.id} · ${req.method} /api/private${req.path} · HTTP ${res.statusCode}`)})
+ }
+ next()
+ })
+ app.post('/api/private/impersonation/exit',(req,res)=>{
+ if(!res.locals.impersonating){res.status(403).send('Режим impersonation не активен.');return}
+ const result=sql.prepare('DELETE FROM impersonation_sessions WHERE key=? AND admin_key=?').run(res.locals.key,res.locals.adminKey)
+ if(!result.changes){res.status(401).send('Сессия impersonation завершена или истекла.');return}
+ audit('Завершён режим impersonation',`Суперадминистратор · Организация № ${res.locals.id}`)
+ res.json({ok:true})
  })
  app.get('/api/private/me',(_,res)=>{
  const id=res.locals.id
@@ -264,7 +281,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  audit('Изменены данные организации','№ '+id)
  res.json({owner,company})
  })
- app.post('/api/private/logout',(_,res)=>{sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key);res.json(true)})
+ app.post('/api/private/logout',(_,res)=>{if(res.locals.impersonating){sql.prepare('DELETE FROM impersonation_sessions WHERE key=? AND admin_key=?').run(res.locals.key,res.locals.adminKey);audit('Завершён режим impersonation',`Суперадминистратор · Организация № ${res.locals.id}`)}else sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key);res.json(true)})
  workspace(app,team,visits,catalog,id=>!!access(id).blocked)
  app.get('/api/private/page',(_,res)=>res.json(page(res.locals.id)))
  app.get('/api/private/page/check',(req,res)=>{
