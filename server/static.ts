@@ -8,7 +8,7 @@ import {publicSeoSettings} from './ceo'
 function renderSeo(distPath:string,pathname:string,base=false){
   const settings=publicSeoSettings()
   const isBooking=pathname.startsWith('/book/')
-  const robots=settings.indexingEnabled&&(!isBooking||settings.indexBookingPages)?'index,follow':'noindex,nofollow'
+  const robots=settings.indexingEnabled&&pathname!==adminEntry.path&&(!isBooking||settings.indexBookingPages)?'index,follow':'noindex,nofollow'
   const canonical=settings.siteUrl.replace(/\\/$/,'')+pathname
   const escape=(value:string)=>value.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
   const tags='<title>'+escape(settings.siteTitle)+'</title><meta name="description" content="'+escape(settings.siteDescription)+'"><meta name="robots" content="'+robots+'"><link rel="canonical" href="'+escape(canonical)+'">'
