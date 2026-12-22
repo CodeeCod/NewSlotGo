@@ -76,7 +76,7 @@ export function Access({a,close}:{a:Account,close:()=>void}){
  {current&&<button className="danger wide" type="button" disabled={busy} onClick={()=>apply('revoke')}>Отозвать доступ</button>}</form>}
  {error&&<p role="alert">{error}</p>}</article></div>
 }
-type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,phone:string,price:number,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
+type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,phone:string,price:number,service:string,detail?:string,start:number,minutes:number,branch:string,date:string}[]}
 export function StaffPortal({back}:{back:()=>void}){
  const recoveryToken=new URLSearchParams(window.location.search).get('token')||''
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexToken=yandexParams.get('yandex')==='staff'?yandexParams.get('token')||'':''
