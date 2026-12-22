@@ -7,11 +7,12 @@ import type {Service} from '@shared/model'
 import type {Branch,Employee} from '@shared/team'
 type Org={branches:Branch[],id:number,owner:string,email:string,company:string,biz:number,yandex_login?:string|null,yandex_first_name?:string|null,yandex_last_name?:string|null,yandex_sex?:string|null,yandex_phone?:string|null,yandex_avatar?:string|null,yandex_email?:string|null,blocked:number,paused:number,enabled:number,team:Employee[],catalog:Service[],visits:number}
 type Data={orgs:Org[],email:string,log:{stamp:number,id:number,event:string,detail:string}[]}
-import {Layers} from 'lucide-react'
+import {Layers,Crown} from 'lucide-react'
+import {CeoPanel} from './Ceo'
 import {Rates} from './Rates'
 import type {Pricing} from '@shared/plans'
-const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции']
-const icons=[Building2,Users,Tags,Mail,History,Layers]
+const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO']
+const icons=[Building2,Users,Tags,Mail,History,Layers,Crown]
 import {Brand} from './Site'
 const brand=<Brand/>
 const msg=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
@@ -66,6 +67,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  <Services branches={o.branches} key={o.id} items={o.catalog} team={o.team} save={async item=>{await api('org/'+o.id+'/services',item);await reload()}}/></>:<p>Организаций пока нет.</p>)}
  {tab===3&&<MailPanel token={token}/>}
  {tab===5&&<Rates key={data.pricing.revision} rates={data.pricing} orgs={orgs} save={async pricing=>{await api('pricing',pricing);await reload()}}/>}
+ {tab===6&&<CeoPanel token={token}/>}
  {tab===4&&<div className="registry log">{data.log.map(l=><div key={l.id}><small>{new Date(l.stamp).toLocaleString('ru',{timeZone:'Europe/Moscow'})} МСК</small><b>{l.event}</b><span>{l.detail}</span></div>)}</div>}
  </main></div>
  {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>

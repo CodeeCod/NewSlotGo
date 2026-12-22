@@ -53,3 +53,13 @@ section{min-width:0;flex:1;display:flex;flex-direction:column}.toolbar{gap:14px;
 .slots button[aria-pressed="true"]{box-shadow:0 0 0 2px #c9c1ff inset}
 
 .client-bookings{display:grid;gap:8px;margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fafaff}.client-bookings>strong{font-size:13px}.client-bookings>div{display:grid;gap:3px;padding-top:7px;border-top:1px solid var(--line)}.client-bookings span{font-weight:600}.client-bookings small{color:var(--gray)}
+
+
+/* CEO and search optimization workspace. */
+.ceoPanel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;padding:18px 0;align-content:start}
+.ceoCard{min-width:0;border:1px solid var(--line);border-radius:14px;padding:20px;background:#fff;display:flex;flex-direction:column;gap:8px}
+.ceoCard h2{display:flex;align-items:center;gap:9px}.ceoCard h2 svg{color:var(--blue)}
+.ceoCard p{margin:4px 0 10px}.ceoCard .divider{margin:8px 0}.ceoCard .switch{display:flex;align-items:center;gap:9px;font-weight:450}.ceoCard .switch input{width:17px;height:17px}
+.ceoReport{margin-top:14px;border-top:1px solid var(--line);padding-top:12px;min-width:0}.ceoReport pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;background:#f7f8fc;padding:12px;border-radius:9px;font-size:11px}
+.ceoPanel [role=status],.ceoPanel [role=alert]{grid-column:1/-1}
+@media(max-width:900px){.ceoPanel{grid-template-columns:1fr}}

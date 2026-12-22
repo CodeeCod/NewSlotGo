@@ -18,7 +18,7 @@ const settingsSchema=z.object({
  indexBookingPages:z.boolean(),
  sitemapEnabled:z.boolean(),
  metrikaEnabled:z.boolean(),
- metrikaCounterId:z.string().trim().regex(/^$|^\d{1,12}$/,'ID счётчика должен содержать только цифры.'),
+ metrikaCounterId:z.string().trim().regex(/^$|^[0-9]{1,12}$/,'ID счётчика должен содержать только цифры.'),
  metrikaWebvisor:z.boolean(),
  metrikaClickmap:z.boolean(),
  metrikaTrackLinks:z.boolean(),
