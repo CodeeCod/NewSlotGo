@@ -181,7 +181,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   }
   const row=sql.prepare('SELECT email,owner,company,biz FROM owners WHERE id=?').get(account) as {email:string,owner:string,company:string,biz:number}
   notify('register',account)
-  audit('Регистрация владельца через Yandex ID','№ '+account)
+  audit('Регистрация владельца через Yandex ID',`№ ${account} · Имя: ${[row.owner].filter(Boolean).join(' ')} · Логин: ${profile.login||'—'} · Телефон: ${profile.phone||'—'} · Пол: ${profile.sex||'—'} · Email: ${profile.email||row.email}`)
   res.json({token,email:row.email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(account),team:team(account),branches:branches(account),catalog:catalog(account,row.biz)})
  })
  app.post('/api/account/:action',async(req,res)=>{
