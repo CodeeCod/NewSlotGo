@@ -18,10 +18,6 @@ CREATE TABLE IF NOT EXISTS admin_sessions(key TEXT PRIMARY KEY,expires INTEGER);
 CREATE TABLE IF NOT EXISTS controls(account INTEGER PRIMARY KEY,blocked INTEGER DEFAULT 0,paused INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY,stamp INTEGER,event TEXT,detail TEXT);
 CREATE TABLE IF NOT EXISTS admin_impersonations(session_key TEXT PRIMARY KEY,admin_key TEXT NOT NULL,account INTEGER NOT NULL,staff INTEGER,role TEXT NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,ended INTEGER);`)
-// Revoke persisted admin and impersonation sessions after a server restart.
-sql.prepare('DELETE FROM sessions WHERE key IN (SELECT session_key FROM admin_impersonations WHERE ended IS NULL)').run()
-sql.prepare('UPDATE admin_impersonations SET ended=? WHERE ended IS NULL').run(Date.now())
-sql.prepare('DELETE FROM admin_sessions').run()
 export function audit(event:string,detail=''){
  sql.prepare('INSERT INTO activity(stamp,event,detail) VALUES(?,?,?)').run(Date.now(),event,detail.slice(0,500))
 }
@@ -33,6 +29,10 @@ const login=z.object({email:z.string().trim().min(1).toLowerCase().max(200),pass
 // Expire admin sessions on restart, including after changes of login or password.
 const scope=randomBytes(24).toString('hex')
 export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[],team:(id:number)=>Employee[]){
+ // Revoke persisted admin and impersonation sessions after a server restart.
+ sql.prepare('DELETE FROM sessions WHERE key IN (SELECT session_key FROM admin_impersonations WHERE ended IS NULL)').run()
+ sql.prepare('UPDATE admin_impersonations SET ended=? WHERE ended IS NULL').run(Date.now())
+ sql.prepare('DELETE FROM admin_sessions').run()
  app.get('/api/site',(_,res)=>res.json(publicSite))
  app.post('/api/platform/status',(req,res)=>{
  if(!isAdminEntry(req.body?.entry)){res.sendStatus(404);return}
