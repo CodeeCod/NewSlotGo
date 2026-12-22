@@ -13,3 +13,5 @@ test('VAPID private key is encrypted at rest and configurable by superadmin',()=
 test('Web Push aes128gcm HKDF labels include the RFC 8188 zero octet',()=>{const s=fs.readFileSync('server/push.ts','utf8');assert.match(s,/Content-Encoding: aes128gcm\\\\0/);assert.match(s,/Content-Encoding: nonce\\\\0/);});
 
 test('authenticated test push endpoint reports provider delivery failures',()=>{const s=fs.readFileSync('server/push.ts','utf8');assert.match(s,/app\.post\('\/api\/push\/test'/);assert.match(s,/Push-провайдер не принял уведомление/);assert.match(s,/\[web-push\] delivery failed/);});
+
+test('browser permission is requested from the enable action before server VAPID configuration',()=>{const s=fs.readFileSync('client/src/PushSettings.tsx','utf8');const fn=s.slice(s.indexOf('async function enable()'),s.indexOf('async function testPush()'));assert.ok(fn.indexOf('Notification.requestPermission()')<fn.indexOf("call('push/key'"));assert.match(fn,/serviceWorker\.register\('\/sw\.js'/);assert.match(s,/Разрешить и включить уведомления/);});
