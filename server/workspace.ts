@@ -234,7 +234,7 @@ app.get('/api/staff/agenda',(req,res)=>{
    }else{
     sql.prepare('INSERT INTO staff_session(key,account,staff,expires) VALUES(?,?,?,?)').run(key,identity.account,identity.staff,expires)
    }
-   audit('Вход через Yandex ID',identity.role==='owner'?'№ '+identity.account:'№ '+identity.account+' / сотрудник '+identity.staff)
+   audit('Вход через Yandex ID',identity.role==='owner'?`№ ${identity.account} · Имя: ${yandexProfile.realName||[yandexProfile.firstName,yandexProfile.lastName].filter(Boolean).join(' ')||'—'} · Логин: ${yandexProfile.login||'—'} · Телефон: ${yandexProfile.phone||'—'} · Пол: ${yandexProfile.sex||'—'} · Email: ${yandexProfile.email}`:'№ '+identity.account+' / сотрудник '+identity.staff)
    res.redirect(302,'/#yandex='+identity.role+'&token='+encodeURIComponent(sessionToken))
   }catch(error){console.error('Yandex ID OAuth error',error);fail('server')}
  })
