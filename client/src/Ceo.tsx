@@ -1,0 +1,42 @@
+import {useEffect,useState} from 'react'
+import {Activity,Globe,Search,ShieldCheck,Unplug,RefreshCw,Save,ExternalLink} from 'lucide-react'
+import {request} from './Owner'
+
+type Settings={siteUrl:string,siteTitle:string,siteDescription:string,indexingEnabled:boolean,indexBookingPages:boolean,sitemapEnabled:boolean}
+type Host={hostId:string,asciiHostUrl:string}
+type Snapshot={settings:Settings,stats:{organizations:number,publicBookingPages:number,employees:number,appointments:number},webmaster:{connected:boolean,userId:string|null,hostId:string|null}}
+const errorText=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
+export function CeoPanel({token}:{token:string}){
+ const [data,setData]=useState<Snapshot>(),[hosts,setHosts]=useState<Host[]>([]),[hostId,setHostId]=useState(''),[oauth,setOauth]=useState(''),[report,setReport]=useState<any>(),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('')
+ async function load(){const value=await request('admin/ceo',token);setData(value);setHostId(value.webmaster.hostId||'')}
+ useEffect(()=>{load().catch(e=>setError(errorText(e)))},[])
+ async function action(fn:()=>Promise<void>){setBusy(true);setError('');setMessage('');try{await fn()}catch(e:any){setError(errorText(e))}finally{setBusy(false)}}
+ function edit(k:keyof Settings,v:any){if(data)setData({...data,settings:{...data.settings,[k]:v}})}
+ async function save(){if(!data)return;await request('admin/ceo/settings',token,data.settings);await load();setMessage('Настройки SEO сохранены.')}
+ async function connect(){const result=await request('admin/ceo/webmaster/connect',token,{token:oauth});setHosts(result.hosts||[]);setHostId(result.hostId||'');setOauth('');await load();setMessage('OAuth-токен принят. Выберите сайт для получения статистики.')}
+ async function selectHost(){await request('admin/ceo/webmaster/select',token,{hostId});await load();setMessage('Сайт Яндекс Вебмастера выбран.')}
+ async function fetchReport(){setReport(await request('admin/ceo/webmaster/data',token));}
+ async function disconnect(){await request('admin/ceo/webmaster/disconnect',token,{});setReport(undefined);setHosts([]);await load();setMessage('Яндекс Вебмастер отключён.')}
+ if(!data)return <p>{error||'Загрузка настроек CEO…'}</p>
+ const field=(k:keyof Settings,label:string,type='text')=><label>{label}<input type={type} value={String(data.settings[k])} onChange={e=>edit(k,e.target.value)}/></label>
+ const toggle=(k:keyof Settings,label:string)=><label className="switch"><input type="checkbox" checked={Boolean(data.settings[k])} onChange={e=>edit(k,e.target.checked)}/>{label}</label>
+ return <div className="ceoPanel">
+  <div className="adminStats">{[['Организации',data.stats.organizations],['Публичные страницы записи',data.stats.publicBookingPages],['Сотрудники',data.stats.employees],['Записи',data.stats.appointments]].map(([label,value])=><div key={String(label)}><small>{label}</small><b>{value}</b></div>)}</div>
+  <section className="ceoCard"><h2><Activity/>SEO и индексация</h2><p>Централизованные параметры поисковой индексации SlotGo и публичных страниц онлайн-записи.</p>
+   {field('siteUrl','Основной адрес сайта','url')}{field('siteTitle','Название сайта')}{field('siteDescription','Описание сайта')}
+   <div className="divider">{toggle('indexingEnabled','Разрешить индексацию сайта')}{toggle('indexBookingPages','Добавлять публичные страницы записи в sitemap')}{toggle('sitemapEnabled','Публиковать sitemap.xml')}</div>
+   <button className="primary wide" disabled={busy} onClick={()=>action(save)}><Save/>Сохранить SEO-настройки</button>
+   <p><a href="/robots.txt" target="_blank" rel="noreferrer">robots.txt</a> · <a href="/sitemap.xml" target="_blank" rel="noreferrer">sitemap.xml</a></p>
+  </section>
+  <section className="ceoCard"><h2><Globe/>Яндекс Вебмастер</h2><p>Подключите OAuth-токен приложения Яндекс OAuth с правами webmaster:hostinfo и webmaster:verify. Токен хранится зашифрованным на сервере и не возвращается в браузер. Срок действия токена по документации Яндекса — 6 месяцев.</p>
+   {!data.webmaster.connected?<><label>OAuth-токен<input type="password" autoComplete="new-password" value={oauth} onChange={e=>setOauth(e.target.value)} placeholder="y0_…" /></label><button className="primary wide" disabled={busy||oauth.trim().length<20} onClick={()=>action(connect)}>Подключить Яндекс Вебмастер</button></>:<>
+    <p><ShieldCheck/> Подключено · ID пользователя: {data.webmaster.userId}</p>
+    {(hosts.length>0||!data.webmaster.hostId)&&<><label>Сайт в Яндекс Вебмастере<select value={hostId} onChange={e=>setHostId(e.target.value)}><option value="">Выберите сайт…</option>{hosts.map(h=><option key={h.hostId} value={h.hostId}>{h.asciiHostUrl}</option>)}</select></label><button className="border wide" disabled={busy||!hostId} onClick={()=>action(selectHost)}>Сохранить выбранный сайт</button></>}
+    <button className="border wide" disabled={busy||!data.webmaster.hostId} onClick={()=>action(fetchReport)}><RefreshCw/>Обновить статистику</button>
+    <button className="danger wide" disabled={busy} onClick={()=>action(disconnect)}><Unplug/>Отключить интеграцию</button>
+   </>}
+   {report&&<div className="ceoReport"><h3>Сводка Яндекс Вебмастера</h3><pre>{JSON.stringify(report.summary,null,2)}</pre><h3>Популярные поисковые запросы</h3><pre>{JSON.stringify(report.queries,null,2)}</pre></div>}
+  </section>
+  <p role="status">{busy?'Выполняется запрос…':message}</p>{error&&<p role="alert">{error}</p>}
+ </div>
+}
