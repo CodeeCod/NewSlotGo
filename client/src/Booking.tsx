@@ -6,7 +6,7 @@ import {API_BASE} from './lib/queryClient'
 import {site,Brand} from './Site'
 import type {Account,Branch} from '@shared/team'
 import {profiles,time,today,shift} from '@shared/model'
-type Page={slug:string,enabled:boolean,paused:boolean,restricted:boolean}
+type Page={slug:string,enabled:boolean,paused:boolean,restricted:boolean,billingPaused:boolean}
 type Info={branches:Branch[],company:string,biz:number,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
 const money=(n:number)=>n.toLocaleString('ru')+' ₽'
 const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateString('ru',{...opts,timeZone:'UTC'})
@@ -57,7 +57,7 @@ export function BookingSettings({a}:{a:Account}){
  return <section className="sharing"><h1>Онлайн-запись</h1>
  {error&&<p role="alert">{error} <button onClick={()=>load()}>Повторить</button></p>}
  {page&&<><div className="publicStatus"><div><h3>{page.enabled?'Запись открыта':'Запись выключена'}</h3><p>По ссылке клиенты увидят название организации, услуги, цены, имена специалистов и свободное время. Вход не нужен.</p></div>
- {page.paused?<small>{page.restricted?'Онлайн-запись не входит в тариф':'Запись приостановлена администратором'}</small>:<button disabled={busy} className={page.enabled?'border':'primary'} onClick={()=>load(!page.enabled)}>{page.enabled?'Приостановить':'Открыть запись'}</button>}</div>
+ {page.paused?<small>{page.billingPaused?'Запись приостановлена из-за задолженности по абонентской плате. Для восстановления обратитесь к суперадминистратору.':page.restricted?'Онлайн-запись не входит в тариф':'Запись приостановлена администратором'}</small>:<button disabled={busy} className={page.enabled?'border':'primary'} onClick={()=>load(!page.enabled)}>{page.enabled?'Приостановить':'Открыть запись'}</button>}</div>
  <div className="shareGrid"><div><h3><Link2/>Ссылка для клиентов</h3>
  <p>Ссылка останется прежней, даже если вы приостановите запись или измените прайс.</p>
  <input aria-label="Ссылка для клиентов" readOnly onFocus={e=>e.target.select()} value={url}/>
