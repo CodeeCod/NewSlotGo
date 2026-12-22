@@ -89,7 +89,7 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   return {ok:true as const,plan:target,billing:billingSummary(account)}
  }).immediate()
 }
-\nconst topupSchema=z.object({account:z.number().int().positive(),amount:z.number().finite().min(0.01).max(10000000)})
+const topupSchema=z.object({account:z.number().int().positive(),amount:z.number().finite().min(0.01).max(10000000)})
 export function billingRoutes(app:Express,audit:(event:string,detail:string)=>void){
  app.get('/api/admin/billing/:account',(req,res)=>{
   const account=Number(req.params.account)
