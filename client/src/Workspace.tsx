@@ -67,7 +67,7 @@ export function Access({a,close}:{a:Account,close:()=>void}){
   try{const r=await request('private/access',a.token,{action,staff:id,email});set(r.list);C(r.code||'')}catch(e){fail(message(e))}finally{wait(false)}
  }
  return <div className="veil"><article role="dialog"><div className="row"><h2>Личный кабинет сотрудника</h2><button disabled={busy} aria-label="Закрыть" onClick={close}><X/></button></div>
- <p>Сотрудник увидит только свои смены и записи. Ему не будут доступны настройки, отчёты и телефоны клиентов.</p>
+ <p>Сотрудник увидит только свои смены и записи, включая телефон клиента и стоимость услуги в каждой записи. Настройки организации и отчёты ему недоступны.</p>
  <label>Сотрудник<select disabled={busy} value={id} onChange={e=>{pick(+e.target.value);C('');fail('')}}>{a.team.filter(e=>e.active).map(e=><option key={e.id} value={e.id}>{e.name} · {a.branches.find(b=>b.id===e.branch)?.name}</option>)}</select></label>
  {list&&<form key={id} onSubmit={e=>{e.preventDefault();apply('invite',String(new FormData(e.currentTarget).get('email')))}}><label>Почта сотрудника<input name="email" type="email" required defaultValue={current?.email}/></label>
  {current&&<p>{current.ready?'Доступ открыт':current.until>Date.now()?'Ожидается первый вход':'Код истёк'}</p>}
