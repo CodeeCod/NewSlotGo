@@ -4,7 +4,7 @@ import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {dirname} from 'node:path'
 import {z} from 'zod'
 import {sql} from './storage'
-import {publicSite} from './config'
+import {publicSite,adminEntry} from './config'
 
 sql.exec('CREATE TABLE IF NOT EXISTS ceo_settings(id INTEGER PRIMARY KEY, settings TEXT NOT NULL, webmaster_secret TEXT)')
 const defaults={siteUrl:publicSite.url||'https://slotgo.ru',siteTitle:publicSite.name||'SlotGo',siteDescription:'Онлайн-запись для бизнеса и удобное управление командой.',indexingEnabled:true,indexBookingPages:true,sitemapEnabled:true}
@@ -71,7 +71,7 @@ export function ceoRoutes(app:Express,audit:Audit){
   let userId:string|null=null,hostId:string|null=null
   try{const stored=row?JSON.parse(row.settings):{};userId=stored.webmasterUserId||null;hostId=stored.webmasterHostId||null}catch{}
   const orgs=(sql.prepare('SELECT count(*) n FROM owners').get() as any).n
-  const active=(sql.prepare('SELECT count(*) n FROM booking_pages WHERE enabled=1').get() as any).n
+  const active=(sql.prepare('SELECT count(*) n FROM booking_pages b LEFT JOIN controls c ON c.account=b.account WHERE b.enabled=1 AND coalesce(c.paused,0)=0').get() as any).n
   const staff=(sql.prepare('SELECT count(*) n FROM members').get() as any).n
   const appointments=(sql.prepare('SELECT count(*) n FROM appointments').get() as any).n
   res.json({settings:s,stats:{organizations:orgs,publicBookingPages:active,employees:staff,appointments},webmaster:{connected:secret,userId,hostId}})
@@ -105,7 +105,7 @@ export function ceoRoutes(app:Express,audit:Audit){
    res.json({connected:true,userId:String(user.user_id),hostId:selected,hosts:hosts.map((h:any)=>({hostId:String(h.host_id),asciiHostUrl:String(h.ascii_host_url||h.host_url||h.host_id)}))})
   }catch(error:any){res.status(error.status===401?401:422).send(error.status===401?'OAuth-токен отклонён Яндексом. Проверьте срок действия и права доступа.':'Не удалось получить список сайтов Яндекс Вебмастера: '+String(error.message||'ошибка').slice(0,180))}
  })
- app.get('/api/admin/ceo/webmaster/hosts',async(_,res)=>{ try{ const token=getToken(),stored=webmasterRow(); if(!token||!stored){res.status(409).send('Яндекс Вебмастер не подключён.');return} const data=JSON.parse(stored.settings),userId=String(data.webmasterUserId||''); const result=await webmaster('/user/'+encodeURIComponent(userId)+'/hosts',token); res.json({hosts:hostsList(result).map((h:any)=>({hostId:String(h.host_id),asciiHostUrl:String(h.ascii_host_url||h.host_url||h.host_id)}))}) }catch{res.status(422).send('Не удалось получить список сайтов Яндекс Вебмастера.')} })
+ app.get('/api/admin/ceo/webmaster/hosts',async(_,res)=>{ try{ const token=getToken(),stored=webmasterRow(); if(!token||!stored){res.status(409).send('Яндекс Вебмастер не подключён.');return} const data=JSON.parse(stored.settings),userId=String(data.webmasterUserId||''); const result=await webmaster('/user/'+encodeURIComponent(userId)+'/hosts',token); res.json({hosts:hostsList(result).map((h:any)=>({hostId:String(h.host_id),asciiHostUrl:String(h.ascii_host_url||h.host_url||h.host_id)}))}) }catch(error:any){res.status(error.status===401?401:422).send(error.status===401?'Токен Яндекс Вебмастера недействителен.':'Не удалось получить список сайтов Яндекс Вебмастера.')} })
  app.post('/api/admin/ceo/webmaster/select',async(req,res)=>{
   const parsed=z.object({hostId:z.string().trim().min(1).max(500)}).safeParse(req.body)
   if(!parsed.success){res.status(400).send('Выберите сайт из списка Яндекс Вебмастера.');return}
@@ -141,7 +141,7 @@ export function ceoRoutes(app:Express,audit:Audit){
  })
  app.get('/robots.txt',(_,res)=>{
   const s=publicSeoSettings(),origin=s.siteUrl.replace(/\/$/,'')
-  const lines=['User-agent: *',s.indexingEnabled?'Allow: /':'Disallow: /','Disallow: /control.html','Disallow: /api/']
+  const lines=['User-agent: *',s.indexingEnabled?'Allow: /':'Disallow: /','Disallow: '+adminEntry.path,'Disallow: /api/']
   if(s.sitemapEnabled)lines.push('Sitemap: '+origin+'/sitemap.xml')
   res.type('text/plain').send(lines.join('\n')+'\n')
  })
@@ -149,7 +149,7 @@ export function ceoRoutes(app:Express,audit:Audit){
   const s=publicSeoSettings()
   if(!s.sitemapEnabled){res.status(404).type('text/plain').send('Sitemap disabled');return}
   const origin=s.siteUrl.replace(/\/$/,'')
-  const urls=[origin+'/']
+  const urls=s.indexingEnabled?[origin+'/']:[]
   if(s.indexingEnabled&&s.indexBookingPages){
    const rows=sql.prepare('SELECT b.slug FROM booking_pages b LEFT JOIN controls c ON c.account=b.account WHERE b.enabled=1 AND coalesce(c.paused,0)=0 ORDER BY b.account').all() as {slug:string}[]
    for(const row of rows)urls.push(origin+'/book/'+encodeURIComponent(row.slug))
