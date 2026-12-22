@@ -5,7 +5,7 @@ import {Services} from './Services'
 import {profiles} from "@shared/model"
 import type {Service} from '@shared/model'
 import type {Branch,Employee} from '@shared/team'
-type Org={branches:Branch[],id:number,owner:string,email:string,company:string,biz:number,yandex_login?:string|null,yandex_first_name?:string|null,yandex_last_name?:string|null,yandex_sex?:string|null,yandex_phone?:string|null,yandex_avatar?:string|null,yandex_email?:string|null,blocked:number,paused:number,enabled:number,team:Employee[],catalog:Service[],visits:number}
+type Org={billing:{balanceKop:number,debtKop:number,nextChargeAt:number,overdue:boolean,currency:'RUB'},branches:Branch[],id:number,owner:string,email:string,company:string,biz:number,yandex_login?:string|null,yandex_first_name?:string|null,yandex_last_name?:string|null,yandex_sex?:string|null,yandex_phone?:string|null,yandex_avatar?:string|null,yandex_email?:string|null,blocked:number,paused:number,enabled:number,team:Employee[],catalog:Service[],visits:number}
 type Data={orgs:Org[],email:string,log:{stamp:number,id:number,event:string,detail:string}[]}
 import {Layers,Crown} from 'lucide-react'
 import {CeoPanel} from './Ceo'
@@ -87,11 +87,11 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  </main></div>
  {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>
  {['Владелец','Организация'].includes(modal)?<>
- {modal==='Организация'&&<form className="rateAssign" onSubmit={e=>{
+ {modal==='Организация'&&<><div className="rateAssign"><b>Виртуальный баланс</b><h3>{(o.billing.balanceKop/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</h3>{o.billing.debtKop>0&&<p role="alert">Задолженность: {(o.billing.debtKop/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</p>}<form onSubmit={e=>{e.preventDefault();const amount=Number(new FormData(e.currentTarget).get('amount'));run(async()=>{await api('billing/topup',{account:o.id,amount});await reload();M('')})}}><label>Пополнить баланс, ₽<input name="amount" type="number" min="0.01" max="10000000" step="0.01" required placeholder="Например, 1500.00"/></label><button className="primary wide" disabled={loading}>Пополнить вручную</button></form><small>Сначала погашается задолженность, остаток зачисляется на баланс.</small></div><form className="rateAssign" onSubmit={e=>{
  e.preventDefault();const plan=new FormData(e.currentTarget).get('plan')
  run(async()=>{await api('subscription',{account:o.id,plan});await reload();M('')})
  }}><label>Тариф организации<select name="plan" defaultValue={o.plan}>{data.pricing.plans.filter(p=>p.status==='active'||p.id===o.plan).map(p=><option key={p.id} disabled={p.status!=='active'} value={p.id}>{p.name} · {p.price} ₽/мес.</option>)}</select></label>
- <small>Лимит команды и доступ к онлайн-записи изменятся сразу.</small><button disabled={loading} className="border wide">Назначить тариф</button></form>}
+ <small>Лимит команды и доступ к онлайн-записи изменятся сразу.</small><button disabled={loading} className="border wide">Назначить тариф</button></form></>}
  <form onSubmit={e=>{e.preventDefault();manage('profile',Object.fromEntries(new FormData(e.currentTarget)))}}>
  <label>Организация<input required name="company" maxLength={60} defaultValue={o.company}/></label>
  <label>Владелец<input required name="owner" maxLength={60} defaultValue={o.owner}/></label>
