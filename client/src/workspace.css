@@ -29,7 +29,10 @@
 .inviteBox input{margin:8px 0;font:13px monospace}
 .personalVisit{margin:12px 0;border-left:4px solid var(--blue)}
 .personalVisit>b{color:var(--blue)}
-.personalVisit h3,.personalVisit p{margin:8px 0 0}\n.personalVisit .visitContact{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}\n.personalVisit .visitContact a{color:var(--blue);text-decoration:none;font-weight:600}\n.personalVisit .visitContact b{color:var(--text);white-space:nowrap}
+.personalVisit h3,.personalVisit p{margin:8px 0 0}
+.personalVisit .visitContact{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.personalVisit .visitContact a{color:var(--blue);text-decoration:none;font-weight:600}
+.personalVisit .visitContact b{color:var(--text);white-space:nowrap}
 .branchChoice{max-width:940px;margin:0 auto 14px;background:white;padding:16px;border:1px solid var(--line);border-radius:14px;overflow-wrap:anywhere}
 .branchChoice label,.branchChoice p{margin:0}
 @media(max-width:1110px){
