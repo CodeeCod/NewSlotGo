@@ -92,6 +92,8 @@ test('owner cannot switch plan when balance is even one kopeck below the monthly
  current.plans.push({...current.plans[0],id:'enterprise',name:'Корпоративный',price:500,status:'active'})
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
  sql.prepare('UPDATE billing_wallets SET balance_kop=49999,debt_kop=0 WHERE account=1')
+ assert.equal((JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document).plans.find((p:any)=>p.id==='enterprise')).price,500)
+ assert.equal(billingSummary(1).balanceKop,49999)
  const result=changeOwnerPlan(1,'enterprise',februaryDue+4)
  assert.equal(result.ok,false)
  assert.equal((result as any).reason,'insufficient_funds')
