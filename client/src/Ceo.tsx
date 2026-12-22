@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react'
 import {Activity,Globe,ShieldCheck,Unplug,RefreshCw,Save} from 'lucide-react'
 import {request} from './Owner'
 
-type Settings={siteUrl:string,siteTitle:string,siteDescription:string,indexingEnabled:boolean,indexBookingPages:boolean,sitemapEnabled:boolean}
+type Settings={siteUrl:string,siteTitle:string,siteDescription:string,indexingEnabled:boolean,indexBookingPages:boolean,sitemapEnabled:boolean,metrikaEnabled:boolean,metrikaCounterId:string,metrikaWebvisor:boolean,metrikaClickmap:boolean,metrikaTrackLinks:boolean,metrikaAccurateTrackBounce:boolean}
 type Host={hostId:string,asciiHostUrl:string}
 type Snapshot={settings:Settings,stats:{organizations:number,publicBookingPages:number,employees:number,appointments:number},webmaster:{connected:boolean,userId:string|null,hostId:string|null}}
 const errorText=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
@@ -36,6 +36,13 @@ export function CeoPanel({token}:{token:string}){
     <button className="danger wide" disabled={busy} onClick={()=>action(disconnect)}><Unplug/>Отключить интеграцию</button>
    </>}
    {report&&<div className="ceoReport"><h3>Сводка Яндекс Вебмастера</h3><pre>{JSON.stringify(report.summary,null,2)}</pre><h3>Популярные поисковые запросы</h3><pre>{JSON.stringify(report.queries,null,2)}</pre></div>}
+  </div>
+  <div className="ceoCard"><h2><Activity/>Яндекс Метрика</h2><p>Подключите счётчик, чтобы собирать статистику посещений публичного сайта и страниц онлайн-записи. Код устанавливается автоматически; кабинет суперадминистратора не отслеживается.</p>
+   {toggle('metrikaEnabled','Включить счётчик Яндекс Метрики')}
+   {field('metrikaCounterId','ID счётчика (только цифры)')}
+   <div className="divider">{toggle('metrikaWebvisor','Вебвизор')}{toggle('metrikaClickmap','Карта кликов')}{toggle('metrikaTrackLinks','Отслеживание внешних ссылок')}{toggle('metrikaAccurateTrackBounce','Точный показатель отказов')}</div>
+   <button className="primary wide" disabled={busy} onClick={()=>action(save)}><Save/>Сохранить настройки Метрики</button>
+   <p>Создайте счётчик в <a href="https://metrika.yandex.ru/" target="_blank" rel="noreferrer">Яндекс Метрике</a>, скопируйте его числовой ID и укажите здесь. Параметры Вебвизора и карты кликов должны быть включены и в настройках самого счётчика.</p>
   </div>
   <p role="status">{busy?'Выполняется запрос…':message}</p>{error&&<p role="alert">{error}</p>}
  </div>
