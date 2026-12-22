@@ -174,7 +174,7 @@ test('employee session survives a full page reload and restores the staff portal
     });
     await current.reload({ waitUntil: 'networkidle' });
     await current.getByRole('heading', { name: 'Мои записи' }).waitFor({ timeout: 10_000 });
-    assert.equal(await current.getByRole('heading', { name: 'Тестовый сотрудник' }).count(), 1);
+    assert.equal(await current.locator('.staffUserMenu').getByText('Тестовый сотрудник', { exact: true }).count(), 1);
     assert.equal(await current.evaluate(() => localStorage.getItem('slotgo_staff_token')), 'staff-session-persistence-test-token');
     assert.equal(await current.getByRole('heading', { name: /онлайн-запись/i }).count(), 0);
   } finally {
