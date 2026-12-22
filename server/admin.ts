@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS admin_sessions(key TEXT PRIMARY KEY,expires INTEGER);
 CREATE TABLE IF NOT EXISTS controls(account INTEGER PRIMARY KEY,blocked INTEGER DEFAULT 0,paused INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY,stamp INTEGER,event TEXT,detail TEXT);
 CREATE TABLE IF NOT EXISTS admin_impersonations(session_key TEXT PRIMARY KEY,admin_key TEXT NOT NULL,account INTEGER NOT NULL,staff INTEGER,role TEXT NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,ended INTEGER);`)
+// Revoke persisted admin and impersonation sessions after a server restart.
+sql.prepare('DELETE FROM sessions WHERE key IN (SELECT session_key FROM admin_impersonations WHERE ended IS NULL)').run()
+sql.prepare('UPDATE admin_impersonations SET ended=? WHERE ended IS NULL').run(Date.now())
+sql.prepare('DELETE FROM admin_sessions').run()
 export function audit(event:string,detail=''){
  sql.prepare('INSERT INTO activity(stamp,event,detail) VALUES(?,?,?)').run(Date.now(),event,detail.slice(0,500))
 }
@@ -72,19 +76,19 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  res.json(true)
  })
  app.post('/api/admin/impersonate',(req,res)=>{
- const p=z.object({account:z.number().int().positive(),role:z.enum(['owner','staff']),staff:z.number().int().positive().optional()}).safeParse(req.body)
- if(!p.success||(p.data.role==='staff'&&!p.data.staff)||(p.data.role==='owner'&&p.data.staff!==undefined)){res.status(400).send('Проверьте пользователя.');return}
- const owner=sql.prepare('SELECT id FROM owners WHERE id=?').get(p.data.account) as {id:number}|undefined
+ const p=z.object({account:z.number().int().positive()}).strict().safeParse(req.body)
+ if(!p.success){res.status(400).send('Укажите владельца организации.');return}
+ const owner=sql.prepare('SELECT id,owner,company FROM owners WHERE id=?').get(p.data.account) as {id:number,owner:string,company:string}|undefined
  if(!owner){res.sendStatus(404);return}
- if(p.data.role==='staff'&&!team(owner.id).some(e=>e.id===p.data.staff)){res.status(404).send('Сотрудник не найден.');return}
- const token=randomBytes(32).toString('hex'),sessionKey=digest(token),expires=Date.now()+Math.min(sessionMs,12*60*60*1000)
+ const adminSession=sql.prepare('SELECT expires FROM admin_sessions WHERE key=? AND expires>?').get(res.locals.adminKey,Date.now()) as {expires:number}|undefined
+ if(!adminSession){res.sendStatus(401);return}
+ const token=randomBytes(32).toString('hex'),sessionKey=digest(token),expires=Math.min(adminSession.expires,Date.now()+12*60*60*1000)
  sql.transaction(()=>{
   sql.prepare('INSERT INTO sessions(key,account,expires) VALUES(?,?,?)').run(sessionKey,owner.id,expires)
-  sql.prepare('INSERT INTO admin_impersonations(session_key,admin_key,account,staff,role,created,expires) VALUES(?,?,?,?,?,?,?)').run(sessionKey,res.locals.adminKey,owner.id,p.data.staff??null,p.data.role,Date.now(),expires)
+  sql.prepare('INSERT INTO admin_impersonations(session_key,admin_key,account,staff,role,created,expires) VALUES(?,?,?,?,?,?,?)').run(sessionKey,res.locals.adminKey,owner.id,null,'owner',Date.now(),expires)
  }).immediate()
- const person=p.data.role==='staff'?team(owner.id).find(e=>e.id===p.data.staff)?.name:'владелец организации'
- audit('Начата имперсонация',`Администратор · ${p.data.role==='staff'?'Сотрудник '+person+' № '+p.data.staff:'Владелец'} · Организация № ${owner.id}`)
- res.json({token,role:p.data.role,account:owner.id,staff:p.data.staff??null,expires})
+ audit('Начата имперсонация',`Администратор · Владелец ${owner.owner} · Организация № ${owner.id} · ${owner.company}`)
+ res.json({token,role:'owner',account:owner.id,staff:null,expires})
  })
  app.post('/api/admin/impersonation/exit',(req,res)=>{
  const token=typeof req.body?.token==='string'?req.body.token:''
