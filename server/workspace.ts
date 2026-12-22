@@ -2,7 +2,7 @@ import type {Express} from 'express'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
-import {avatarDir} from './config'
+import {avatarDir,publicSite} from './config'
 import {z} from 'zod'
 import {randomBytes,createHash,scrypt,timingSafeEqual} from 'node:crypto'
 import {promisify} from 'node:util'
@@ -162,4 +162,77 @@ app.get('/api/staff/agenda',(req,res)=>{
   }))
   res.json({company:user.company,person:{...e,avatar:avatar(user.account,e.id)},location:locations.find(x=>x.id===(e.branch??0)),rows})
  })
+ // Yandex ID OAuth: bind a stable Yandex account to an existing owner or invited staff login.
+ sql.exec(`CREATE TABLE IF NOT EXISTS yandex_auth_states(state TEXT PRIMARY KEY,role TEXT NOT NULL,expires INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS yandex_accounts(provider_id TEXT PRIMARY KEY,role TEXT NOT NULL,account INTEGER NOT NULL,staff INTEGER,email TEXT NOT NULL,linked INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS yandex_registration_grants(token TEXT PRIMARY KEY,provider_id TEXT NOT NULL,email TEXT NOT NULL,owner_name TEXT NOT NULL,expires INTEGER NOT NULL);`)
+ app.get('/api/auth/yandex/start',(req,res)=>{
+  const role=req.query.role
+  const clientId=process.env.YANDEX_CLIENT_ID||''
+  const redirectUri=process.env.YANDEX_REDIRECT_URI||((process.env.SITE_URL||'').replace(/\/$/,'')+'/api/auth/yandex/callback')
+  if(!clientId||!process.env.YANDEX_CLIENT_SECRET||!/^https:\/\//.test(redirectUri)){res.status(503).send('Вход через Yandex ID ещё не настроен.');return}
+  const intent=req.query.intent==='register'?'register':'login'
+  if((role!=='owner'&&role!=='staff')||(intent==='register'&&role!=='owner')){res.sendStatus(400);return}
+  if(intent==='register'&&!publicSite.registration){res.status(403).send('Регистрация новых организаций отключена.');return}
+  const state=randomBytes(32).toString('hex')
+  sql.prepare('DELETE FROM yandex_auth_states WHERE expires<=?').run(Date.now())
+  sql.prepare('INSERT INTO yandex_auth_states(state,role,expires) VALUES(?,?,?)').run(state,intent==='register'?'owner:register':role,Date.now()+10*60_000)
+  const url=new URL('https://oauth.yandex.ru/authorize')
+  url.searchParams.set('response_type','code');url.searchParams.set('client_id',clientId)
+  url.searchParams.set('redirect_uri',redirectUri);url.searchParams.set('state',state)
+  url.searchParams.set('scope','login:info login:email')
+  res.redirect(302,url.toString())
+ })
+ app.get('/api/auth/yandex/callback',async(req,res)=>{
+  const fail=(reason:string)=>res.redirect(302,'/?yandex_error='+encodeURIComponent(reason))
+  const state=typeof req.query.state==='string'?req.query.state:''
+  const code=typeof req.query.code==='string'?req.query.code:''
+  const saved=sql.prepare('SELECT role,expires FROM yandex_auth_states WHERE state=?').get(state) as {role:string,expires:number}|undefined
+  sql.prepare('DELETE FROM yandex_auth_states WHERE state=?').run(state)
+  if(!saved||saved.expires<Date.now()||!code){fail('state');return}
+  try{
+   const clientId=process.env.YANDEX_CLIENT_ID||'',clientSecret=process.env.YANDEX_CLIENT_SECRET||''
+   const redirectUri=process.env.YANDEX_REDIRECT_URI||((process.env.SITE_URL||'').replace(/\/$/,'')+'/api/auth/yandex/callback')
+   const tokenResponse=await fetch('https://oauth.yandex.ru/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code,client_id:clientId,client_secret:clientSecret,redirect_uri:redirectUri})})
+   if(!tokenResponse.ok){fail('token');return}
+   const tokenData=await tokenResponse.json() as {access_token?:string}
+   if(!tokenData.access_token){fail('token');return}
+   const profileResponse=await fetch('https://login.yandex.ru/info?format=json',{headers:{Authorization:'OAuth '+tokenData.access_token}})
+   if(!profileResponse.ok){fail('profile');return}
+   const profile=await profileResponse.json() as {id?:string|number,default_email?:string,emails?:string[],real_name?:string,first_name?:string}
+   const providerId=String(profile.id||''),mail=(profile.default_email||'').trim().toLowerCase()
+   if(!providerId||!mail||!profile.emails?.some(v=>v.toLowerCase()===mail)){fail('email');return}
+   const intent=saved.role==='owner:register'?'register':'login',role=intent==='register'?'owner':saved.role
+   let identity=sql.prepare('SELECT role,account,staff,email FROM yandex_accounts WHERE provider_id=?').get(providerId) as {role:string,account:number,staff:number|null,email:string}|undefined
+   if(identity&&identity.role!==role){fail('role');return}
+   if(!identity&&role==='owner'&&intent==='register'&&!sql.prepare('SELECT 1 FROM owners WHERE email=?').get(mail)){
+    const grant=randomBytes(32).toString('hex')
+    const ownerName=(profile.real_name||profile.first_name||'').trim().slice(0,60)
+    sql.prepare('INSERT INTO yandex_registration_grants(token,provider_id,email,owner_name,expires) VALUES(?,?,?,?,?)').run(hash(grant),providerId,mail,ownerName,Date.now()+15*60_000)
+    res.redirect(302,'/#yandex=register&token='+encodeURIComponent(grant)+'&email='+encodeURIComponent(mail)+'&name='+encodeURIComponent(ownerName));return
+   }
+   if(!identity&&role==='owner'){
+    const owner=sql.prepare('SELECT id FROM owners WHERE email=?').get(mail) as {id:number}|undefined
+    if(!owner||blocked(owner.id)){fail('not-linked');return}
+    identity={role:'owner',account:owner.id,staff:null,email:mail}
+   }else if(!identity&&role==='staff'){
+    const employee=sql.prepare('SELECT account,staff,email FROM staff_login WHERE email=?').get(mail) as {account:number,staff:number,email:string}|undefined
+    if(!employee||blocked(employee.account)||!team(employee.account).some(e=>e.id===employee.staff&&e.active)){fail('not-linked');return}
+    identity={role:'staff',account:employee.account,staff:employee.staff,email:employee.email}
+   }
+   if(!identity){fail('not-linked');return}
+   if(identity.role==='owner'&&(!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(identity.account)||blocked(identity.account))){fail('not-linked');return}
+   if(identity.role==='staff'&&(blocked(identity.account)||!team(identity.account).some(e=>e.id===identity!.staff&&e.active)||!sql.prepare('SELECT 1 FROM staff_login WHERE account=? AND staff=?').get(identity.account,identity.staff))){fail('not-linked');return}
+   sql.prepare('INSERT INTO yandex_accounts(provider_id,role,account,staff,email,linked) VALUES(?,?,?,?,?,?) ON CONFLICT(provider_id) DO UPDATE SET email=excluded.email').run(providerId,identity.role,identity.account,identity.staff,mail,Date.now())
+   const sessionToken=randomBytes(32).toString('hex'),key=hash(sessionToken),expires=Date.now()+12*3600000
+   if(identity.role==='owner'){
+    sql.prepare('INSERT INTO sessions(key,account,expires) VALUES(?,?,?)').run(key,identity.account,expires)
+   }else{
+    sql.prepare('INSERT INTO staff_session(key,account,staff,expires) VALUES(?,?,?,?)').run(key,identity.account,identity.staff,expires)
+   }
+   audit('Вход через Yandex ID',identity.role==='owner'?'№ '+identity.account:'№ '+identity.account+' / сотрудник '+identity.staff)
+   res.redirect(302,'/#yandex='+identity.role+'&token='+encodeURIComponent(sessionToken))
+  }catch(error){console.error('Yandex ID OAuth error',error);fail('server')}
+ })
+
 }

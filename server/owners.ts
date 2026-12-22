@@ -141,6 +141,44 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   res.json({ok:true})
  })
  app.post('/api/account/password/reset',(req,res)=>resetPassword(req,res,'owner'))
+ app.post('/api/account/yandex-register',async(req,res)=>{
+  if(!publicSite.registration){res.status(403).send('Регистрация новых организаций отключена.');return}
+  const parsed=z.object({grantToken:z.string().min(32).max(128),owner:name,company:name,biz:z.number().int().min(0).max(profiles.length-1),plan:z.string().min(1).max(80),revision:z.number().int().nonnegative()}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Заполните имя, название организации, тип бизнеса и тариф.');return}
+  const {grantToken,owner,company,biz,plan,revision}=parsed.data
+  const rates=pricing()
+  const selected=rates.plans.find(x=>x.status==='active'&&x.id===plan)
+  if(!selected||revision!==rates.revision){res.status(409).send('Тарифы изменились. Обновите страницу и выберите тариф.');return}
+  const grant=sql.prepare('SELECT provider_id,email FROM yandex_registration_grants WHERE token=? AND expires>?').get(digest(grantToken),Date.now()) as {provider_id:string,email:string}|undefined
+  if(!grant){res.status(400).send('Ссылка регистрации устарела. Начните регистрацию через Yandex ID заново.');return}
+  const salt=randomBytes(16).toString('hex')
+  const randomPassword=randomBytes(48).toString('hex')
+  const pass=await derive(randomPassword,salt,64) as Buffer
+  const token=randomBytes(32).toString('hex')
+  let account=0
+  try{
+   account=sql.transaction(()=>{
+    const current=sql.prepare('SELECT provider_id,email FROM yandex_registration_grants WHERE token=? AND expires>?').get(digest(grantToken),Date.now()) as {provider_id:string,email:string}|undefined
+    if(!current||current.provider_id!==grant.provider_id||current.email!==grant.email)throw new Error('grant-expired')
+    if(sql.prepare('SELECT 1 FROM owners WHERE email=?').get(current.email))throw new Error('email-exists')
+    const created=sql.prepare('INSERT INTO owners(email,owner,company,biz,salt,pass) VALUES(?,?,?,?,?,?)').run(current.email,owner,company,biz,salt,pass)
+    const id=Number(created.lastInsertRowid)
+    assign(id,selected.id)
+    sql.prepare('INSERT INTO yandex_accounts(provider_id,role,account,staff,email,linked) VALUES(?,?,?,?,?,?)').run(current.provider_id,'owner',id,null,current.email,Date.now())
+    sql.prepare('DELETE FROM yandex_registration_grants WHERE token=?').run(digest(grantToken))
+    sql.prepare('INSERT INTO sessions(key,account,expires) VALUES(?,?,?)').run(digest(token),id,Date.now()+12*3600000)
+    return id
+   }).immediate()
+  }catch(error){
+   if(error instanceof Error&&error.message==='email-exists'){res.status(409).send('Эта почта уже зарегистрирована. Войдите через Yandex ID.');return}
+   if(error instanceof Error&&error.message==='grant-expired'){res.status(400).send('Ссылка регистрации устарела. Начните регистрацию заново.');return}
+   throw error
+  }
+  const row=sql.prepare('SELECT email,owner,company,biz FROM owners WHERE id=?').get(account) as {email:string,owner:string,company:string,biz:number}
+  notify('register',account)
+  audit('Регистрация владельца через Yandex ID','№ '+account)
+  res.json({token,email:row.email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(account),team:team(account),branches:branches(account),catalog:catalog(account,row.biz)})
+ })
  app.post('/api/account/:action',async(req,res)=>{
  const reg=req.params.action==='register'
  if(reg&&!publicSite.registration){res.status(403).send('Регистрация новых организаций отключена.');return}
