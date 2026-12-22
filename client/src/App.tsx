@@ -38,7 +38,8 @@ export default function App(){
    if(a&&u){queryClient.clear();set(u);return}
    queryClient.clear();set(u);preview(false);tab(false);O(!!u);window.scrollTo(0,0)
  }
- return <QueryClientProvider client={queryClient}>{authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div>:owner?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}</QueryClientProvider>
+ const ownerOnly=owner||(!demo&&!!a&&!!a.plan&&!a.plan.options.includes('calendar'))
+ return <QueryClientProvider client={queryClient}>{authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div>:ownerOnly?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}</QueryClientProvider>
 }
 function Calendar({a,manage,home}:{a:Account|null,manage:(s?:boolean)=>void,home:()=>void}){
  const [branch,selectBranch]=state(-1)
