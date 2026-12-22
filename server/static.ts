@@ -14,7 +14,7 @@ export function renderSeoHtml(distPath:string,pathname:string,base=false){
   const escape=(value:string)=>value.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
   const tags='<title>'+escape(settings.siteTitle)+'</title><meta name="description" content="'+escape(settings.siteDescription)+'"><meta name="robots" content="'+robots+'"><link rel="canonical" href="'+escape(canonical)+'">'
   const counterId=String(settings.metrikaCounterId||'')
-  const metrikaEnabled=settings.metrikaEnabled&&!pathname.startsWith(adminEntry.path)&&/^\\d{1,12}$/.test(counterId)
+  const metrikaEnabled=settings.metrikaEnabled&&!pathname.startsWith(adminEntry.path)&&/^[0-9]{1,12}$/.test(counterId)
   const metrikaHead=metrikaEnabled?'<script type="text/javascript">(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r)return}k=e.createElement(t);a=e.getElementsByTagName(t)[0];k.async=1;k.src=r;a.parentNode.insertBefore(k,a)})(window,document,"script","https://mc.yandex.ru/metrika/tag.js","ym");ym('+counterId+',"init",{id:'+counterId+',webvisor:'+Boolean(settings.metrikaWebvisor)+',clickmap:'+Boolean(settings.metrikaClickmap)+',trackLinks:'+Boolean(settings.metrikaTrackLinks)+',accurateTrackBounce:'+Boolean(settings.metrikaAccurateTrackBounce)+'});</script>':''
   const metrikaBody=metrikaEnabled?'<noscript><div><img src="https://mc.yandex.ru/watch/'+counterId+'" style="position:absolute;left:-9999px" alt=""></div></noscript>':''
   let html=fs.readFileSync(path.join(distPath,'index.html'),'utf8')
