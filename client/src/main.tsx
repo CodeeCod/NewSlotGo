@@ -1,4 +1,13 @@
 import { createRoot } from "react-dom/client";
+
+// Register the PWA worker only in secure production contexts.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((error) => {
+      console.warn("SlotGo service worker registration failed", error);
+    });
+  });
+}
 import App from "./App";
 import { ErrorBoundary } from "./ErrorBoundary";
 import "./index.css";
