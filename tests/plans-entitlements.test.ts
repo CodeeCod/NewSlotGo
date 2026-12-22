@@ -75,6 +75,7 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal((await api('/api/private/visits', { ...json({}), headers })).status, 403)
     assert.equal((await api('/api/private/services', { ...json({}), headers })).status, 403)
     assert.equal((await api('/api/private/branches', { ...json({}), headers })).status, 403)
+    assert.equal((await api('/api/private/services', { ...json({ id: -1, name: 'Услуга', price: 100, minutes: 30, active: true, branchIds: [2] }), headers })).status, 403)
     assert.equal((await api('/api/private/load?from=2026-12-22&to=2026-12-22', { headers })).status, 403)
     assert.equal((await api('/api/private/page', { ...json({ enabled: true }), headers })).status, 403)
   })
