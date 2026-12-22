@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,account INTEGER,expires
 CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY,account INTEGER,profile TEXT);
 CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER,details TEXT);
 CREATE TABLE IF NOT EXISTS booking_idempotency(account INTEGER NOT NULL,key TEXT NOT NULL,request_hash TEXT NOT NULL,response TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(account,key));`)
+const ownerProfileColumns=[['yandex_login','TEXT'],['yandex_first_name','TEXT'],['yandex_last_name','TEXT'],['yandex_sex','TEXT'],['yandex_phone','TEXT'],['yandex_avatar','TEXT'],['yandex_email','TEXT']] as const
+const existingOwnerColumns=sql.prepare('PRAGMA table_info(owners)').all() as {name:string}[]
+for(const [column,type] of ownerProfileColumns)if(!existingOwnerColumns.some(c=>c.name===column))sql.exec('ALTER TABLE owners ADD COLUMN '+column+' '+type)
 function load<T>(table:string,col:string,id:number):T[]{
  return (sql.prepare('SELECT id,'+col+' AS val FROM '+table+' WHERE account=? ORDER BY id').all(id) as any[]).map(r=>({...JSON.parse(r.val),id:r.id}))
 }
@@ -149,20 +152,22 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const rates=pricing()
   const selected=rates.plans.find(x=>x.status==='active'&&x.id===plan)
   if(!selected||revision!==rates.revision){res.status(409).send('Тарифы изменились. Обновите страницу и выберите тариф.');return}
-  const grant=sql.prepare('SELECT provider_id,email FROM yandex_registration_grants WHERE token=? AND expires>?').get(digest(grantToken),Date.now()) as {provider_id:string,email:string}|undefined
+  const grant=sql.prepare('SELECT provider_id,email,profile_json FROM yandex_registration_grants WHERE token=? AND expires>?').get(digest(grantToken),Date.now()) as {provider_id:string,email:string,profile_json:string}|undefined
   if(!grant){res.status(400).send('Ссылка регистрации устарела. Начните регистрацию через Yandex ID заново.');return}
   const salt=randomBytes(16).toString('hex')
   const randomPassword=randomBytes(48).toString('hex')
   const pass=await derive(randomPassword,salt,64) as Buffer
   const token=randomBytes(32).toString('hex')
+  const profile=JSON.parse(grant.profile_json||'{}') as {login?:string|null,firstName?:string|null,lastName?:string|null,sex?:string|null,phone?:string|null,avatar?:string|null,email?:string|null}
   let account=0
   try{
    account=sql.transaction(()=>{
-    const current=sql.prepare('SELECT provider_id,email FROM yandex_registration_grants WHERE token=? AND expires>?').get(digest(grantToken),Date.now()) as {provider_id:string,email:string}|undefined
+    const current=sql.prepare('SELECT provider_id,email,profile_json FROM yandex_registration_grants WHERE token=? AND expires>?').get(digest(grantToken),Date.now()) as {provider_id:string,email:string,profile_json:string}|undefined
     if(!current||current.provider_id!==grant.provider_id||current.email!==grant.email)throw new Error('grant-expired')
     if(sql.prepare('SELECT 1 FROM owners WHERE email=?').get(current.email))throw new Error('email-exists')
     const created=sql.prepare('INSERT INTO owners(email,owner,company,biz,salt,pass) VALUES(?,?,?,?,?,?)').run(current.email,owner,company,biz,salt,pass)
     const id=Number(created.lastInsertRowid)
+    sql.prepare('UPDATE owners SET yandex_login=?,yandex_first_name=?,yandex_last_name=?,yandex_sex=?,yandex_phone=?,yandex_avatar=?,yandex_email=? WHERE id=?').run(profile.login||null,profile.firstName||null,profile.lastName||null,profile.sex||null,profile.phone||null,profile.avatar||null,profile.email||current.email,id)
     assign(id,selected.id)
     sql.prepare('INSERT INTO yandex_accounts(provider_id,role,account,staff,email,linked) VALUES(?,?,?,?,?,?)').run(current.provider_id,'owner',id,null,current.email,Date.now())
     sql.prepare('DELETE FROM yandex_registration_grants WHERE token=?').run(digest(grantToken))
@@ -176,7 +181,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   }
   const row=sql.prepare('SELECT email,owner,company,biz FROM owners WHERE id=?').get(account) as {email:string,owner:string,company:string,biz:number}
   notify('register',account)
-  audit('Регистрация владельца через Yandex ID','№ '+account)
+  audit('Регистрация владельца через Yandex ID',`№ ${account} · Имя: ${[row.owner].filter(Boolean).join(' ')} · Логин: ${profile.login||'—'} · Телефон: ${profile.phone||'—'} · Пол: ${profile.sex||'—'} · Email: ${profile.email||row.email}`)
   res.json({token,email:row.email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(account),team:team(account),branches:branches(account),catalog:catalog(account,row.biz)})
  })
  app.post('/api/account/:action',async(req,res)=>{
@@ -217,7 +222,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  })
  app.get('/api/private/me',(_,res)=>{
  const id=res.locals.id
- const owner=sql.prepare('SELECT email,owner,company,biz FROM owners WHERE id=?').get(id) as {email:string,owner:string,company:string,biz:number}|undefined
+ const owner=sql.prepare('SELECT email,owner,company,biz,yandex_login,yandex_first_name,yandex_last_name,yandex_sex,yandex_phone,yandex_avatar,yandex_email FROM owners WHERE id=?').get(id) as any
  if(!owner){res.sendStatus(401);return}
  res.json({...owner,plan:assignedPlan(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
  })
