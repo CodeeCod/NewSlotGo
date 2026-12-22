@@ -11,6 +11,7 @@ import {adminRoutes,access,audit} from './admin'
 import {notify,enqueueNotification} from './mail'
 import {publicSite} from './config'
 import {assign,assignedPlan,hasOption,pricing} from './plans'
+import {ensureWallet,billingSummary,ledger} from './billing'
 import {time} from '../shared/model'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
@@ -77,9 +78,10 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   sql.transaction(()=>{sql.prepare('INSERT OR IGNORE INTO booking_page_aliases(slug,account) VALUES(?,?)').run(old,id);sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(next,id)})()
   row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
  }
+ const billingPaused=billingSummary(id).overdue
  const restricted=!assignedPlan(id).online||!hasOption(id,'calendar')
- const paused=!!access(id).paused||restricted
- return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted}
+ const paused=!!access(id).paused||restricted||billingPaused
+ return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted,billingPaused}
  }
  function available(id:number,biz:number,day:string,staff:number,service:number){
  const items=catalog(id,biz),s=items[service],employee=team(id).find(e=>e.id===staff)
@@ -94,7 +96,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }
  app.use('/api/book/:slug',(req,res,next)=>{
  const org=sql.prepare('SELECT id,company,biz FROM owners JOIN booking_pages ON account=id WHERE (slug=? OR EXISTS (SELECT 1 FROM booking_page_aliases a WHERE a.account=owners.id AND a.slug=?)) AND enabled=1').get(req.params.slug,req.params.slug)
- if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online||!hasOption((org as any).id,'calendar')){res.status(404).send('Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
+ if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online||!hasOption((org as any).id,'calendar')||billingSummary((org as any).id).overdue){res.status(404).send('Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
  res.locals.org=org;next()
  })
  app.get('/api/book/:slug',(_,res)=>{
@@ -169,6 +171,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
     const id=Number(created.lastInsertRowid)
     sql.prepare('UPDATE owners SET yandex_login=?,yandex_first_name=?,yandex_last_name=?,yandex_sex=?,yandex_phone=?,yandex_avatar=?,yandex_email=? WHERE id=?').run(profile.login||null,profile.firstName||null,profile.lastName||null,profile.sex||null,profile.phone||null,profile.avatar||null,profile.email||current.email,id)
     assign(id,selected.id)
+    ensureWallet(id)
     sql.prepare('INSERT INTO yandex_accounts(provider_id,role,account,staff,email,linked) VALUES(?,?,?,?,?,?)').run(current.provider_id,'owner',id,null,current.email,Date.now())
     sql.prepare('DELETE FROM yandex_registration_grants WHERE token=?').run(digest(grantToken))
     sql.prepare('INSERT INTO sessions(key,account,expires) VALUES(?,?,?)').run(digest(token),id,Date.now()+12*3600000)
@@ -182,7 +185,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const row=sql.prepare('SELECT email,owner,company,biz FROM owners WHERE id=?').get(account) as {email:string,owner:string,company:string,biz:number}
   notify('register',account)
   audit('Регистрация владельца через Yandex ID',`№ ${account} · Имя: ${[row.owner].filter(Boolean).join(' ')} · Логин: ${profile.login||'—'} · Телефон: ${profile.phone||'—'} · Пол: ${profile.sex||'—'} · Email: ${profile.email||row.email}`)
-  res.json({token,email:row.email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(account),team:team(account),branches:branches(account),catalog:catalog(account,row.biz)})
+  res.json({token,email:row.email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(account),billing:billingSummary(account),team:team(account),branches:branches(account),catalog:catalog(account,row.biz)})
  })
  app.post('/api/account/:action',async(req,res)=>{
  const reg=req.params.action==='register'
@@ -201,7 +204,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!plan||req.body.revision!==undefined&&Number(req.body.revision)!==rates.revision){res.status(409).send('Тарифы изменились. Обновите страницу и выберите тариф.');return}
  const created=sql.transaction(()=>{
  const result=sql.prepare('INSERT OR IGNORE INTO owners(email,owner,company,biz,salt,pass) VALUES(?,?,?,?,?,?)').run(email,owner,company,biz,salt,pass)
- if(result.changes)assign(Number(result.lastInsertRowid),plan.id)
+ if(result.changes){assign(Number(result.lastInsertRowid),plan.id);ensureWallet(Number(result.lastInsertRowid))}
  return result.changes
  })()
  if(!created){res.status(409).send('Эта почта уже зарегистрирована. Войдите в кабинет.');return}
@@ -212,7 +215,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const token=randomBytes(32).toString('hex')
  sql.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),row.id,Date.now()+12*3600000)
  audit('Вход владельца','№ '+row.id)
- res.json({token,email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(row.id),team:team(row.id),branches:branches(row.id),catalog:catalog(row.id,row.biz)})
+ res.json({token,email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(row.id),billing:billingSummary(row.id),team:team(row.id),branches:branches(row.id),catalog:catalog(row.id,row.biz)})
  })
  app.use('/api/private',(req,res,next)=>{
  const key=digest(req.get('X-Slot')||''),now=Date.now()
@@ -227,11 +230,12 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.originalUrl} · HTTP ${res.statusCode}`)})
  next()
  })
+ app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id)})})
  app.get('/api/private/me',(_,res)=>{
  const id=res.locals.id
  const owner=sql.prepare('SELECT email,owner,company,biz,yandex_login,yandex_first_name,yandex_last_name,yandex_sex,yandex_phone,yandex_avatar,yandex_email FROM owners WHERE id=?').get(id) as any
  if(!owner){res.sendStatus(401);return}
- res.json({...owner,plan:assignedPlan(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
+ res.json({...owner,plan:assignedPlan(id),billing:billingSummary(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
  })
  app.post('/api/private/password',async(req,res)=>{
  const parsed=z.object({currentPassword:z.string().min(1).max(128),password:z.string().min(8).max(128)}).safeParse(req.body)

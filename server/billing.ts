@@ -1,0 +1,88 @@
+import type {Express} from 'express'
+import {z} from 'zod'
+import {sql} from './storage'
+import {assignedPlan} from './plans'
+
+sql.exec(`CREATE TABLE IF NOT EXISTS billing_wallets(
+ account INTEGER PRIMARY KEY REFERENCES owners(id), balance_kop INTEGER NOT NULL DEFAULT 0,
+ debt_kop INTEGER NOT NULL DEFAULT 0, next_charge_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS billing_ledger(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, amount_kop INTEGER NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('topup','charge','debt','debt_payment')),
+ description TEXT NOT NULL, period TEXT, actor TEXT, created_at INTEGER NOT NULL,
+ UNIQUE(account,kind,period)
+);`)
+
+const addMonth=(stamp:number)=>{const d=new Date(stamp);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+1);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return d.getTime()}
+export function ensureWallet(account:number,now=Date.now()){
+ sql.prepare('INSERT OR IGNORE INTO billing_wallets(account,balance_kop,debt_kop,next_charge_at,updated_at) VALUES(?,0,0,?,?)').run(account,addMonth(now),now)
+}
+export function billingSummary(account:number){
+ ensureWallet(account)
+ const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at FROM billing_wallets WHERE account=?').get(account) as any
+ return {balanceKop:wallet.balance_kop,debtKop:wallet.debt_kop,nextChargeAt:wallet.next_charge_at,overdue:wallet.debt_kop>0,currency:'RUB'}
+}
+export function ledger(account:number){
+ ensureWallet(account)
+ return sql.prepare('SELECT id,amount_kop AS amountKop,kind,description,period,actor,created_at AS createdAt FROM billing_ledger WHERE account=? ORDER BY id DESC LIMIT 100').all(account)
+}
+export function processDueSubscriptions(now=Date.now()){
+ const existing=sql.prepare('SELECT id FROM owners WHERE id NOT IN (SELECT account FROM billing_wallets)').all() as {id:number}[]
+ for(const row of existing)ensureWallet(row.id,now)
+ const accounts=sql.prepare('SELECT account FROM billing_wallets WHERE next_charge_at<=?').all(now) as {account:number}[]
+ let charged=0,debts=0
+ for(const {account} of accounts){
+  const result=sql.transaction(()=>{
+   const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at FROM billing_wallets WHERE account=?').get(account) as any
+   if(!wallet||wallet.next_charge_at>now)return
+   let due=wallet.next_charge_at,balance=wallet.balance_kop,debt=wallet.debt_kop
+   while(due<=now){
+    const period=new Date(due).toISOString().slice(0,7)
+    const price=assignedPlan(account).price*100
+    if(price>0){
+     const paid=Math.min(balance,price),missing=price-paid
+     if(paid>0){
+      balance-=paid;charged++
+      sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'charge',?,?,?)").run(account,-paid,'Абонентская плата · '+assignedPlan(account).name,period,now)
+     }
+     if(missing>0){
+      debt+=missing;debts++
+      sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'debt',?,?,?)").run(account,missing,'Задолженность · '+assignedPlan(account).name,period,now)
+     }
+    }
+    due=addMonth(due)
+   }
+   sql.prepare('UPDATE billing_wallets SET balance_kop=?,debt_kop=?,next_charge_at=?,updated_at=? WHERE account=?').run(balance,debt,due,now,account)
+  }).immediate()
+ }
+ return {charged,debts,processed:accounts.length}
+}
+export function credit(account:number,amountKop:number,actor:string,now=Date.now()){
+ ensureWallet(account,now)
+ return sql.transaction(()=>{
+  const wallet=sql.prepare('SELECT balance_kop,debt_kop FROM billing_wallets WHERE account=?').get(account) as any
+  const debtPayment=Math.min(wallet.debt_kop,amountKop),balanceCredit=amountKop-debtPayment
+  sql.prepare('UPDATE billing_wallets SET balance_kop=balance_kop+?,debt_kop=debt_kop-?,updated_at=? WHERE account=?').run(balanceCredit,debtPayment,now,account)
+  sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,actor,created_at) VALUES(?,?,'topup',?,?,?)").run(account,amountKop,'Ручное пополнение баланса',actor,now)
+  if(debtPayment)sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,actor,created_at) VALUES(?,?,'debt_payment',?,?,?)").run(account,-debtPayment,'Погашение задолженности',actor,now)
+  return billingSummary(account)
+ }).immediate()
+}
+const topupSchema=z.object({account:z.number().int().positive(),amount:z.number().finite().min(0.01).max(10000000)})
+export function billingRoutes(app:Express,audit:(event:string,detail:string)=>void){
+ app.get('/api/admin/billing/:account',(req,res)=>{
+  const account=Number(req.params.account)
+  if(!Number.isSafeInteger(account)||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)){res.sendStatus(404);return}
+  res.json({wallet:billingSummary(account),ledger:ledger(account)})
+ })
+ app.post('/api/admin/billing/topup',(req,res)=>{
+  const p=topupSchema.safeParse(req.body)
+  if(!p.success||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(p.data?.account)){res.status(400).send('Укажите организацию и сумму пополнения в рублях.');return}
+  const actor=(sql.prepare('SELECT email FROM platform_admin WHERE id=1').get() as {email:string}|undefined)?.email||'Суперадминистратор'
+  const result=credit(p.data.account,Math.round(p.data.amount*100),actor)
+  audit('Пополнен виртуальный баланс',`Организация № ${p.data.account} · +${(Math.round(p.data.amount*100)/100).toFixed(2)} ₽`)
+  res.json({wallet:result,ledger:ledger(p.data.account)})
+ })
+}
+setInterval(()=>{try{processDueSubscriptions()}catch(error){console.error('Subscription billing failed',error)}},60_000).unref()
