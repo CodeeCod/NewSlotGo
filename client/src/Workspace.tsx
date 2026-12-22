@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {ArrowLeft,ChevronLeft,ChevronRight,MapPin,Plus,RefreshCw,X} from 'lucide-react'
+import {ArrowLeft,CalendarDays,ChevronDown,ChevronLeft,ChevronRight,CircleHelp,Clock3,LogOut,MapPin,Phone,Plus,RefreshCw,Scissors,UserRound,X} from 'lucide-react'
 import type {Account,Branch,Employee,LoadRow} from '@shared/team'
 import {today,shift,time} from '@shared/model'
 import {request} from './Owner'
@@ -81,37 +81,71 @@ export function StaffPortal({back}:{back:()=>void}){
  const recoveryToken=new URLSearchParams(window.location.search).get('token')||''
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexToken=yandexParams.get('yandex')==='staff'?yandexParams.get('token')||'':''
  const [token,session]=useState(()=>yandexToken||localStorage.getItem('slotgo_staff_token')||''),[first,toggle]=useState(false),[day,D]=useState(today),[data,set]=useState<Agenda>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0)
+ const [view,V]=useState<'agenda'|'profile'>('agenda'),[profileMenu,PM]=useState(false),[page,P]=useState(0),[expanded,E]=useState<number|null>(null)
+ const weekStart=(value:string)=>{const d=new Date(value+'T00:00:00Z');return shift(value,-((d.getUTCDay()+6)%7))}
+ const days=Array.from({length:7},(_,i)=>shift(weekStart(day),i))
+ const dateLabel=(value:string,options:Intl.DateTimeFormatOptions={day:'2-digit',month:'2-digit'})=>new Intl.DateTimeFormat('ru-RU',{...options,timeZone:'UTC'}).format(new Date(value+'T00:00:00Z'))
+ const rangeLabel=dateLabel(days[0],{day:'2-digit',month:'2-digit',year:'numeric'})+' – '+dateLabel(days[6],{day:'2-digit',month:'2-digit',year:'numeric'})
  useEffect(()=>{if(yandexToken){localStorage.setItem('slotgo_staff_token',yandexToken);window.history.replaceState({},'',window.location.pathname+window.location.search)}},[yandexToken])
  useEffect(()=>{
   if(!token||!day)return
   let live=true
-  const load=()=>request('staff/agenda?day='+day,token).then(d=>{if(live){set(d);fail('')}}).catch(e=>{if(live){set(undefined);fail(message(e));if(e.status===401){localStorage.removeItem('slotgo_staff_token');session('')}}})
+  const load=()=>Promise.all(days.map(d=>request('staff/agenda?day='+d,token))).then(results=>{
+   if(live){const firstDay=results[0];set({...firstDay,rows:results.flatMap((result,i)=>result.rows.map((row:any)=>({...row,date:days[i]}))).sort((a:any,b:any)=>a.start-b.start)});fail('')}
+  }).catch(e=>{if(live){set(undefined);fail(message(e));if(e.status===401){localStorage.removeItem('slotgo_staff_token');session('')}}})
   load();const interval=setInterval(load,30000)
   return ()=>{live=false;clearInterval(interval)}
  },[token,day,rev])
  async function uploadMyAvatar(file:File){
- if(file.size>3*1024*1024||!['image/png','image/jpeg','image/webp'].includes(file.type)){fail('Выберите PNG, JPEG или WebP размером до 3 МБ.');return}
- const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Не удалось прочитать файл.'));reader.readAsDataURL(file)})
- wait(true);fail('');try{const result=await request('staff/avatar',token,{image});set(current=>current?{...current,person:{...current.person,avatar:result.avatar}}:current)}catch(e){fail(message(e))}finally{wait(false)}
-}
- function go(d:string){set(undefined);D(d)}
+  if(file.size>3*1024*1024||!['image/png','image/jpeg','image/webp'].includes(file.type)){fail('Выберите PNG, JPEG или WebP размером до 3 МБ.');return}
+  const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Не удалось прочитать файл.'));reader.readAsDataURL(file)})
+  wait(true);fail('');try{const result=await request('staff/avatar',token,{image});set(current=>current?{...current,person:{...current.person,avatar:result.avatar}}:current)}catch(e){fail(message(e))}finally{wait(false)}
+ }
+ async function logout(){try{await request('staff/logout',token,{})}finally{localStorage.removeItem('slotgo_staff_token');session('');set(undefined);back()}}
+ function go(d:string){D(d);P(0);E(null)}
+ const visibleRows=(data?.rows||[]).slice(page*5,page*5+5),pages=Math.max(1,Math.ceil((data?.rows.length||0)/5))
+ const initials=data?.person.name.trim().split(/\\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()
  if(!token)return <div className="owner auth"><header><Brand/><button onClick={back}><ArrowLeft/>Назад</button></header><article>
- <h1>{recoveryToken?'Новый пароль':'Кабинет сотрудника'}</h1>{!recoveryToken&&<div className="toggle">{['Вход','Первый вход'].map((s,i)=><button key={s} className={first===!!i?'on':''} onClick={()=>{toggle(!!i);fail('')}}>{s}</button>)}</div>}
- <form key={String(first)+recoveryToken} onSubmit={async e=>{
-  e.preventDefault();wait(true);fail('')
-  try{const data=Object.fromEntries(new FormData(e.currentTarget));if(recoveryToken){await request('staff/password/reset','',{...data,token:recoveryToken});fail('Пароль изменён. Войдите с новым паролем.');window.history.replaceState({},'',window.location.pathname);return}const r=await request('staff/login','',data);localStorage.setItem('slotgo_staff_token',r.token);session(r.token);D(today())}catch(e){fail(message(e))}finally{wait(false)}
- }}>
- <label>Почта сотрудника<input type="email" name="email" autoComplete="email" required/></label>
- {!recoveryToken&&first&&<label>Код от владельца<input required name="code" autoComplete="off"/></label>}
- <label>{recoveryToken?'Новый пароль':first?'Придумайте пароль':'Пароль'}<input type="password" required minLength={8} maxLength={128} name="password" autoComplete={first?'new-password':'current-password'} placeholder="Не менее 8 символов"/></label>
- {error&&<p role="alert">{error}</p>}<button disabled={busy} className="primary wide">{recoveryToken?'Сохранить пароль':first?'Активировать кабинет':'Войти'}</button>
- <small>Для первого входа получите одноразовый код у владельца.</small></form>{!recoveryToken&&<button type="button" className="border wide" onClick={()=>window.location.assign('/api/auth/yandex/start?role=staff')}>Войти через Yandex ID</button>}{!first&&!recoveryToken&&<button className="link wide" onClick={()=>{const email=(document.querySelector('.owner.auth input[name=email]') as HTMLInputElement)?.value||'';wait(true);fail('');request('staff/password/request','',{email}).then(()=>fail('Если адрес привязан к активному кабинету, письмо со ссылкой отправлено.')).catch(e=>fail(message(e))).finally(()=>wait(false))}}>Забыли пароль?</button>}</article></div>
- return <div className="owner"><header><Brand/><button className="logout" onClick={async()=>{try{await request('staff/logout',token,{})}finally{localStorage.removeItem('slotgo_staff_token');session('');set(undefined);back()}}}>Выйти</button></header>
- <div className="myAgenda"><div className="row"><h1>Мои записи</h1><button onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button></div>
- <div className="daySelect"><button aria-label="Вчера" disabled={!day} onClick={()=>go(shift(day,-1))}><ChevronLeft/></button><input type="date" aria-label="День" value={day} onChange={e=>go(e.target.value)}/><button aria-label="Завтра" disabled={!day} onClick={()=>go(shift(day,1))}><ChevronRight/></button><button className="border" onClick={()=>{D(today());R(rev+1)}}>Сегодня</button></div>
- {error?<p role="alert">{error}</p>:!data?<p>{day?'Загрузка…':'Выберите дату'}</p>:<>
- <div className="workCard staffProfile"><div className="staffProfileHeading">{data.person.avatar?<img className="staffPortalAvatar" src={data.person.avatar} alt="Аватар"/>:<span className="staffPortalAvatar staffPortalPlaceholder">{data.person.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()}</span>}<div><h2>{data.person.name}</h2><label className="avatarUpload">Изменить фото<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event=>{const file=event.target.files?.[0];if(file)uploadMyAvatar(file);event.target.value=''}}/></label></div></div><p>{data.company} · {data.location.name} · {data.location.address}</p><b>{week.filter((_,i)=>data.person.days.includes(i)).join(', ')} · {time(data.person.from)} – {time(data.person.to)} МСК</b></div>
- <h3>Визитов: {data.rows.length} · {hours(data.rows.reduce((s,r)=>s+r.minutes,0))}</h3>
- {data.rows.map(v=><div key={v.id} className="workCard personalVisit"><b>{time(v.start)} – {time(v.start+v.minutes)}</b><h3>{v.service}</h3><p>{v.name} · {v.branch}</p><p className="visitContact"><a href={'tel:'+v.phone}>{v.phone}</a><b>{v.price.toLocaleString('ru-RU')} ₽</b></p>{v.detail&&<p>{v.detail}</p>}</div>)}
- {!data.rows.length&&<p>На этот день записей нет.</p>}</>}</div></div>
+  <h1>{recoveryToken?'Новый пароль':'Кабинет сотрудника'}</h1>{!recoveryToken&&<div className="toggle">{['Вход','Первый вход'].map((s,i)=><button key={s} className={first===!!i?'on':''} onClick={()=>{toggle(!!i);fail('')}}>{s}</button>)}</div>}
+  <form key={String(first)+recoveryToken} onSubmit={async e=>{
+   e.preventDefault();wait(true);fail('')
+   try{const values=Object.fromEntries(new FormData(e.currentTarget));if(recoveryToken){await request('staff/password/reset','',{...values,token:recoveryToken});fail('Пароль изменён. Войдите с новым паролем.');window.history.replaceState({},'',window.location.pathname);return}const r=await request('staff/login','',values);localStorage.setItem('slotgo_staff_token',r.token);session(r.token);D(today())}catch(e){fail(message(e))}finally{wait(false)}
+  }}>
+   <label>Почта сотрудника<input type="email" name="email" autoComplete="email" required/></label>
+   {!recoveryToken&&first&&<label>Код от владельца<input required name="code" autoComplete="off"/></label>}
+   <label>{recoveryToken?'Новый пароль':first?'Придумайте пароль':'Пароль'}<input type="password" required minLength={8} maxLength={128} name="password" autoComplete={first?'new-password':'current-password'} placeholder="Не менее 8 символов"/></label>
+   {error&&<p role="alert">{error}</p>}<button disabled={busy} className="primary wide">{recoveryToken?'Сохранить пароль':first?'Активировать кабинет':'Войти'}</button>
+   <small>Для первого входа получите одноразовый код у владельца.</small></form>{!recoveryToken&&<button type="button" className="border wide" onClick={()=>window.location.assign('/api/auth/yandex/start?role=staff')}>Войти через Yandex ID</button>}{!first&&!recoveryToken&&<button className="link wide" onClick={()=>{const email=(document.querySelector('.owner.auth input[name=email]') as HTMLInputElement)?.value||'';wait(true);fail('');request('staff/password/request','',{email}).then(()=>fail('Если адрес привязан к активному кабинету, письмо со ссылкой отправлено.')).catch(e=>fail(message(e))).finally(()=>wait(false))}}>Забыли пароль?</button>}</article></div>
+ return <div className="staffPortal">
+  <header className="staffTopbar"><Brand/><button className="staffUserMenu" onClick={()=>PM(!profileMenu)} aria-expanded={profileMenu}>
+   {data?.person.avatar?<img src={data.person.avatar} alt=""/>:<span className="staffTopAvatar">{initials||'С'}</span>}
+   <span><b>{data?.person.name||'Сотрудник'}</b><small>Сотрудник</small></span><ChevronDown size={18}/>
+  </button>{profileMenu&&<div className="staffDropdown"><button onClick={()=>{V('profile');PM(false)}}><UserRound/>Профиль</button><button onClick={logout}><LogOut/>Выйти</button></div>}</header>
+  <aside className="staffSidebar">
+   <nav><button className={view==='agenda'?'active':''} onClick={()=>V('agenda')}><CalendarDays/>Мои записи</button><button className={view==='profile'?'active':''} onClick={()=>V('profile')}><UserRound/>Профиль</button><button onClick={logout}><LogOut/>Выход</button></nav>
+   <div className="staffHelp"><CircleHelp/><b>Нужна помощь?</b><span>Обратитесь<br/>к владельцу салона</span></div>
+  </aside>
+  <main className="staffMain">
+   {view==='profile'?<section className="staffProfilePage"><h1>Профиль</h1>{data?<div className="staffProfileCard">
+    <div className="staffProfileHeading">{data.person.avatar?<img className="staffPortalAvatar" src={data.person.avatar} alt="Аватар"/>:<span className="staffPortalAvatar staffPortalPlaceholder">{initials}</span>}<div><h2>{data.person.name}</h2><label className="avatarUpload">Изменить фото<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event=>{const file=event.target.files?.[0];if(file)uploadMyAvatar(file);event.target.value=''}}/></label></div></div>
+    <div className="staffProfileFields"><div><small>Организация</small><b>{data.company}</b></div><div><small>Филиал</small><b>{data.location.name}</b></div><div><small>Адрес</small><b>{data.location.address||'Не указан'}</b></div><div><small>Рабочие дни</small><b>{week.filter((_,i)=>data.person.days.includes(i)).join(', ')||'Не заданы'}</b></div><div><small>График</small><b>{time(data.person.from)} – {time(data.person.to)} МСК</b></div></div>
+   </div>:<p>Загрузка профиля…</p>}</section>:<section className="staffAgendaPage">
+    <div className="staffPageHeading"><h1>Мои записи</h1><label className="staffDateRange"><CalendarDays/><span>{rangeLabel}</span><input aria-label="Выбрать неделю" type="date" value={day} onChange={e=>go(e.target.value)}/><ChevronDown/></label></div>
+    <div className="staffWeekNav"><button aria-label="Предыдущая неделя" onClick={()=>go(shift(day,-7))}><ChevronLeft/></button><button onClick={()=>go(today())}>Сегодня</button><button aria-label="Следующая неделя" onClick={()=>go(shift(day,7))}><ChevronRight/></button><button className="staffRefresh" onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button></div>
+    {error?<p role="alert">{error}</p>:!data?<p>Загрузка записей…</p>:<>
+     <div className="staffWeekSummary"><b>{data.rows.length}</b><span>записей за неделю</span><i/> <b>{data.rows.reduce((sum,r)=>sum+r.price,0).toLocaleString('ru-RU')} ₽</b><span>сумма услуг</span></div>
+     <div className="staffVisitList">{visibleRows.map(v=><article key={v.id+'-'+v.date} className="staffVisitCard">
+      <div className="staffClient"><span className="staffClientAvatar">{v.name.trim().split(/\\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()}</span><div><b>{v.name}</b><a href={'tel:'+v.phone}><Phone size={15}/>{v.phone}</a></div></div>
+      <div className="staffService"><Scissors/><div><b>{v.service}</b><span>{v.detail||'Услуга'}</span><strong>{v.price.toLocaleString('ru-RU')} ₽</strong></div></div>
+      <div className="staffVisitWhen"><span><Clock3/>{dateLabel(v.date,{day:'2-digit',month:'2-digit',year:'numeric'})}, {time(v.start)}</span><span><MapPin/>{v.branch}</span></div>
+      <button className="staffDetails" aria-expanded={expanded===v.id} onClick={()=>E(expanded===v.id?null:v.id)}>{expanded===v.id?'Скрыть':'Подробнее'}</button>
+      {expanded===v.id&&<div className="staffVisitDetails"><b>Длительность:</b> {v.minutes} мин <span>·</span> <b>Клиент:</b> {v.name} <span>·</span> <b>Телефон:</b> {v.phone}</div>}
+     </article>)}</div>
+     {!data.rows.length&&<div className="staffEmpty">На этой неделе записей нет.</div>}
+     {pages>1&&<div className="staffPagination"><button aria-label="Предыдущая страница" disabled={page===0} onClick={()=>P(page-1)}><ChevronLeft/></button>{Array.from({length:pages},(_,i)=><button key={i} className={page===i?'active':''} onClick={()=>P(i)}>{i+1}</button>)}<button aria-label="Следующая страница" disabled={page===pages-1} onClick={()=>P(page+1)}><ChevronRight/></button></div>}
+    </>}
+   </section>}
+   {error&&view==='profile'&&<p role="alert">{error}</p>}
+  </main>
+ </div>
 }
