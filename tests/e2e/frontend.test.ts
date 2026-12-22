@@ -149,3 +149,35 @@ test('owner can register, enter the workspace, open the calendar and log out', a
     await context.close();
   }
 });
+
+
+test('employee session survives a full page reload and restores the staff portal', async () => {
+  const { context, page: current, diagnostics } = await openPage();
+  try {
+    await waitForLanding(current, diagnostics);
+    await current.evaluate(() => localStorage.setItem('slotgo_staff_token', 'staff-session-persistence-test-token'));
+    await current.route('**/api/staff/agenda?*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          company: 'Тестовая организация',
+          person: {
+            id: 1, name: 'Тестовый сотрудник', role: 'Мастер',
+            days: [0, 1, 2, 3, 4], from: 540, to: 1020,
+            active: true, branch: 0,
+          },
+          location: { id: 0, name: 'Основной филиал', address: 'Тестовый адрес', active: true },
+          rows: [],
+        }),
+      });
+    });
+    await current.reload({ waitUntil: 'networkidle' });
+    await current.getByRole('heading', { name: 'Мои записи' }).waitFor({ timeout: 10_000 });
+    assert.equal(await current.getByRole('heading', { name: 'Тестовый сотрудник' }).count(), 1);
+    assert.equal(await current.evaluate(() => localStorage.getItem('slotgo_staff_token')), 'staff-session-persistence-test-token');
+    assert.equal(await current.getByRole('heading', { name: /онлайн-запись/i }).count(), 0);
+  } finally {
+    await context.close();
+  }
+});
