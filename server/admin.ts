@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS admin_requests(code TEXT PRIMARY KEY,email TEXT,salt 
 CREATE TABLE IF NOT EXISTS admin_sessions(key TEXT PRIMARY KEY,expires INTEGER);\nCREATE TABLE IF NOT EXISTS impersonation_sessions(key TEXT PRIMARY KEY,admin_key TEXT NOT NULL,account INTEGER NOT NULL,target_staff INTEGER,expires INTEGER NOT NULL,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS controls(account INTEGER PRIMARY KEY,blocked INTEGER DEFAULT 0,paused INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY,stamp INTEGER,event TEXT,detail TEXT);`)
+// Admin and impersonation sessions are intentionally invalidated after every server restart.
+sql.exec('DELETE FROM impersonation_sessions; DELETE FROM admin_sessions')
 export function audit(event:string,detail=''){
  sql.prepare('INSERT INTO activity(stamp,event,detail) VALUES(?,?,?)').run(Date.now(),event,detail.slice(0,500))
 }
@@ -63,11 +65,24 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  res.locals.adminKey=key;next()
  })
  app.post('/api/admin/logout',(_,res)=>{
+ sql.prepare('DELETE FROM impersonation_sessions WHERE admin_key=?').run(res.locals.adminKey)
  sql.prepare('DELETE FROM admin_sessions WHERE key=?').run(res.locals.adminKey)
  audit('Выход суперадминистратора')
  res.json(true)
  })
- app.post('/api/admin/impersonate',(req,res)=>{\n const p=z.object({account:z.number().int().positive(),staff:z.number().int().positive().optional()}).safeParse(req.body)\n if(!p.success){res.status(400).send('Проверьте пользователя.');return}\n const owner=sql.prepare('SELECT id,owner,company FROM owners WHERE id=?').get(p.data.account) as {id:number,owner:string,company:string}|undefined\n if(!owner){res.sendStatus(404);return}\n let targetName=owner.owner,targetRole='owner'\n if(p.data.staff!==undefined){\n  const member=team(owner.id).find(e=>e.id===p.data.staff)\n  if(!member){res.sendStatus(404);return}\n  targetName=member.name;targetRole='staff'\n }\n const adminSession=sql.prepare('SELECT expires FROM admin_sessions WHERE key=? AND expires>?').get(res.locals.adminKey,Date.now()) as {expires:number}|undefined\n if(!adminSession){res.sendStatus(401);return}\n const token=randomBytes(32).toString('hex'),expires=Math.min(adminSession.expires,Date.now()+12*3600000)\n sql.prepare('INSERT INTO impersonation_sessions(key,admin_key,account,target_staff,expires,created) VALUES(?,?,?,?,?,?)').run(digest(token),res.locals.adminKey,owner.id,p.data.staff??null,expires,Date.now())\n audit('Начат режим impersonation',`Суперадминистратор · ${targetRole==='staff'?'Сотрудник '+p.data.staff+' · ':''}${targetName} · Организация № ${owner.id} · ${owner.company}`)\n res.json({token,role:'owner',targetName,targetRole,company:owner.company,expires})\n })\n app.post('/api/admin/impersonate/exit',(req,res)=>{\n const p=z.object({token:z.string().min(32).max(128)}).safeParse(req.body)\n if(!p.success){res.status(400).send('Сессия impersonation не найдена.');return}\n const result=sql.prepare('DELETE FROM impersonation_sessions WHERE key=? AND admin_key=?').run(digest(p.data.token),res.locals.adminKey)\n if(!result.changes){res.status(404).send('Сессия impersonation уже завершена.');return}\n audit('Завершён режим impersonation','Суперадминистратор')\n res.json({ok:true})\n })\n pricingRoutes(app,audit)
+ app.post('/api/admin/impersonate',(req,res)=>{
+ const p=z.object({account:z.number().int().positive()}).safeParse(req.body)
+ if(!p.success){res.status(400).send('Укажите владельца организации.');return}
+ const owner=sql.prepare('SELECT id,owner,company FROM owners WHERE id=?').get(p.data.account) as {id:number,owner:string,company:string}|undefined
+ if(!owner){res.sendStatus(404);return}
+ const adminSession=sql.prepare('SELECT expires FROM admin_sessions WHERE key=? AND expires>?').get(res.locals.adminKey,Date.now()) as {expires:number}|undefined
+ if(!adminSession){res.sendStatus(401);return}
+ const token=randomBytes(32).toString('hex'),expires=Math.min(adminSession.expires,Date.now()+12*3600000)
+ sql.prepare('INSERT INTO impersonation_sessions(key,admin_key,account,target_staff,expires,created) VALUES(?,?,?,?,?,?)').run(digest(token),res.locals.adminKey,owner.id,null,expires,Date.now())
+ audit('Начат режим impersonation',`Суперадминистратор · Владелец: ${owner.owner} · Организация № ${owner.id} · ${owner.company}`)
+ res.json({token,targetName:owner.owner,company:owner.company,expires})
+ })
+ pricingRoutes(app,audit)
  app.get('/api/admin/data',(_,res)=>{
  const rates=pricing()
  const rows=sql.prepare(`SELECT o.id,o.biz,o.owner,o.company,o.email,o.yandex_login,o.yandex_first_name,o.yandex_last_name,o.yandex_sex,o.yandex_phone,o.yandex_avatar,o.yandex_email,coalesce(c.blocked,0) blocked,coalesce(c.paused,0) paused,
