@@ -44,6 +44,8 @@ test('SEO settings validate HTTPS and publish robots and sitemap',async()=>{
 test('Yandex Metrika validates counter ID and injects configured tracking only on public pages',async()=>{
  const invalid=await api('/api/admin/ceo/settings',{siteUrl:'https://slotgo.example',siteTitle:'SlotGo Platform',siteDescription:'SEO',indexingEnabled:true,indexBookingPages:true,sitemapEnabled:true,metrikaEnabled:true,metrikaCounterId:'abc123',metrikaWebvisor:true,metrikaClickmap:true,metrikaTrackLinks:true,metrikaAccurateTrackBounce:true},auth)
  assert.equal(invalid.status,400)
+ const missingId=await api('/api/admin/ceo/settings',{siteUrl:'https://slotgo.example',siteTitle:'SlotGo Platform',siteDescription:'SEO',indexingEnabled:true,indexBookingPages:true,sitemapEnabled:true,metrikaEnabled:true,metrikaCounterId:'',metrikaWebvisor:true,metrikaClickmap:true,metrikaTrackLinks:true,metrikaAccurateTrackBounce:true},auth)
+ assert.equal(missingId.status,400)
  await writeFile(join(directory,'index.html'),'<!doctype html><html><head><title>SlotGo</title></head><body><div id="root"></div></body></html>')
  const saved=await api('/api/admin/ceo/settings',{siteUrl:'https://slotgo.example',siteTitle:'SlotGo Platform',siteDescription:'SEO',indexingEnabled:true,indexBookingPages:true,sitemapEnabled:true,metrikaEnabled:true,metrikaCounterId:'12345678',metrikaWebvisor:true,metrikaClickmap:true,metrikaTrackLinks:false,metrikaAccurateTrackBounce:true},auth)
  assert.equal(saved.status,200)
