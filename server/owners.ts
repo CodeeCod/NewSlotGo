@@ -78,9 +78,10 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   sql.transaction(()=>{sql.prepare('INSERT OR IGNORE INTO booking_page_aliases(slug,account) VALUES(?,?)').run(old,id);sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(next,id)})()
   row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
  }
- const restricted=!assignedPlan(id).online||!hasOption(id,'calendar')||billingSummary(id).overdue
- const paused=!!access(id).paused||restricted
- return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted}
+ const billingPaused=billingSummary(id).overdue
+ const restricted=!assignedPlan(id).online||!hasOption(id,'calendar')
+ const paused=!!access(id).paused||restricted||billingPaused
+ return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted,billingPaused}
  }
  function available(id:number,biz:number,day:string,staff:number,service:number){
  const items=catalog(id,biz),s=items[service],employee=team(id).find(e=>e.id===staff)
