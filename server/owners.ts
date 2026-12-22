@@ -183,7 +183,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const row=sql.prepare('SELECT email,owner,company,biz FROM owners WHERE id=?').get(account) as {email:string,owner:string,company:string,biz:number}
   notify('register',account)
   audit('Регистрация владельца через Yandex ID',`№ ${account} · Имя: ${[row.owner].filter(Boolean).join(' ')} · Логин: ${profile.login||'—'} · Телефон: ${profile.phone||'—'} · Пол: ${profile.sex||'—'} · Email: ${profile.email||row.email}`)
-  res.json({token,email:row.email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(account),team:team(account),branches:branches(account),catalog:catalog(account,row.biz)})
+  res.json({token,email:row.email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(account),billing:billingSummary(account),team:team(account),branches:branches(account),catalog:catalog(account,row.biz)})
  })
  app.post('/api/account/:action',async(req,res)=>{
  const reg=req.params.action==='register'
@@ -213,7 +213,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const token=randomBytes(32).toString('hex')
  sql.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),row.id,Date.now()+12*3600000)
  audit('Вход владельца','№ '+row.id)
- res.json({token,email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(row.id),team:team(row.id),branches:branches(row.id),catalog:catalog(row.id,row.biz)})
+ res.json({token,email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(row.id),billing:billingSummary(row.id),team:team(row.id),branches:branches(row.id),catalog:catalog(row.id,row.biz)})
  })
  app.use('/api/private',(req,res,next)=>{
  const key=digest(req.get('X-Slot')||''),now=Date.now()
