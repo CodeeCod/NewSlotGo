@@ -37,6 +37,23 @@ export function pushAdminRoutes(app:Express,audit:(event:string,detail?:string)=
 export function pushRoutes(app:Express){
  app.get('/api/push/key',(_q,res)=>{if(!pub()){res.status(503).json({enabled:false});return}res.set('Cache-Control','no-store').json({enabled:true,publicKey:pub()})})
  const auth=(req:Request)=>{const t=req.get('X-Slot')||'',k=hash(t),now=Date.now();if(!t||t.length>256)return null;const o=sql.prepare('SELECT account FROM sessions WHERE key=? AND expires>?').get(k,now) as any;if(o)return {account:o.account,role:'owner' as const,staff:null as number|null};const s=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(k,now) as any;return s?{account:s.account,role:'staff' as const,staff:s.staff}:null}
+ app.post('/api/push/test',async(req,res)=>{
+  const u=auth(req);if(!u){res.sendStatus(401);return}
+  const rows=sql.prepare('SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE account=? AND role=? AND staff IS ? ORDER BY id DESC LIMIT 20').all(u.account,u.role,u.staff) as any[]
+  if(!rows.length){res.status(409).json({sent:0,failed:0,message:'На этом устройстве нет активной Push-подписки.'});return}
+  let sent=0,failed=0
+  for(const row of rows){
+   try{
+    const ok=await deliver({endpoint:row.endpoint,keys:{p256dh:row.p256dh,auth:row.auth}},{title:'Тест SlotGo',body:'Push-уведомления работают на этом устройстве.',url:'/',tag:'slotgo-push-test'})
+    if(ok)sent++
+    else{failed++;sql.prepare('DELETE FROM push_subscriptions WHERE id=?').run(row.id)}
+   }catch(error){
+    failed++;const reason=error instanceof Error?error.message.slice(0,200):'Unknown delivery error'
+    console.warn('[web-push] test delivery failed',{role:u.role,attempt:1,reason})
+   }
+  }
+  res.status(sent?200:502).json({sent,failed,message:sent?'Тестовое уведомление отправлено.':'Push-провайдер не принял уведомление. Проверьте серверный журнал.'})
+ })
  app.get('/api/push/subscription',(req,res)=>{const u=auth(req);if(!u){res.sendStatus(401);return}const rows=sql.prepare('SELECT endpoint,created,updated FROM push_subscriptions WHERE account=? AND role=? AND staff IS ?').all(u.account,u.role,u.staff);res.set('Cache-Control','no-store').json({subscriptions:rows})})
  app.post('/api/push/subscription',(req,res)=>{const u=auth(req);if(!u){res.sendStatus(401);return}const p=req.body?.subscription;if(!p||typeof p.endpoint!=='string'||p.endpoint.length>2048||!p.endpoint.startsWith('https://')||typeof p.keys?.p256dh!=='string'||typeof p.keys?.auth!=='string'){res.status(400).send('Некорректная подписка браузера.');return}if(unb64(p.keys.p256dh).length!==65||unb64(p.keys.auth).length!==16){res.status(400).send('Некорректные ключи подписки.');return}const now=Date.now();sql.prepare('INSERT INTO push_subscriptions(account,role,staff,endpoint,p256dh,auth,created,updated) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET account=excluded.account,role=excluded.role,staff=excluded.staff,p256dh=excluded.p256dh,auth=excluded.auth,updated=excluded.updated').run(u.account,u.role,u.staff,p.endpoint,p.keys.p256dh,p.keys.auth,now,now);res.json({ok:true})})
  app.delete('/api/push/subscription',(req,res)=>{const u=auth(req);if(!u){res.sendStatus(401);return}const endpoint=req.body?.endpoint;if(typeof endpoint!=='string'||endpoint.length>2048){res.sendStatus(400);return}const row=sql.prepare('SELECT id FROM push_subscriptions WHERE account=? AND role=? AND staff IS ? AND endpoint=?').get(u.account,u.role,u.staff,endpoint) as any;if(row){sql.prepare('DELETE FROM push_outbox WHERE subscription=?').run(row.id);sql.prepare('DELETE FROM push_subscriptions WHERE id=?').run(row.id)}res.json({ok:true})})
