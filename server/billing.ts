@@ -41,12 +41,14 @@ export function processDueSubscriptions(now=Date.now()){
     const period=new Date(due).toISOString().slice(0,7)
     const price=assignedPlan(account).price*100
     if(price>0){
-     if(balance>=price){
-      balance-=price;charged++
-      sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'charge',?,?,?)").run(account,-price,'Абонентская плата · '+assignedPlan(account).name,period,now)
-     }else{
-      debt+=price;debts++
-      sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'debt',?,?,?)").run(account,price,'Задолженность · '+assignedPlan(account).name,period,now)
+     const paid=Math.min(balance,price),missing=price-paid
+     if(paid>0){
+      balance-=paid;charged++
+      sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'charge',?,?,?)").run(account,-paid,'Абонентская плата · '+assignedPlan(account).name,period,now)
+     }
+     if(missing>0){
+      debt+=missing;debts++
+      sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'debt',?,?,?)").run(account,missing,'Задолженность · '+assignedPlan(account).name,period,now)
      }
     }
     due=addMonth(due)
