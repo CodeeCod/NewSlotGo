@@ -221,7 +221,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  LEFT JOIN admin_impersonations i ON i.session_key=s.key AND i.ended IS NULL
  LEFT JOIN admin_sessions a ON a.key=i.admin_key AND a.expires>?
  WHERE s.key=? AND s.expires>? AND (i.session_key IS NULL OR (a.key IS NOT NULL AND i.expires>?))`).get(now,key,now,now) as any
- if(!row||access(row.id).blocked){res.status(401).send('Войдите в кабинет заново.');return}
+ if(!row||(access(row.id).blocked&&!row.impersonation_admin_key)){res.status(401).send('Войдите в кабинет заново.');return}
  const impersonation=row.impersonation_admin_key?{adminKey:row.impersonation_admin_key,role:row.impersonation_role,staff:row.impersonation_staff}:null
  res.locals={id:row.id,biz:row.biz,key,impersonation}
  if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.path} · HTTP ${res.statusCode}`)})
