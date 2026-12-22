@@ -118,7 +118,7 @@ try{
  assert.equal(staffAgenda.rows.length,1)
  assert.equal(staffAgenda.rows[0].phone,'70000000000')
  assert.equal(staffAgenda.rows[0].price,2200)
- await g.getByText('70000000000',{exact:true}).waitFor()
+ await g.getByText('70000000000',{exact:true}).waitFor()\n await g.getByText('Мои записи',{exact:true}).first().waitFor()\n await g.locator('.staffVisitCard').first().waitFor()\n assert.equal(await g.locator('.staffVisitCard').count(),1)\n await g.getByLabel('Выбрать неделю').waitFor()\n await g.locator('.staffSidebar').getByText('Профиль',{exact:true}).click()\n await g.getByText('Профиль',{exact:true}).last().waitFor()\n await g.locator('.staffSidebar').getByText('Мои записи',{exact:true}).click()
  assert.equal(await g.locator('.visitContact b').innerText(),new Intl.NumberFormat('ru-RU').format(2200)+' ₽')
  p.once('dialog',d=>d.accept())
  await click('Отозвать доступ');await p.getByText('Создать приглашение').waitFor()
