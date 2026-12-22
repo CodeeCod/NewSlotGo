@@ -298,7 +298,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  app.post('/api/private/page',(req,res)=>{
  if(typeof req.body?.enabled!=='boolean'){res.sendStatus(400);return}
  const id=res.locals.id
- if(!assignedPlan(id).online){res.status(403).send('Онлайн-запись не входит в тариф.');return}
+ if(!assignedPlan(id).online||!hasOption(id,'calendar')){res.status(403).send('Онлайн-запись и календарь не входят в тариф.');return}
  if(access(id).paused){res.status(403).send('Запись приостановлена администратором.');return}
  page(id)
  sql.prepare('UPDATE booking_pages SET enabled=? WHERE account=?').run(+req.body.enabled,id)
