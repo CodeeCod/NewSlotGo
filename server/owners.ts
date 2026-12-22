@@ -10,7 +10,7 @@ import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
 import {notify,enqueueNotification} from './mail'
 import {publicSite} from './config'
-import {assign,assignedPlan,pricing} from './plans'
+import {assign,assignedPlan,hasOption,pricing} from './plans'
 import {time} from '../shared/model'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
@@ -77,7 +77,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   sql.transaction(()=>{sql.prepare('INSERT OR IGNORE INTO booking_page_aliases(slug,account) VALUES(?,?)').run(old,id);sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(next,id)})()
   row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
  }
- const restricted=!assignedPlan(id).online
+ const restricted=!assignedPlan(id).online||!hasOption(id,'calendar')
  const paused=!!access(id).paused||restricted
  return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted}
  }
@@ -94,7 +94,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }
  app.use('/api/book/:slug',(req,res,next)=>{
  const org=sql.prepare('SELECT id,company,biz FROM owners JOIN booking_pages ON account=id WHERE (slug=? OR EXISTS (SELECT 1 FROM booking_page_aliases a WHERE a.account=owners.id AND a.slug=?)) AND enabled=1').get(req.params.slug,req.params.slug)
- if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online){res.status(404).send('Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
+ if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online||!hasOption((org as any).id,'calendar')){res.status(404).send('Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
  res.locals.org=org;next()
  })
  app.get('/api/book/:slug',(_,res)=>{
@@ -276,7 +276,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  })
  app.put('/api/private/page',(req,res)=>{
  const id=res.locals.id
- if(!assignedPlan(id).online){res.status(403).send('Онлайн-запись не входит в тариф.');return}
+ if(!assignedPlan(id).online||!hasOption(id,'calendar')){res.status(403).send('Онлайн-запись и календарь не входят в тариф.');return}
  const slug=req.body?.slug
  if(typeof slug!=='string'||!/^[a-z0-9-]{3,40}$/.test(slug)){res.status(400).send('Ссылка должна содержать 3–40 символов: a-z, 0-9, дефис.');return}
  try{
@@ -304,10 +304,11 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  sql.prepare('UPDATE booking_pages SET enabled=? WHERE account=?').run(+req.body.enabled,id)
  res.json(page(id))
  })
- app.get('/api/private/visits',(_,res)=>res.json(visits(res.locals.id)))
- app.get('/api/private/calendar',(_,res)=>res.json({rows:visits(res.locals.id),items:catalog(res.locals.id,res.locals.biz)}))
+ app.get('/api/private/visits',(_,res)=>{if(!hasOption(res.locals.id,'calendar')){res.status(403).send('Календарь и расписания не входят в тариф.');return}res.json(visits(res.locals.id))})
+ app.get('/api/private/calendar',(_,res)=>{if(!hasOption(res.locals.id,'calendar')){res.status(403).send('Календарь и расписания не входят в тариф.');return}res.json({rows:visits(res.locals.id),items:catalog(res.locals.id,res.locals.biz)})})
  app.post(['/api/private/services','/api/admin/org/:account/services'],(req,res)=>{
  const {id,biz}=res.locals
+ if(!res.locals.adminKey&&!hasOption(id,'services')){res.status(403).send('Каталог услуг не входит в тариф.');return}
  if(req.body?.prices!==undefined){
   const batch=priceBatch.safeParse(req.body)
   if(!batch.success){res.status(400).send('Проверьте цены и длительность услуг.');return}
@@ -361,6 +362,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const branch=req.body.branch??previous?.branch??0
  if(!branches(id).some(b=>b.id===branch&&(!p.data.active||b.active))){res.status(400).send('Выберите действующий филиал.');return}
  const u={...p.data,branch}
+ if(!hasOption(id,'branches')&&branch!==0&&branch!==previous?.branch){res.status(403).send('Несколько филиалов не входят в тариф.');return}
  const {limit}=assignedPlan(id)
  if(limit&&u.active){
  const active=team(id).filter(e=>e.active)
@@ -378,7 +380,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  res.json(team(id))
  })
  app.post('/api/private/visits',(req,res)=>{
- const {id,biz}=res.locals,p=booking.safeParse(req.body)
+ const {id,biz}=res.locals
+ if(!hasOption(id,'calendar')){res.status(403).send('Календарь и расписания не входят в тариф.');return}
+ const p=booking.safeParse(req.body)
  if(!p.success){res.sendStatus(400);return}
  const {cancel,...details}=p.data
  const result=sql.transaction(()=>{
