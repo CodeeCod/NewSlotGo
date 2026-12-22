@@ -53,6 +53,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
    const result=await api('impersonate',{account:o.id})
    try{
     sessionStorage.setItem('slotgo_admin_entry',entry)
+    sessionStorage.setItem('slotgo_impersonation_token',result.token)
     sessionStorage.setItem('slotgo_pre_impersonation_token',localStorage.getItem('slotgo_token')||'')
     sessionStorage.setItem('slotgo_pre_impersonation_account',localStorage.getItem('slotgo_account')||'')
    }catch{throw new Error('Не удалось сохранить сессию суперадминистратора в текущей вкладке.')}
