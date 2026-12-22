@@ -18,7 +18,7 @@ const settingsSchema=z.object({
  indexBookingPages:z.boolean(),
  sitemapEnabled:z.boolean()
 })
-function readSettings():Settings{
+export function publicSeoSettings():Settings{
  const row=sql.prepare('SELECT settings FROM ceo_settings WHERE id=1').get() as {settings:string}|undefined
  if(!row)return defaults
  try{return {...defaults,...JSON.parse(row.settings)}}catch{return defaults}
@@ -67,7 +67,7 @@ function getToken(){
 function hostsList(value:any):any[]{return Array.isArray(value?.hosts)?value.hosts:[]}
 export function ceoRoutes(app:Express,audit:Audit){
  app.get('/api/admin/ceo',(_,res)=>{
-  const s=readSettings(),row=webmasterRow(),secret=!!row?.webmaster_secret
+  const s=publicSeoSettings(),row=webmasterRow(),secret=!!row?.webmaster_secret
   let userId:string|null=null,hostId:string|null=null
   try{const stored=row?JSON.parse(row.settings):{};userId=stored.webmasterUserId||null;hostId=stored.webmasterHostId||null}catch{}
   const orgs=(sql.prepare('SELECT count(*) n FROM owners').get() as any).n
@@ -96,11 +96,11 @@ export function ceoRoutes(app:Express,audit:Audit){
    if(!Number.isSafeInteger(Number(user.user_id))){res.status(502).send('Яндекс Вебмастер не вернул идентификатор пользователя.');return}
    const result=await webmaster('/user/'+encodeURIComponent(String(user.user_id))+'/hosts',parsed.data.token)
    const hosts=hostsList(result)
-   const old=webmasterRow(),stored=old?JSON.parse(old.settings):readSettings()
+   const old=webmasterRow(),stored=old?JSON.parse(old.settings):publicSeoSettings()
    const current=old?JSON.parse(old.settings):{}
    const hostId=hosts.length===1?String(hosts[0].host_id||''):String(current.webmasterHostId||'')
    const selected=hosts.some((h:any)=>String(h.host_id)===hostId)?hostId:''
-   persist({...readSettings(),...stored,webmasterUserId:String(user.user_id),webmasterHostId:selected},seal(parsed.data.token))
+   persist({...publicSeoSettings(),...stored,webmasterUserId:String(user.user_id),webmasterHostId:selected},seal(parsed.data.token))
    audit('Подключён Яндекс Вебмастер','Доступных сайтов: '+hosts.length)
    res.json({connected:true,userId:String(user.user_id),hostId:selected,hosts:hosts.map((h:any)=>({hostId:String(h.host_id),asciiHostUrl:String(h.ascii_host_url||h.host_url||h.host_id)}))})
   }catch(error:any){res.status(error.status===401?401:422).send(error.status===401?'OAuth-токен отклонён Яндексом. Проверьте срок действия и права доступа.':'Не удалось получить список сайтов Яндекс Вебмастера: '+String(error.message||'ошибка').slice(0,180))}
@@ -134,23 +134,23 @@ export function ceoRoutes(app:Express,audit:Audit){
  app.post('/api/admin/ceo/webmaster/disconnect',(_,res)=>{
   const row=webmasterRow(),data=row?JSON.parse(row.settings):{}
   delete data.webmasterUserId;delete data.webmasterHostId
-  persist({...readSettings(),...data},null)
+  persist({...publicSeoSettings(),...data},null)
   audit('Отключён Яндекс Вебмастер')
   res.json({ok:true})
  })
  app.get('/robots.txt',(_,res)=>{
-  const s=readSettings(),origin=s.siteUrl.replace(/\/$/,'')
+  const s=publicSeoSettings(),origin=s.siteUrl.replace(/\/$/,'')
   const lines=['User-agent: *',s.indexingEnabled?'Allow: /':'Disallow: /','Disallow: /control.html','Disallow: /api/']
   if(s.sitemapEnabled)lines.push('Sitemap: '+origin+'/sitemap.xml')
   res.type('text/plain').send(lines.join('\n')+'\n')
  })
  app.get('/sitemap.xml',(_,res)=>{
-  const s=readSettings()
+  const s=publicSeoSettings()
   if(!s.sitemapEnabled){res.status(404).type('text/plain').send('Sitemap disabled');return}
   const origin=s.siteUrl.replace(/\/$/,'')
   const urls=[origin+'/']
   if(s.indexingEnabled&&s.indexBookingPages){
-   const rows=sql.prepare('SELECT slug FROM booking_pages WHERE enabled=1 ORDER BY account').all() as {slug:string}[]
+   const rows=sql.prepare('SELECT b.slug FROM booking_pages b LEFT JOIN controls c ON c.account=b.account WHERE b.enabled=1 AND coalesce(c.paused,0)=0 ORDER BY b.account').all() as {slug:string}[]
    for(const row of rows)urls.push(origin+'/book/'+encodeURIComponent(row.slug))
   }
   const xml='<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+urls.map(url=>'<url><loc>'+url.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')+'</loc></url>').join('')+'</urlset>'
