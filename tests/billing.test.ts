@@ -18,7 +18,8 @@ pricing.plans=[{...pricing.plans[0],id:'paid',name:'Платный',price:990,st
 sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing))
 assign(1,'paid')
 ensureWallet(1,now)
-const februaryDue=Date.UTC(2026,1,28,12)\nconst assignedPlanForTest=(account:number)=>(sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}).plan
+const februaryDue=Date.UTC(2026,1,28,12)
+const assignedPlanForTest=(account:number)=>(sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}).plan
 
 after(async()=>{sql.close();await rm(directory,{recursive:true,force:true})})
 
