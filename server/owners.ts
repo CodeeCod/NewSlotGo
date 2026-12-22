@@ -215,10 +215,17 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  res.json({token,email,owner:row.owner,company:row.company,biz:row.biz,plan:assignedPlan(row.id),team:team(row.id),branches:branches(row.id),catalog:catalog(row.id,row.biz)})
  })
  app.use('/api/private',(req,res,next)=>{
- const key=digest(req.get('X-Slot')||'')
- const row=sql.prepare('SELECT id,biz FROM owners JOIN sessions ON account=id WHERE key=? AND expires>?').get(key,Date.now()) as any
+ const key=digest(req.get('X-Slot')||''),now=Date.now()
+ const row=sql.prepare(`SELECT o.id,o.biz,i.admin_key AS impersonation_admin_key,i.role AS impersonation_role,i.staff AS impersonation_staff
+ FROM owners o JOIN sessions s ON s.account=o.id
+ LEFT JOIN admin_impersonations i ON i.session_key=s.key AND i.ended IS NULL
+ LEFT JOIN admin_sessions a ON a.key=i.admin_key AND a.expires>?
+ WHERE s.key=? AND s.expires>? AND (i.session_key IS NULL OR (a.key IS NOT NULL AND i.expires>?))`).get(now,key,now,now) as any
  if(!row||access(row.id).blocked){res.status(401).send('Войдите в кабинет заново.');return}
- res.locals={...row,key};next()
+ const impersonation=row.impersonation_admin_key?{adminKey:row.impersonation_admin_key,role:row.impersonation_role,staff:row.impersonation_staff}:null
+ res.locals={id:row.id,biz:row.biz,key,impersonation}
+ if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.path} · HTTP ${res.statusCode}`)})
+ next()
  })
  app.get('/api/private/me',(_,res)=>{
  const id=res.locals.id
