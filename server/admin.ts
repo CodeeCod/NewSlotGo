@@ -16,7 +16,8 @@ sql.exec(`CREATE TABLE IF NOT EXISTS platform_admin(id INTEGER PRIMARY KEY,email
 CREATE TABLE IF NOT EXISTS admin_requests(code TEXT PRIMARY KEY,email TEXT,salt TEXT,pass BLOB,expires INTEGER);
 CREATE TABLE IF NOT EXISTS admin_sessions(key TEXT PRIMARY KEY,expires INTEGER);
 CREATE TABLE IF NOT EXISTS controls(account INTEGER PRIMARY KEY,blocked INTEGER DEFAULT 0,paused INTEGER DEFAULT 0);
-CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY,stamp INTEGER,event TEXT,detail TEXT);`)
+CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY,stamp INTEGER,event TEXT,detail TEXT);
+CREATE TABLE IF NOT EXISTS admin_impersonations(session_key TEXT PRIMARY KEY,admin_key TEXT NOT NULL,account INTEGER NOT NULL,staff INTEGER,role TEXT NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,ended INTEGER);`)
 export function audit(event:string,detail=''){
  sql.prepare('INSERT INTO activity(stamp,event,detail) VALUES(?,?,?)').run(Date.now(),event,detail.slice(0,500))
 }
@@ -28,6 +29,10 @@ const login=z.object({email:z.string().trim().min(1).toLowerCase().max(200),pass
 // Expire admin sessions on restart, including after changes of login or password.
 const scope=randomBytes(24).toString('hex')
 export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[],team:(id:number)=>Employee[]){
+ // Revoke persisted admin and impersonation sessions after a server restart.
+ sql.prepare('DELETE FROM sessions WHERE key IN (SELECT session_key FROM admin_impersonations WHERE ended IS NULL)').run()
+ sql.prepare('UPDATE admin_impersonations SET ended=? WHERE ended IS NULL').run(Date.now())
+ sql.prepare('DELETE FROM admin_sessions').run()
  app.get('/api/site',(_,res)=>res.json(publicSite))
  app.post('/api/platform/status',(req,res)=>{
  if(!isAdminEntry(req.body?.entry)){res.sendStatus(404);return}
@@ -63,9 +68,39 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  res.locals.adminKey=key;next()
  })
  app.post('/api/admin/logout',(_,res)=>{
+ const active=sql.prepare('SELECT session_key FROM admin_impersonations WHERE admin_key=? AND ended IS NULL').all(res.locals.adminKey) as {session_key:string}[]
+ for(const item of active)sql.prepare('DELETE FROM sessions WHERE key=?').run(item.session_key)
+ sql.prepare('UPDATE admin_impersonations SET ended=? WHERE admin_key=? AND ended IS NULL').run(Date.now(),res.locals.adminKey)
  sql.prepare('DELETE FROM admin_sessions WHERE key=?').run(res.locals.adminKey)
  audit('Выход суперадминистратора')
  res.json(true)
+ })
+ app.post('/api/admin/impersonate',(req,res)=>{
+ const p=z.object({account:z.number().int().positive()}).strict().safeParse(req.body)
+ if(!p.success){res.status(400).send('Укажите владельца организации.');return}
+ const owner=sql.prepare('SELECT id,owner,company FROM owners WHERE id=?').get(p.data.account) as {id:number,owner:string,company:string}|undefined
+ if(!owner){res.sendStatus(404);return}
+ const adminSession=sql.prepare('SELECT expires FROM admin_sessions WHERE key=? AND expires>?').get(res.locals.adminKey,Date.now()) as {expires:number}|undefined
+ if(!adminSession){res.sendStatus(401);return}
+ const token=randomBytes(32).toString('hex'),sessionKey=digest(token),expires=Math.min(adminSession.expires,Date.now()+12*60*60*1000)
+ sql.transaction(()=>{
+  sql.prepare('INSERT INTO sessions(key,account,expires) VALUES(?,?,?)').run(sessionKey,owner.id,expires)
+  sql.prepare('INSERT INTO admin_impersonations(session_key,admin_key,account,staff,role,created,expires) VALUES(?,?,?,?,?,?,?)').run(sessionKey,res.locals.adminKey,owner.id,null,'owner',Date.now(),expires)
+ }).immediate()
+ audit('Начата имперсонация',`Администратор · Владелец ${owner.owner} · Организация № ${owner.id} · ${owner.company}`)
+ res.json({token,role:'owner',account:owner.id,staff:null,expires})
+ })
+ app.post('/api/admin/impersonation/exit',(req,res)=>{
+ const token=typeof req.body?.token==='string'?req.body.token:''
+ const key=digest(token)
+ const row=sql.prepare('SELECT account,staff,role FROM admin_impersonations WHERE session_key=? AND admin_key=? AND ended IS NULL').get(key,res.locals.adminKey) as {account:number,staff:number|null,role:string}|undefined
+ if(!row){res.status(404).send('Активный режим имперсонации не найден.');return}
+ sql.transaction(()=>{
+  sql.prepare('DELETE FROM sessions WHERE key=?').run(key)
+  sql.prepare('UPDATE admin_impersonations SET ended=? WHERE session_key=?').run(Date.now(),key)
+ }).immediate()
+ audit('Завершена имперсонация',`${row.role==='staff'?'Сотрудник № '+row.staff:'Владелец'} · Организация № ${row.account}`)
+ res.json({ok:true})
  })
  pricingRoutes(app,audit)
  app.get('/api/admin/data',(_,res)=>{

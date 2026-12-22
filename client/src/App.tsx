@@ -17,8 +17,10 @@ const demoAvatar=(i:number)=><img src={'./'+photos[i]+'.jpg'} alt=""/>
 const empty={id:0,start:-1,service:0,staff:0,name:'',phone:'',biz:0,day:''}
 export default function App(){
  const recovery=new URLSearchParams(window.location.search).get('recover')
+ const isImpersonating=new URLSearchParams(window.location.search).get('admin_impersonation')==='1'
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexRole=yandexParams.get('yandex'),yandexToken=yandexParams.get('token')||''
- const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register'||yandexRole==='staff')
+ const [impersonationToken]=state(yandexToken)
+ const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register'||yandexRole==='staff'||isImpersonating)
  const [demo,preview]=state(false)
  useEffect(()=>{
   if(!a?.token)return
@@ -39,7 +41,23 @@ export default function App(){
    queryClient.clear();set(u);preview(false);tab(false);O(!!u);window.scrollTo(0,0)
  }
  const ownerOnly=owner||(!demo&&!!a&&!!a.plan&&!a.plan.options.includes('calendar'))
- return <QueryClientProvider client={queryClient}>{authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div>:ownerOnly?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}</QueryClientProvider>
+ async function stopImpersonation(){
+  const entry=sessionStorage.getItem('slotgo_admin_entry')||'/'
+  const token=impersonationToken||sessionStorage.getItem('slotgo_impersonation_token')||a?.token||''
+  try{await request('admin/impersonation/exit',sessionStorage.getItem('slotgo_admin_token')||'',{token})}
+  catch(error:any){if(error.status!==401&&error.status!==404){window.alert(error.message||'Не удалось завершить режим имперсонации.');return}}
+  const previousToken=sessionStorage.getItem('slotgo_pre_impersonation_token')||'',previousAccount=sessionStorage.getItem('slotgo_pre_impersonation_account')||''
+  if(previousToken&&previousAccount){localStorage.setItem('slotgo_token',previousToken);localStorage.setItem('slotgo_account',previousAccount)}
+  else{localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}
+  sessionStorage.removeItem('slotgo_pre_impersonation_token')
+  sessionStorage.removeItem('slotgo_pre_impersonation_account')
+  sessionStorage.removeItem('slotgo_impersonation_token')
+  window.location.assign(entry)
+ }
+ return <QueryClientProvider client={queryClient}><>
+ {isImpersonating&&<div className="impersonationBanner" role="status"><div><strong>Режим имперсонации</strong><span>{a?<>Вы работаете от имени владельца {a.owner} · {a.company}</>:'Сессия владельца завершена. Вернитесь в панель суперадминистратора.'}</span></div><button onClick={stopImpersonation}>Вернуться в Суперадминистратор</button></div>}
+ {authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div>:ownerOnly?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}
+ </></QueryClientProvider>
 }
 function Calendar({a,manage,home}:{a:Account|null,manage:(s?:boolean)=>void,home:()=>void}){
  const [branch,selectBranch]=state(-1)
