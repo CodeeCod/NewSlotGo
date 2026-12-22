@@ -65,3 +65,10 @@
 .owner.auth .yandexButton:hover:not(:disabled){background:#f7f7f7!important;border-color:#c7cad2;box-shadow:0 2px 5px #0000000d}
 .owner.auth .yandexButton:focus-visible{outline:2px solid #fc3f1d;outline-offset:2px}
 .yandexMark{display:grid;place-items:center;width:25px;height:25px;flex:none;border-radius:7px;background:#fc3f1d;color:#fff;font-family:Arial,sans-serif;font-size:19px;font-weight:700;line-height:1}
+
+
+/* Persistent warning shown while a superadministrator acts as an owner. */
+.impersonationBanner{position:sticky;top:0;z-index:1000;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 20px;background:#fff2d8;border-bottom:1px solid #e7c987;color:#634514;font-size:13px}
+.impersonationBanner button{flex:none;padding:8px 12px;border:1px solid #b98b3f;border-radius:8px;background:#fff;color:#634514;font-weight:650}
+.impersonationBanner button:hover{background:#fff9ed}
+@media(max-width:700px){.impersonationBanner{align-items:flex-start;flex-direction:column;padding:10px 13px}.impersonationBanner button{width:100%}}
