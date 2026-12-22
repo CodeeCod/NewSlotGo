@@ -11,6 +11,7 @@ import {adminRoutes,access,audit} from './admin'
 import {notify,enqueueNotification} from './mail'
 import {publicSite} from './config'
 import {assign,assignedPlan,hasOption,pricing} from './plans'
+import {ensureWallet,billingSummary,ledger} from './billing'
 import {time} from '../shared/model'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
@@ -77,7 +78,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   sql.transaction(()=>{sql.prepare('INSERT OR IGNORE INTO booking_page_aliases(slug,account) VALUES(?,?)').run(old,id);sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(next,id)})()
   row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
  }
- const restricted=!assignedPlan(id).online||!hasOption(id,'calendar')
+ const restricted=!assignedPlan(id).online||!hasOption(id,'calendar')||billingSummary(id).overdue
  const paused=!!access(id).paused||restricted
  return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted}
  }
@@ -94,7 +95,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }
  app.use('/api/book/:slug',(req,res,next)=>{
  const org=sql.prepare('SELECT id,company,biz FROM owners JOIN booking_pages ON account=id WHERE (slug=? OR EXISTS (SELECT 1 FROM booking_page_aliases a WHERE a.account=owners.id AND a.slug=?)) AND enabled=1').get(req.params.slug,req.params.slug)
- if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online||!hasOption((org as any).id,'calendar')){res.status(404).send('Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
+ if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online||!hasOption((org as any).id,'calendar')||billingSummary((org as any).id).overdue){res.status(404).send('Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
  res.locals.org=org;next()
  })
  app.get('/api/book/:slug',(_,res)=>{
@@ -201,7 +202,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!plan||req.body.revision!==undefined&&Number(req.body.revision)!==rates.revision){res.status(409).send('Тарифы изменились. Обновите страницу и выберите тариф.');return}
  const created=sql.transaction(()=>{
  const result=sql.prepare('INSERT OR IGNORE INTO owners(email,owner,company,biz,salt,pass) VALUES(?,?,?,?,?,?)').run(email,owner,company,biz,salt,pass)
- if(result.changes)assign(Number(result.lastInsertRowid),plan.id)
+ if(result.changes){assign(Number(result.lastInsertRowid),plan.id);ensureWallet(Number(result.lastInsertRowid))}
  return result.changes
  })()
  if(!created){res.status(409).send('Эта почта уже зарегистрирована. Войдите в кабинет.');return}
@@ -227,11 +228,12 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.originalUrl} · HTTP ${res.statusCode}`)})
  next()
  })
+ app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id)})})
  app.get('/api/private/me',(_,res)=>{
  const id=res.locals.id
  const owner=sql.prepare('SELECT email,owner,company,biz,yandex_login,yandex_first_name,yandex_last_name,yandex_sex,yandex_phone,yandex_avatar,yandex_email FROM owners WHERE id=?').get(id) as any
  if(!owner){res.sendStatus(401);return}
- res.json({...owner,plan:assignedPlan(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
+ res.json({...owner,plan:assignedPlan(id),billing:billingSummary(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
  })
  app.post('/api/private/password',async(req,res)=>{
  const parsed=z.object({currentPassword:z.string().min(1).max(128),password:z.string().min(8).max(128)}).safeParse(req.body)
