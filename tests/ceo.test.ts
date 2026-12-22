@@ -1,4 +1,4 @@
-import test from 'node:test'
+import test,{after} from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -66,8 +66,4 @@ test('invalid Yandex OAuth is not persisted',async()=>{
  assert.equal(response.status,401)
  const data=await (await api('/api/admin/ceo',undefined,auth)).json() as any;assert.equal(data.webmaster.connected,false)
 })
-afterCleanup()
-async function afterCleanup(){
- const cleanup=async()=>{globalThis.fetch=originalFetch;await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));sql.close();await rm(directory,{recursive:true,force:true})}
- test('cleanup',async()=>cleanup())
-}
+after(async()=>{globalThis.fetch=originalFetch;await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));sql.close();await rm(directory,{recursive:true,force:true})})
