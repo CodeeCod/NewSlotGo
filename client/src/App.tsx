@@ -18,7 +18,8 @@ const empty={id:0,start:-1,service:0,staff:0,name:'',phone:'',biz:0,day:''}
 export default function App(){
  const recovery=new URLSearchParams(window.location.search).get('recover')
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexRole=yandexParams.get('yandex'),yandexToken=yandexParams.get('token')||''
- const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register'||yandexRole==='staff')
+ const [impersonation,setImpersonation]=state<{adminEntry:string,targetName:string,company:string,token:string}|null>(()=>{try{return JSON.parse(localStorage.getItem('slotgo_impersonation')||'null')}catch{return null}})
+ const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken||!!impersonation),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register'||yandexRole==='staff'||!!impersonation)
  const [demo,preview]=state(false)
  useEffect(()=>{
   if(!a?.token)return
@@ -26,7 +27,7 @@ export default function App(){
   request('private/me',a.token).then(data=>{
    if(active){const refreshed={...a,...data,token:a.token};set(refreshed);try{localStorage.setItem('slotgo_token',a.token);localStorage.setItem('slotgo_account',JSON.stringify(refreshed))}catch{}authWait(false)}
   }).catch((error:any)=>{
-   if(active){authWait(false);if(error.status===401){localStorage.removeItem('slotgo_account');localStorage.removeItem('slotgo_token');set(null)}}
+   if(active){authWait(false);if(error.status===401){localStorage.removeItem('slotgo_account');localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_impersonation');setImpersonation(null);set(null)}}
   })
   return ()=>{active=false}
  },[])
@@ -39,7 +40,17 @@ export default function App(){
    queryClient.clear();set(u);preview(false);tab(false);O(!!u);window.scrollTo(0,0)
  }
  const ownerOnly=owner||(!demo&&!!a&&!!a.plan&&!a.plan.options.includes('calendar'))
- return <QueryClientProvider client={queryClient}>{authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div>:ownerOnly?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}</QueryClientProvider>
+ const finishImpersonation=async()=>{
+  const entry=impersonation?.adminEntry||'/control.html'
+  try{await request('private/impersonation/exit',a?.token||impersonation?.token||'',{})}
+  catch(error:any){if(error.status!==401&&error.status!==404)return}
+  try{localStorage.removeItem('slotgo_impersonation');localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}catch{}
+  setImpersonation(null);set(null);window.location.assign(entry)
+ }
+ return <QueryClientProvider client={queryClient}><>
+ {impersonation&&<div className="impersonationBanner" role="status"><span><b>Режим impersonation</b> · Вы работаете от имени владельца: {impersonation.targetName} · {impersonation.company}</span><button onClick={finishImpersonation}>Вернуться в Суперадминистратор</button></div>}
+ {authPending?<div className="owner auth"><article>{impersonation?'Загружаем кабинет владельца…':'Входим через Yandex ID…'}</article></div>:ownerOnly?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}
+ </></QueryClientProvider>
 }
 function Calendar({a,manage,home}:{a:Account|null,manage:(s?:boolean)=>void,home:()=>void}){
  const [branch,selectBranch]=state(-1)
