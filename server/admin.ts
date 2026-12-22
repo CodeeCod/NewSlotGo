@@ -77,7 +77,6 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  const owner=sql.prepare('SELECT id FROM owners WHERE id=?').get(p.data.account) as {id:number}|undefined
  if(!owner){res.sendStatus(404);return}
  if(p.data.role==='staff'&&!team(owner.id).some(e=>e.id===p.data.staff)){res.status(404).send('Сотрудник не найден.');return}
- if(access(owner.id).blocked){res.status(403).send('Нельзя войти от имени заблокированной организации.');return}
  const token=randomBytes(32).toString('hex'),sessionKey=digest(token),expires=Date.now()+Math.min(sessionMs,12*60*60*1000)
  sql.transaction(()=>{
   sql.prepare('INSERT INTO sessions(key,account,expires) VALUES(?,?,?)').run(sessionKey,owner.id,expires)
