@@ -7,7 +7,7 @@ import {sql} from './storage'
 import {publicSite,adminEntry} from './config'
 
 sql.exec('CREATE TABLE IF NOT EXISTS ceo_settings(id INTEGER PRIMARY KEY, settings TEXT NOT NULL, webmaster_secret TEXT)')
-const defaults={siteUrl:publicSite.url||'https://slotgo.ru',siteTitle:publicSite.name||'SlotGo',siteDescription:'Онлайн-запись для бизнеса и удобное управление командой.',indexingEnabled:true,indexBookingPages:true,sitemapEnabled:true}
+const defaults={siteUrl:publicSite.url||'https://slotgo.ru',siteTitle:publicSite.name||'SlotGo',siteDescription:'Онлайн-запись для бизнеса и удобное управление командой.',indexingEnabled:true,indexBookingPages:true,sitemapEnabled:true,metrikaEnabled:false,metrikaCounterId:'',metrikaWebvisor:true,metrikaClickmap:true,metrikaTrackLinks:true,metrikaAccurateTrackBounce:true}
 type Settings=typeof defaults
 type Audit=(event:string,detail?:string)=>void
 const settingsSchema=z.object({
@@ -16,8 +16,14 @@ const settingsSchema=z.object({
  siteDescription:z.string().trim().max(320),
  indexingEnabled:z.boolean(),
  indexBookingPages:z.boolean(),
- sitemapEnabled:z.boolean()
-})
+ sitemapEnabled:z.boolean(),
+ metrikaEnabled:z.boolean(),
+ metrikaCounterId:z.string().trim().regex(/^$|^\d{1,12}$/,'ID счётчика должен содержать только цифры.'),
+ metrikaWebvisor:z.boolean(),
+ metrikaClickmap:z.boolean(),
+ metrikaTrackLinks:z.boolean(),
+ metrikaAccurateTrackBounce:z.boolean()
+}).superRefine((value,ctx)=>{if(value.metrikaEnabled&&!value.metrikaCounterId)ctx.addIssue({code:'custom',path:['metrikaCounterId'],message:'Укажите ID счётчика Яндекс Метрики.'})})
 export function publicSeoSettings():Settings{
  const row=sql.prepare('SELECT settings FROM ceo_settings WHERE id=1').get() as {settings:string}|undefined
  if(!row)return defaults
