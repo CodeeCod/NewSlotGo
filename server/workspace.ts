@@ -182,7 +182,7 @@ app.get('/api/staff/agenda',(req,res)=>{
   const url=new URL('https://oauth.yandex.ru/authorize')
   url.searchParams.set('response_type','code');url.searchParams.set('client_id',clientId)
   url.searchParams.set('redirect_uri',redirectUri);url.searchParams.set('state',state)
-  url.searchParams.set('scope','login:info login:email')
+  url.searchParams.set('scope','login:info login:email login:avatar')
   res.redirect(302,url.toString())
  })
  app.get('/api/auth/yandex/callback',async(req,res)=>{
@@ -201,9 +201,9 @@ app.get('/api/staff/agenda',(req,res)=>{
    if(!tokenData.access_token){fail('token');return}
    const profileResponse=await fetch('https://login.yandex.ru/info?format=json',{headers:{Authorization:'OAuth '+tokenData.access_token}})
    if(!profileResponse.ok){fail('profile');return}
-   const profile=await profileResponse.json() as {id?:string|number,login?:string,default_email?:string,emails?:string[],real_name?:string,first_name?:string,last_name?:string,sex?:string,default_phone?:{number?:string},default_avatar_id?:string}
+   const profile=await profileResponse.json() as {id?:string|number,login?:string,default_email?:string,emails?:string[],real_name?:string,first_name?:string,last_name?:string,sex?:string,default_phone?:{number?:string},default_avatar_id?:string,is_avatar_empty?:boolean}
    const providerId=String(profile.id||''),mail=(profile.default_email||'').trim().toLowerCase()
-   const yandexProfile={login:profile.login||null,firstName:profile.first_name||null,lastName:profile.last_name||null,realName:profile.real_name||null,sex:profile.sex||null,phone:profile.default_phone?.number||null,avatar:profile.default_avatar_id?'https://avatars.yandex.net/get-yapic/'+encodeURIComponent(profile.default_avatar_id)+'/islands-200':null,email:mail}
+   const yandexProfile={login:profile.login||null,firstName:profile.first_name||null,lastName:profile.last_name||null,realName:profile.real_name||null,sex:profile.sex||null,phone:profile.default_phone?.number||null,avatar:profile.default_avatar_id&&!profile.is_avatar_empty?'https://avatars.yandex.net/get-yapic/'+encodeURIComponent(profile.default_avatar_id)+'/islands-200':null,email:mail}
    if(!providerId||!mail||!profile.emails?.some(v=>v.toLowerCase()===mail)){fail('email');return}
    const intent=saved.role==='owner:register'?'register':'login',role=intent==='register'?'owner':saved.role
    let identity=sql.prepare('SELECT role,account,staff,email FROM yandex_accounts WHERE provider_id=?').get(providerId) as {role:string,account:number,staff:number|null,email:string}|undefined
