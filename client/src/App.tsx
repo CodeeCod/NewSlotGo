@@ -17,8 +17,9 @@ const demoAvatar=(i:number)=><img src={'./'+photos[i]+'.jpg'} alt=""/>
 const empty={id:0,start:-1,service:0,staff:0,name:'',phone:'',biz:0,day:''}
 export default function App(){
  const recovery=new URLSearchParams(window.location.search).get('recover')
+ const impersonationQuery=new URLSearchParams(window.location.search),isImpersonating=impersonationQuery.get('admin_impersonation')==='1',impersonationRole=impersonationQuery.get('role')||'owner',impersonationStaff=Number(impersonationQuery.get('staff')||0)
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexRole=yandexParams.get('yandex'),yandexToken=yandexParams.get('token')||''
- const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register'||yandexRole==='staff')
+ const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register'||yandexRole==='staff'||isImpersonating)
  const [demo,preview]=state(false)
  useEffect(()=>{
   if(!a?.token)return
@@ -39,7 +40,22 @@ export default function App(){
    queryClient.clear();set(u);preview(false);tab(false);O(!!u);window.scrollTo(0,0)
  }
  const ownerOnly=owner||(!demo&&!!a&&!!a.plan&&!a.plan.options.includes('calendar'))
- return <QueryClientProvider client={queryClient}>{authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div>:ownerOnly?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}</QueryClientProvider>
+ async function stopImpersonation(){
+  try{
+   const adminToken=sessionStorage.getItem('slotgo_admin_token')||''
+   if(!adminToken)throw new Error('Сессия суперадминистратора не найдена. Откройте панель в этой вкладке.')
+   await request('admin/impersonation/exit',adminToken,{token:a?.token||''})
+   localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')
+   const entry=sessionStorage.getItem('slotgo_admin_entry')||'/'
+   window.location.assign(entry)
+  }catch(error:any){window.alert(error.message||'Не удалось завершить режим имперсонации.')}
+ }
+ const impersonatedStaff=a?.team?.find(e=>e.id===impersonationStaff)
+ const impersonationLabel=impersonationRole==='staff'?'сотрудника '+(impersonatedStaff?.name||('#'+impersonationStaff)):'владельца '+(a?.owner||'')
+ return <QueryClientProvider client={queryClient}><>
+ {isImpersonating&&a&&<div className="impersonationBanner" role="status"><div><strong>Режим имперсонации</strong><span>Вы работаете от имени {impersonationLabel} · {a.company}</span></div><button onClick={stopImpersonation}>Вернуться в Суперадминистратор</button></div>}
+ {authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div>:ownerOnly?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}
+ </></QueryClientProvider>
 }
 function Calendar({a,manage,home}:{a:Account|null,manage:(s?:boolean)=>void,home:()=>void}){
  const [branch,selectBranch]=state(-1)
