@@ -32,7 +32,7 @@ export function Rates({rates,orgs,save}:Props){
  <div className="row"><small>Организаций: {count(p.id)}</small><button className="link" onClick={()=>edit(p)}><Pencil/>Изменить</button></div>
  </div>)}</div>
  <div className="row"><h2>Опции · {options.length}</h2><button className="border" onClick={()=>rename({id:'',name:''})}><Plus/>Добавить опцию</button></div>
- <p>Общие пункты описания. Переименование меняет текст во всех тарифах, но не включает функции. Доступ к записи и лимит команды настраиваются отдельно в тарифе.</p>
+ <p>Опции с системными ID включают реальные ограничения: calendar — календарь и расписания; services — управление каталогом; branches — несколько филиалов; reports — отчёты. Пользовательские опции без системного ID отображаются как описание и сами по себе не ограничивают функции. Онлайн-запись и лимит сотрудников настраиваются отдельно.</p>
  <div className="rateOptions">{options.map(o=><button key={o.id} onClick={()=>rename(o)}>{o.name}<small>Тарифов: {plans.filter(p=>p.options.includes(o.id)).length}</small><Pencil/></button>)}</div>
  {(plan||option)&&<div className="veil"><article role="dialog" aria-label={plan?'Настройки тарифа':'Настройки опции'}>
  <div className="row"><h2>{plan?plan.id?'Изменить тариф':'Новый тариф':option?.id?'Изменить опцию':'Новая опция'}</h2><button disabled={busy} aria-label="Закрыть" onClick={close}><X/></button></div>
