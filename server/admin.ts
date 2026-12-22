@@ -6,6 +6,7 @@ import {sql} from './storage'
 import {branches} from './workspace'
 import {pricingRoutes,pricing,assignedPlan} from './plans'
 import {mailRoutes} from './mail'
+import {ceoRoutes} from './ceo'
 import {configuredAdmin,sessionMs,publicSite,isAdminEntry} from './config'
 import type {Service} from '../shared/model'
 import type {Employee} from '../shared/team'
@@ -117,4 +118,5 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  Object.assign(res.locals,row);next()
  })
  mailRoutes(app,audit)
+ ceoRoutes(app,audit)
 }
