@@ -16,6 +16,10 @@ export function assignedPlan(account:number,c=pricing()){
 export function assign(account:number,id:string){
  sql.prepare('INSERT OR REPLACE INTO subscriptions VALUES(?,?)').run(account,id)
 }
+export function hasOption(account:number,option:string,c=pricing()):boolean{
+ const plan=assignedPlan(account,c)
+ return Array.isArray(plan?.options)&&plan.options.includes(option)
+}
 const id=z.string().regex(/^[a-z0-9-]{1,50}$/)
 const title=z.string().trim().min(1)
 const schema=z.object({

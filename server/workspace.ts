@@ -12,6 +12,7 @@ import type {Visit} from '../shared/schema'
 import type {Employee,Branch,LoadRow} from '../shared/team'
 import {requestRecovery,resetPassword} from './recovery'
 import {audit} from './admin'
+import {hasOption} from './plans'
 import {sendStaffInvitationMail} from './mail'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS staff_avatars(account INTEGER NOT NULL,staff INTEGER NOT NULL,filename TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account,staff));
@@ -63,6 +64,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  })
  app.post('/api/private/branches',(req,res)=>{
   const {id}=res.locals
+  if(!hasOption(id,'branches')){res.status(403).send('Управление несколькими филиалами не входит в тариф.');return}
   const p=z.object({id:z.number().int().min(-1),name:z.string().trim().min(1).max(60),address:z.string().trim().max(150),active:z.boolean()}).safeParse(req.body)
   if(!p.success){res.status(400).send('Проверьте название и адрес.');return}
   const b=p.data,list=branches(id)
@@ -73,6 +75,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   res.json(branches(id))
  })
  app.get('/api/private/load',(req,res)=>{
+  if(!hasOption(res.locals.id,'reports')){res.status(403).send('Отчёты по загрузке команды не входят в тариф.');return}
   const dates=z.object({from:z.string().date(),to:z.string().date()}).safeParse(req.query)
   if(!dates.success){res.status(400).send('Проверьте даты.');return}
   const {from,to}=dates.data,{id,biz}=res.locals
@@ -154,6 +157,7 @@ app.get('/api/staff/agenda',(req,res)=>{
   const user=sql.prepare('SELECT account,staff,company,biz FROM staff_session JOIN owners ON owners.id=account WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number,company:string,biz:number}|undefined
   const e=user&&team(user.account).find(x=>x.active&&x.id===user.staff)
   if(!user||!e||blocked(user.account)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
+  if(!hasOption(user.account,'calendar')){res.status(403).send('Календарь и расписания не входят в тариф.');return}
   const day=z.string().date().safeParse(req.query.day)
   if(!day.success){res.status(400).send('Проверьте дату.');return}
   const items=catalog(user.account,user.biz),locations=branches(user.account)
