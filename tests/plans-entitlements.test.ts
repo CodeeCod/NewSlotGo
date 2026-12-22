@@ -49,6 +49,14 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
   assert.equal(registered.status, 200)
   const account = await registered.json() as { token: string }
   const headers = { 'X-Slot': account.token }
+
+  await t.test('owner credentials cannot access superadmin manual balance top-ups', async () => {
+    const response = await api('/api/admin/billing/topup', {
+      ...json({ account: 1, amount: 1000 }),
+      headers,
+    })
+    assert.equal(response.status, 401)
+  })
   const setPlan = (plan: { id: string; name: string; price: number; description: string; status: 'active'; limit: number; online: boolean; options: string[] }) => {
     const document = {
       revision: 2,
