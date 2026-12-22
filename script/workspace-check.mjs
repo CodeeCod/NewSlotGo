@@ -114,7 +114,7 @@ try{
  assert(token)
  const get=path=>p.request.get(url+'/api/'+path,{headers:{'X-Slot':token}})
  assert.equal((await get('private/visits')).status(),401)
- assert.equal((await (await get('staff/agenda?day='+day)).json()).rows.length,1)
+ const staffAgenda=await (await get('staff/agenda?day='+day)).json()\n assert.equal(staffAgenda.rows.length,1)\n assert.equal(staffAgenda.rows[0].phone,'70000000000')\n assert.equal(staffAgenda.rows[0].price,2200)\n await g.getByText('70000000000',{exact:true}).waitFor()\n await g.getByText('2 200 ₽',{exact:true}).waitFor()
  p.once('dialog',d=>d.accept())
  await click('Отозвать доступ');await p.getByText('Создать приглашение').waitFor()
  assert.equal((await get('staff/agenda?day='+day)).status(),401)
