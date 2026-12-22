@@ -1,5 +1,5 @@
 import {useState,useEffect} from 'react'
-import {ArrowLeft,Building2,Users,Tags,Mail,History,LogOut,ShieldCheck,ChevronRight,RefreshCw,X,Send,Plug,Search} from 'lucide-react'
+import {ArrowLeft,Building2,Users,Tags,Mail,History,LogOut,ShieldCheck,ChevronRight,RefreshCw,X,Send,Plug,Search,Bell} from 'lucide-react'
 import {request} from './Owner'
 import {Services} from './Services'
 import {profiles} from "@shared/model"
@@ -11,8 +11,8 @@ import {Layers,Crown} from 'lucide-react'
 import {CeoPanel} from './Ceo'
 import {Rates} from './Rates'
 import type {Pricing} from '@shared/plans'
-const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO']
-const icons=[Building2,Users,Tags,Mail,History,Layers,Crown]
+const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления']
+const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell]
 import {Brand} from './Site'
 const brand=<Brand/>
 const msg=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
@@ -83,6 +83,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  {tab===3&&<MailPanel token={token}/>}
  {tab===5&&<Rates key={data.pricing.revision} rates={data.pricing} orgs={orgs} save={async pricing=>{await api('pricing',pricing);await reload()}}/>}
  {tab===6&&<CeoPanel token={token}/>}
+ {tab===7&&<PushAdminPanel token={token}/>}
  {tab===4&&<div className="registry log">{data.log.map(l=><div key={l.id}><small>{new Date(l.stamp).toLocaleString('ru',{timeZone:'Europe/Moscow'})} МСК</small><b>{l.event}</b><span>{l.detail}</span></div>)}</div>}
  </main></div>
  {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>
@@ -136,4 +137,20 @@ function MailPanel({token}:{token:string}){
  <p role="status">{busy?'Выполняется проверка…':message}</p>{error&&<p role="alert">{error}</p>}</div>
  {ask&&<div className="veil"><article role="dialog"><h2>{ask==='test'?'Отправить тестовое письмо?':'Отключить SMTP?'}</h2><p>{ask==='test'?'Получатель: '+config.recipient:'Настройки и сохранённый пароль будут удалены.'}</p><button className="primary wide" onClick={()=>action(ask)}>Подтвердить</button><button className="wide" onClick={()=>confirm('')}>Отмена</button></article></div>}
  </div>
+}
+
+function PushAdminPanel({token}:{token:string}){
+ const [cfg,set]=useState<any>(),[subject,S]=useState('mailto:admin@slotgo.ru'),[busy,B]=useState(false),[error,E]=useState(''),[notice,N]=useState('')
+ async function load(){const r=await request('admin/push',token);set(r);if(r.subject)S(r.subject)}
+ useEffect(()=>{load().catch(e=>E(msg(e)))},[])
+ async function action(path:string,body:unknown){B(true);E('');N('');try{const r=await request('admin/push/'+path,token,body);if(path==='generate'){set(r);S(r.subject);N('Ключи сгенерированы и сохранены.')}else{await load();N('Контактный адрес сохранён.')}}catch(e){E(msg(e))}finally{B(false)}}
+ if(!cfg)return <div className="mailSettings"><p>{error||'Загрузка настроек Push…'}</p></div>
+ return <div className="mailSettings"><div>
+  <h2><Bell/>Web Push для браузера и PWA</h2>
+  <p>Ключи создаются и хранятся на сервере. Приватный ключ зашифрован ключом приложения и никогда не передаётся в браузер.</p>
+  <label>Контакт владельца сервиса (VAPID subject)<input value={subject} maxLength={254} onChange={e=>S(e.target.value)} placeholder="mailto:admin@slotgo.ru"/></label>
+  <button className="primary wide" disabled={busy||cfg.configured} onClick={()=>action('generate',{subject})}>{busy?'Сохранение…':cfg.configured?'Ключи уже созданы':'Сгенерировать и сохранить ключи'}</button>
+  {cfg.configured&&<><label>Публичный ключ VAPID<input readOnly value={cfg.publicKey}/></label><button className="border wide" disabled={busy||subject===cfg.subject} onClick={()=>action('subject',{subject})}>Сохранить контактный адрес</button><small>Ключ создан: {new Date(cfg.updated).toLocaleString('ru-RU')}</small></>}
+  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+ </div><div><h2>Состояние</h2><p>{cfg.configured?'Push-уведомления настроены. Владельцы и сотрудники могут включить их в своих кабинетах.':'Ключи ещё не созданы. Нажмите кнопку генерации — переменные окружения не требуются.'}</p><p>Приватный ключ хранится в зашифрованном виде в базе данных приложения. Для шифрования используется постоянный ключ приложения из SLOTGO_KEY_FILE.</p></div></div>
 }
