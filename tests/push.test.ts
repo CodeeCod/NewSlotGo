@@ -9,3 +9,5 @@ test('push endpoints require owner or staff sessions and isolate account subscri
 test('new appointment events are emitted only after successful creation',()=>{const s=fs.readFileSync('server/owners.ts','utf8');assert.match(s,/result\.status===201\)notifyNewAppointment/);assert.match(s,/result\.event==='created'\)notifyNewAppointment/)})
 
 test('VAPID private key is encrypted at rest and configurable by superadmin',()=>{const s=fs.readFileSync('server/push.ts','utf8');assert.match(s,/createCipheriv\('aes-256-gcm'/);assert.match(s,/createDecipheriv\('aes-256-gcm'/);assert.match(s,/INSERT OR REPLACE INTO push_config/);assert.match(s,/app\.post\('\/api\/admin\/push\/generate'/);assert.doesNotMatch(s,/PUSH_VAPID_PRIVATE_KEY/);});
+
+test('Web Push aes128gcm HKDF labels follow RFC 8291 without trailing NUL bytes',()=>{const s=fs.readFileSync('server/push.ts','utf8');assert.match(s,/Content-Encoding: aes128gcm['"]/);assert.match(s,/Content-Encoding: nonce['"]/);assert.doesNotMatch(s,/Content-Encoding: (?:aes128gcm|nonce)\\0/);});
