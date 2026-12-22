@@ -76,7 +76,7 @@ export function Access({a,close}:{a:Account,close:()=>void}){
  {current&&<button className="danger wide" type="button" disabled={busy} onClick={()=>apply('revoke')}>Отозвать доступ</button>}</form>}
  {error&&<p role="alert">{error}</p>}</article></div>
 }
-type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
+type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,phone:string,price:number,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
 export function StaffPortal({back}:{back:()=>void}){
  const recoveryToken=new URLSearchParams(window.location.search).get('token')||''
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexToken=yandexParams.get('yandex')==='staff'?yandexParams.get('token')||'':''
@@ -112,6 +112,6 @@ export function StaffPortal({back}:{back:()=>void}){
  {error?<p role="alert">{error}</p>:!data?<p>{day?'Загрузка…':'Выберите дату'}</p>:<>
  <div className="workCard staffProfile"><div className="staffProfileHeading">{data.person.avatar?<img className="staffPortalAvatar" src={data.person.avatar} alt="Аватар"/>:<span className="staffPortalAvatar staffPortalPlaceholder">{data.person.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()}</span>}<div><h2>{data.person.name}</h2><label className="avatarUpload">Изменить фото<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event=>{const file=event.target.files?.[0];if(file)uploadMyAvatar(file);event.target.value=''}}/></label></div></div><p>{data.company} · {data.location.name} · {data.location.address}</p><b>{week.filter((_,i)=>data.person.days.includes(i)).join(', ')} · {time(data.person.from)} – {time(data.person.to)} МСК</b></div>
  <h3>Визитов: {data.rows.length} · {hours(data.rows.reduce((s,r)=>s+r.minutes,0))}</h3>
- {data.rows.map(v=><div key={v.id} className="workCard personalVisit"><b>{time(v.start)} – {time(v.start+v.minutes)}</b><h3>{v.service}</h3><p>{v.name} · {v.branch}</p>{v.detail&&<p>{v.detail}</p>}</div>)}
+ {data.rows.map(v=><div key={v.id} className="workCard personalVisit"><b>{time(v.start)} – {time(v.start+v.minutes)}</b><h3>{v.service}</h3><p>{v.name} · {v.branch}</p><p className="visitContact"><a href={'tel:'+v.phone}>{v.phone}</a><b>{v.price.toLocaleString('ru-RU')} ₽</b></p>{v.detail&&<p>{v.detail}</p>}</div>)}
  {!data.rows.length&&<p>На этот день записей нет.</p>}</>}</div></div>
 }
