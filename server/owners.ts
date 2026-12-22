@@ -224,7 +224,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!row||(access(row.id).blocked&&!row.impersonation_admin_key)){res.status(401).send('Войдите в кабинет заново.');return}
  const impersonation=row.impersonation_admin_key?{adminKey:row.impersonation_admin_key,role:row.impersonation_role,staff:row.impersonation_staff}:null
  res.locals={id:row.id,biz:row.biz,key,impersonation}
- if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.path} · HTTP ${res.statusCode}`)})
+ if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.originalUrl} · HTTP ${res.statusCode}`)})
  next()
  })
  app.get('/api/private/me',(_,res)=>{
@@ -271,7 +271,14 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  audit('Изменены данные организации','№ '+id)
  res.json({owner,company})
  })
- app.post('/api/private/logout',(_,res)=>{sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key);res.json(true)})
+ app.post('/api/private/logout',(_,res)=>{
+ if(res.locals.impersonation){
+  sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key)
+  sql.prepare('UPDATE admin_impersonations SET ended=? WHERE session_key=? AND ended IS NULL').run(Date.now(),res.locals.key)
+  audit('Завершена имперсонация',`Владелец вышел из кабинета · Организация № ${res.locals.id}`)
+ }else sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key)
+ res.json(true)
+ })
  workspace(app,team,visits,catalog,id=>!!access(id).blocked)
  app.get('/api/private/page',(_,res)=>res.json(page(res.locals.id)))
  app.get('/api/private/page/check',(req,res)=>{
