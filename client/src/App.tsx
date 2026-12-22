@@ -42,17 +42,17 @@ export default function App(){
  }
  const ownerOnly=owner||(!demo&&!!a&&!!a.plan&&!a.plan.options.includes('calendar'))
  async function stopImpersonation(){
-  try{
-   const adminToken=sessionStorage.getItem('slotgo_admin_token')||''
-   if(!adminToken)throw new Error('Сессия суперадминистратора не найдена. Откройте панель в этой вкладке.')
-   await request('admin/impersonation/exit',adminToken,{token:impersonationToken||a?.token||''})
-   const previousToken=sessionStorage.getItem('slotgo_pre_impersonation_token')||'',previousAccount=sessionStorage.getItem('slotgo_pre_impersonation_account')||''
-   if(previousToken&&previousAccount){localStorage.setItem('slotgo_token',previousToken);localStorage.setItem('slotgo_account',previousAccount)}
-   else{localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}
-   sessionStorage.removeItem('slotgo_pre_impersonation_token');sessionStorage.removeItem('slotgo_pre_impersonation_account')
-   const entry=sessionStorage.getItem('slotgo_admin_entry')||'/'
-   window.location.assign(entry)
-  }catch(error:any){window.alert(error.message||'Не удалось завершить режим имперсонации.')}
+  const entry=sessionStorage.getItem('slotgo_admin_entry')||'/'
+  const token=impersonationToken||sessionStorage.getItem('slotgo_impersonation_token')||a?.token||''
+  try{await request('admin/impersonation/exit',sessionStorage.getItem('slotgo_admin_token')||'',{token})}
+  catch(error:any){if(error.status!==401&&error.status!==404){window.alert(error.message||'Не удалось завершить режим имперсонации.');return}}
+  const previousToken=sessionStorage.getItem('slotgo_pre_impersonation_token')||'',previousAccount=sessionStorage.getItem('slotgo_pre_impersonation_account')||''
+  if(previousToken&&previousAccount){localStorage.setItem('slotgo_token',previousToken);localStorage.setItem('slotgo_account',previousAccount)}
+  else{localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}
+  sessionStorage.removeItem('slotgo_pre_impersonation_token')
+  sessionStorage.removeItem('slotgo_pre_impersonation_account')
+  sessionStorage.removeItem('slotgo_impersonation_token')
+  window.location.assign(entry)
  }
  return <QueryClientProvider client={queryClient}><>
  {isImpersonating&&<div className="impersonationBanner" role="status"><div><strong>Режим имперсонации</strong><span>{a?<>Вы работаете от имени владельца {a.owner} · {a.company}</>:'Сессия владельца завершена. Вернитесь в панель суперадминистратора.'}</span></div><button onClick={stopImpersonation}>Вернуться в Суперадминистратор</button></div>}
