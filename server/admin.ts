@@ -69,7 +69,7 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  pricingRoutes(app,audit)
  app.get('/api/admin/data',(_,res)=>{
  const rates=pricing()
- const rows=sql.prepare(`SELECT o.id,o.biz,o.owner,o.company,o.email,coalesce(c.blocked,0) blocked,coalesce(c.paused,0) paused,
+ const rows=sql.prepare(`SELECT o.id,o.biz,o.owner,o.company,o.email,o.yandex_login,o.yandex_first_name,o.yandex_last_name,o.yandex_sex,o.yandex_phone,o.yandex_avatar,o.yandex_email,coalesce(c.blocked,0) blocked,coalesce(c.paused,0) paused,
  coalesce(p.enabled,0) enabled,(SELECT count(*) FROM appointments a WHERE a.account=o.id) visits
  FROM owners o LEFT JOIN controls c ON c.account=o.id LEFT JOIN booking_pages p ON p.account=o.id ORDER BY o.id DESC`).all() as any[]
  res.json({pricing:rates,email:admin().email,orgs:rows.map(r=>{
