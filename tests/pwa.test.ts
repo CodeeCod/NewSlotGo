@@ -39,3 +39,11 @@ test("offline fallback is included in the service worker install precache", () =
   assert.match(worker, /cache\.addAll\(PRECACHE_URLS\)/);
   assert.ok(fs.existsSync(path.join(root, "client/public/offline.html")));
 });
+
+test("service worker handles push messages and notification clicks", () => {
+ const worker=read("client/public/sw.js");
+ assert.match(worker,/addEventListener\("push"/);
+ assert.match(worker,/showNotification/);
+ assert.match(worker,/addEventListener\("notificationclick"/);
+ assert.match(worker,/clients\.openWindow/);
+});

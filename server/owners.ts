@@ -13,6 +13,7 @@ import {publicSite} from './config'
 import {assign,assignedPlan,hasOption,pricing} from './plans'
 import {ensureWallet,billingSummary,ledger,changeOwnerPlan} from './billing'
 import {time} from '../shared/model'
+import {notifyNewAppointment} from './push'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
@@ -136,6 +137,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   return {status:201 as const,response,replayed:false}
  }).immediate()
  if('message'in result){res.status(result.status).send(result.message);return}
+ if(result.status===201)notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
  res.status(result.status).json(result.response)
  })
  app.post('/api/account/password/request',async(req,res)=>{
@@ -439,6 +441,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   return {status:200 as const,visit:u,event}
  }).immediate()
  if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
+ if(result.event==='created')notifyNewAppointment(id,result.visit.staff,result.visit.id,result.visit.day,result.visit.start)
  res.json(result.visit)
  })
 }
