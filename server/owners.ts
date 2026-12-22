@@ -24,7 +24,7 @@ sql.exec(`CREATE TABLE IF NOT EXISTS owners(id INTEGER PRIMARY KEY,email TEXT UN
 CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,account INTEGER,expires INTEGER);
 CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY,account INTEGER,profile TEXT);
 CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER,details TEXT);
-CREATE TABLE IF NOT EXISTS booking_idempotency(account INTEGER NOT NULL,key TEXT NOT NULL,request_hash TEXT NOT NULL,response TEXT NOT NULL,created INTEGER NOT NULL);`)
+CREATE TABLE IF NOT EXISTS booking_idempotency(account INTEGER NOT NULL,key TEXT NOT NULL,request_hash TEXT NOT NULL,response TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(account,key));`)
 const ownerProfileColumns=[['yandex_login','TEXT'],['yandex_first_name','TEXT'],['yandex_last_name','TEXT'],['yandex_sex','TEXT'],['yandex_phone','TEXT'],['yandex_avatar','TEXT'],['yandex_email','TEXT']] as const
 const existingOwnerColumns=sql.prepare('PRAGMA table_info(owners)').all() as {name:string}[]
 for(const [column,type] of ownerProfileColumns)if(!existingOwnerColumns.some(c=>c.name===column))sql.exec('ALTER TABLE owners ADD COLUMN '+column+' '+type)
