@@ -36,7 +36,7 @@ test('CEO endpoints are protected by the superadministrator session',async()=>{
 test('SEO settings validate HTTPS and publish robots and sitemap',async()=>{
  const invalid=await api('/api/admin/ceo/settings',{siteUrl:'http://slotgo.example',siteTitle:'SlotGo Platform',siteDescription:'SEO',indexingEnabled:true,indexBookingPages:true,sitemapEnabled:true,metrikaEnabled:false,metrikaCounterId:'',metrikaWebvisor:true,metrikaClickmap:true,metrikaTrackLinks:true,metrikaAccurateTrackBounce:true},auth)
  assert.equal(invalid.status,400)
- const saved=await api('/api/admin/ceo/settings',{siteUrl:'https://slotgo.example',siteTitle:'SlotGo Platform',siteDescription:'Платформа онлайн-записи',indexingEnabled:false,indexBookingPages:true,sitemapEnabled:true},auth)
+ const saved=await api('/api/admin/ceo/settings',{siteUrl:'https://slotgo.example',siteTitle:'SlotGo Platform',siteDescription:'Платформа онлайн-записи',indexingEnabled:false,indexBookingPages:true,sitemapEnabled:true,metrikaEnabled:false,metrikaCounterId:'',metrikaWebvisor:true,metrikaClickmap:true,metrikaTrackLinks:true,metrikaAccurateTrackBounce:true},auth)
  assert.equal(saved.status,200)
  const robots=await (await api('/robots.txt')).text();assert.match(robots,/Disallow: \/\n/);assert.match(robots,/Sitemap: https:\/\/slotgo\.example\/sitemap\.xml/)
  assert.match(await (await api('/sitemap.xml')).text(),/<urlset/)
