@@ -44,7 +44,7 @@ export default function App(){
   const entry=impersonation?.adminEntry||'/control.html'
   try{await request('private/impersonation/exit',a?.token||impersonation?.token||'',{})}
   catch(error:any){if(error.status!==401&&error.status!==404)return}
-  try{localStorage.removeItem('slotgo_impersonation');localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}catch{}
+  try{const previousToken=sessionStorage.getItem('slotgo_pre_impersonation_token')||'',previousAccount=sessionStorage.getItem('slotgo_pre_impersonation_account')||'';if(previousToken&&previousAccount){localStorage.setItem('slotgo_token',previousToken);localStorage.setItem('slotgo_account',previousAccount)}else{localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}localStorage.removeItem('slotgo_impersonation');sessionStorage.removeItem('slotgo_pre_impersonation_token');sessionStorage.removeItem('slotgo_pre_impersonation_account')}catch{}
   setImpersonation(null);set(null);window.location.assign(entry)
  }
  return <QueryClientProvider client={queryClient}><>
