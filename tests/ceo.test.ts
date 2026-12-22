@@ -29,7 +29,7 @@ test('CEO endpoints are protected by the superadministrator session',async()=>{
  const login=await api('/api/platform/access',{email:'ceo-test@example.test',password:'CEO-integration-password-2026',entry:'http://127.0.0.1/control.html'})
  assert.equal(login.status,200);auth=(await login.json() as any).token
  const response=await api('/api/admin/ceo',undefined,auth);assert.equal(response.status,200)
- const data=await response.json() as any;assert.equal(data.webmaster.connected,false);assert.equal(data.stats.organizations,0)
+ const data=await response.json() as any;assert.equal(data.webmaster.connected,false);assert.equal(data.stats.organizations,0);assert.equal(JSON.stringify(data).includes('y0_'),false)
 })
 test('SEO settings validate HTTPS and publish robots and sitemap',async()=>{
  const invalid=await api('/api/admin/ceo/settings',{siteUrl:'http://slotgo.example',siteTitle:'SlotGo Platform',siteDescription:'SEO',indexingEnabled:true,indexBookingPages:true,sitemapEnabled:true},auth)
@@ -45,14 +45,16 @@ test('Yandex Webmaster validates OAuth, encrypts credentials and loads site metr
   if(!url.startsWith('https://api.webmaster.yandex.net/v4/'))return originalFetch(input,init)
   assert.equal(init?.headers?.Authorization,'OAuth y0_test_webmaster_token_123456789')
   if(url.endsWith('/user'))return new Response(JSON.stringify({user_id:77}),{status:200})
-  if(url.endsWith('/hosts'))return new Response(JSON.stringify({hosts:[{host_id:'https:slotgo.example:443',ascii_host_url:'https://slotgo.example/'}]}),{status:200})
+  if(url.endsWith('/hosts'))return new Response(JSON.stringify({hosts:[{host_id:'https:slotgo.example:443',ascii_host_url:'https://slotgo.example/'},{host_id:'https:other.example:443',ascii_host_url:'https://other.example/'}]}),{status:200})
   if(url.endsWith('/summary'))return new Response(JSON.stringify({indexed_pages:12}),{status:200})
   if(url.includes('/search-queries/popular'))return new Response(JSON.stringify({queries:[{query_text:'онлайн запись',shows:20}]}),{status:200})
   return new Response('{}',{status:404})
  }
  const connected=await api('/api/admin/ceo/webmaster/connect',{token:'y0_test_webmaster_token_123456789'},auth)
  assert.equal(connected.status,200);const info=await connected.json() as any
- assert.equal(info.userId,'77');assert.equal(info.hostId,'https:slotgo.example:443')
+ assert.equal(info.userId,'77');assert.equal(info.hostId,'')
+ const wrongHost=await api('/api/admin/ceo/webmaster/select',{hostId:'https:unowned.example:443'},auth);assert.equal(wrongHost.status,400)
+ const selected=await api('/api/admin/ceo/webmaster/select',{hostId:'https:slotgo.example:443'},auth);assert.equal(selected.status,200)
  const stored=sql.prepare('SELECT webmaster_secret FROM ceo_settings WHERE id=1').get() as any
  assert.ok(stored.webmaster_secret);assert.ok(!stored.webmaster_secret.includes('y0_test_webmaster_token_123456789'))
  const report=await api('/api/admin/ceo/webmaster/data',undefined,auth);assert.equal(report.status,200)
