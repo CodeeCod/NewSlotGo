@@ -237,6 +237,14 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  next()
  })
  const telegram=telegramRoutes(app,sql,audit)
+ app.get('/api/private/telegram-notifications',(_,res)=>res.json(telegram.getSettings(res.locals.id)))
+ app.post('/api/private/telegram-notifications',(req,res)=>{
+  const parsed=z.object({enabled:z.boolean(),confirmations:z.boolean(),reminders24h:z.boolean(),reminders2h:z.boolean()}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Проверьте настройки Telegram-уведомлений.');return}
+  const settings=telegram.saveSettings(res.locals.id,parsed.data)
+  audit('Изменены настройки Telegram-уведомлений','Организация № '+res.locals.id)
+  res.json(settings)
+ })
  app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id)})})
  app.post('/api/private/plan',(req,res)=>{
   const parsed=z.object({plan:z.string().regex(/^[a-z0-9-]{1,50}$/)}).safeParse(req.body)
