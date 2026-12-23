@@ -101,6 +101,30 @@ export function createTelegramClientService(
     );
   `)
 
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS telegram_event_logs(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, event TEXT NOT NULL,
+      status TEXT NOT NULL, message TEXT, created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS telegram_event_logs_created ON telegram_event_logs(created_at DESC);
+    CREATE INDEX IF NOT EXISTS telegram_event_logs_category ON telegram_event_logs(category,created_at DESC);
+  `)
+
+  function logEvent(category: string, event: string, status: string, message: string | null = null, now = Date.now()) {
+    const safeCategory = ['incoming','outgoing','webhook','link'].includes(category) ? category : 'system'
+    const safeStatus = ['received','success','error','expired','reused','attempt'].includes(status) ? status : 'received'
+    const safeEvent = event.replace(/[^a-z0-9_:-]/gi, '').slice(0, 64) || 'event'
+    const safeMessage = message ? message.replace(/[\\r\\n\\t]/g, ' ').slice(0, 240) : null
+    db.prepare('INSERT INTO telegram_event_logs(category,event,status,message,created_at) VALUES(?,?,?,?,?)').run(safeCategory,safeEvent,safeStatus,safeMessage,now)
+    db.prepare('DELETE FROM telegram_event_logs WHERE created_at<? OR id NOT IN (SELECT id FROM telegram_event_logs ORDER BY id DESC LIMIT 5000)').run(now - 30 * 24 * 60 * 60_000)
+  }
+
+  async function trackedSendMessage(chatId: number, messageText: string, event = 'bot_reply') {
+    logEvent('outgoing', event, 'attempt')
+    try { await sendMessage(chatId, messageText); logEvent('outgoing', event, 'success') }
+    catch (error) { logEvent('outgoing', event, 'error', error instanceof Error ? error.message : 'Telegram send failed'); throw error }
+  }
+
   let draining = false
 
   function issueLink(account: number, phone: string, appointmentId: number, now = Date.now()) {
@@ -230,6 +254,8 @@ export function createTelegramClientService(
     const text = message?.text?.trim() || ''
     if (!Number.isSafeInteger(chatId) || !Number.isSafeInteger(fromId) || fromId !== chatId ||
         (message?.chat?.type && message.chat.type !== 'private') || !text.startsWith('/')) return
+    const command = text.match(/^\\/([a-z0-9_]+)/i)?.[1]?.toLowerCase() || 'unknown'
+    logEvent('incoming', command, 'received')
 
     if (/^\/(?:stop|unsubscribe)(?:@\w+)?(?:\s|$)/i.test(text)) {
       const linked = db.prepare('SELECT account,phone FROM telegram_client_links WHERE chat_id=?').all(String(chatId)) as { account: number; phone: string }[]
@@ -237,7 +263,7 @@ export function createTelegramClientService(
         db.prepare('DELETE FROM telegram_notification_outbox WHERE account=? AND phone=?').run(item.account, item.phone)
       }
       db.prepare('DELETE FROM telegram_client_links WHERE chat_id=?').run(String(chatId))
-      await sendMessage(chatId!, 'Уведомления SlotGo отключены. Вы можете подключить их снова по ссылке после записи.')
+      await trackedSendMessage(chatId!, 'Уведомления SlotGo отключены. Вы можете подключить их снова по ссылке после записи.')
       return
     }
 
@@ -347,7 +373,7 @@ export function createTelegramClientService(
         }
       }
       try {
-        await sendMessage(Number(client.chat_id), appointmentText(row.account, appointment, row.event))
+        await trackedSendMessage(Number(client.chat_id), appointmentText(row.account, appointment, row.event), row.event)
         db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
         return 'sent'
       } catch {
@@ -375,7 +401,7 @@ export function createTelegramClientService(
     return timer
   }
 
-  return { issueLink, handleUpdate, notifyAppointment, processPending, drain, start, getSettings: readSettings, saveSettings }
+  return { issueLink, handleUpdate, notifyAppointment, processPending, drain, start, getSettings: readSettings, saveSettings, logEvent }
 }
 
 export type TelegramWebhookInfo = {
@@ -581,21 +607,40 @@ export function telegramRoutes(
     res.json({ ok: true })
   })
 
+  app.get('/api/admin/telegram/logs', (req, res) => {
+    const category = typeof req.query.category === 'string' && ['incoming','outgoing','webhook','link'].includes(req.query.category) ? req.query.category : ''
+    const status = typeof req.query.status === 'string' && ['received','success','error','expired','reused','attempt'].includes(req.query.status) ? req.query.status : ''
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 80) : ''
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50))
+    const where: string[] = []; const params: (string | number)[] = []
+    if (category) { where.push('category=?'); params.push(category) }
+    if (status) { where.push('status=?'); params.push(status) }
+    if (search) { where.push('(event LIKE ? OR message LIKE ?)'); params.push('%' + search + '%', '%' + search + '%') }
+    const clause = where.length ? ' WHERE ' + where.join(' AND ') : ''
+    const rows = db.prepare('SELECT id,category,event,status,message,created_at AS createdAt FROM telegram_event_logs' + clause + ' ORDER BY id DESC LIMIT ?').all(...params, limit)
+    const total = (db.prepare('SELECT count(*) AS count FROM telegram_event_logs' + clause).get(...params) as {count:number}).count
+    res.json({ rows, total, retentionDays: 30, maxEntries: 5000 })
+  })
+
   app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
     if (!config.enabled || !config.token || !config.webhookSecret) {
+      service.logEvent('webhook', 'not_configured', 'error', 'Telegram bot is not configured')
       res.status(503).json({ error: 'Telegram bot is not configured.' })
       return
     }
     const supplied = req.get('X-Telegram-Bot-Api-Secret-Token') || ''
     if (!safeEqual(supplied, config.webhookSecret)) {
+      service.logEvent('webhook', 'secret_rejected', 'error', 'Webhook secret validation failed')
       res.sendStatus(401)
       return
     }
     try {
       await service.handleUpdate(req.body as TelegramUpdate)
+      service.logEvent('webhook', 'update_processed', 'success')
       res.sendStatus(200)
     } catch {
       audit('Ошибка обработки Telegram webhook')
+      service.logEvent('webhook', 'update_processing', 'error', 'Webhook update processing failed')
       res.sendStatus(503)
     }
   })
