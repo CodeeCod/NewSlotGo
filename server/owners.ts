@@ -20,6 +20,27 @@ import {notifyNewAppointment} from './push'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
+type AnalyticsSource={sourceType:'direct'|'organization'|'branch'|'staff',sourceId:number,branch:number|null,staff:number|null}
+function analyticsSource(account:number,raw:any):AnalyticsSource{
+ const type=raw?.sourceType??(raw?.sg_source==='qr'?raw?.sg_qr:'direct')
+ if(type==='organization')return {sourceType:'organization',sourceId:0,branch:null,staff:null}
+ if(type==='branch'){
+  const id=Number(raw?.sourceId??raw?.branch)
+  if(Number.isSafeInteger(id)&&branches(account).some(b=>b.id===id&&b.active))return {sourceType:'branch',sourceId:id,branch:id,staff:null}
+ }
+ if(type==='staff'){
+  const id=Number(raw?.sourceId??raw?.staff),person=team(account).find(e=>e.id===id&&e.active)
+  if(Number.isSafeInteger(id)&&person)return {sourceType:'staff',sourceId:id,branch:person.branch??0,staff:id}
+ }
+ return {sourceType:'direct',sourceId:0,branch:null,staff:null}
+}
+function analyticsSessionHash(value:unknown){
+ return typeof value==='string'&&/^[A-Za-z0-9._:-]{16,128}$/.test(value)?digest(value):''
+}
+function recordAnalyticsEvent(account:number,eventType:'qr_open'|'page_view'|'booking_start'|'booking_created',source:AnalyticsSource,sessionHash:string,appointmentId:number|null=null){
+ sql.prepare('INSERT OR IGNORE INTO qr_analytics_events(account,event_type,source_type,source_id,branch,staff,session_hash,appointment_id,occurred) VALUES(?,?,?,?,?,?,?,?,?)')
+  .run(account,eventType,source.sourceType,source.sourceId,source.branch,source.staff,sessionHash,appointmentId,Date.now())
+}
 const name=z.string().trim().min(1).max(60)
 const credentials=z.object({email:z.string().trim().toLowerCase().email().max(200),password:z.string().min(8).max(128)})
 const registration=credentials.extend({owner:name,company:name,biz:z.number().int().min(0).max(profiles.length-1)})
@@ -30,7 +51,12 @@ CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,account INTEGER,expires
 CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY,account INTEGER,profile TEXT);
 CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER,details TEXT);
 CREATE TABLE IF NOT EXISTS booking_idempotency(account INTEGER NOT NULL,key TEXT NOT NULL,request_hash TEXT NOT NULL,response TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(account,key));
-CREATE TABLE IF NOT EXISTS organization_legal_details(account INTEGER PRIMARY KEY,details TEXT NOT NULL,updated INTEGER NOT NULL);`)
+CREATE TABLE IF NOT EXISTS organization_legal_details(account INTEGER PRIMARY KEY,details TEXT NOT NULL,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS qr_analytics_events(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,event_type TEXT NOT NULL,source_type TEXT NOT NULL,source_id INTEGER NOT NULL DEFAULT 0,branch INTEGER,staff INTEGER,session_hash TEXT NOT NULL DEFAULT '',appointment_id INTEGER,occurred INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS qr_analytics_session_event_unique ON qr_analytics_events(account,event_type,session_hash,source_type,source_id) WHERE session_hash<>'';
+CREATE UNIQUE INDEX IF NOT EXISTS qr_analytics_booking_unique ON qr_analytics_events(account,appointment_id) WHERE appointment_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS qr_analytics_period_idx ON qr_analytics_events(account,occurred);
+CREATE TABLE IF NOT EXISTS qr_booking_attribution(account INTEGER NOT NULL,appointment_id INTEGER NOT NULL,source_type TEXT NOT NULL,source_id INTEGER NOT NULL DEFAULT 0,branch INTEGER,staff INTEGER,created INTEGER NOT NULL,PRIMARY KEY(account,appointment_id));`)
 for(const row of sql.prepare('SELECT id,details FROM appointments').all() as {id:number,details:string}[]){
  try{const details=JSON.parse(row.details) as {phone?:string};const normalized=details.phone?normalizePhone(details.phone):null;if(normalized&&normalized!==details.phone)sql.prepare('UPDATE appointments SET details=? WHERE id=?').run(JSON.stringify({...details,phone:normalized}),row.id)}catch{}
 }
@@ -107,11 +133,21 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online||!hasOption((org as any).id,'calendar')||billingSummary((org as any).id).overdue){res.status(404).send('Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
  res.locals.org=org;next()
  })
- app.get('/api/book/:slug',(_,res)=>{
+ app.get('/api/book/:slug',(req,res)=>{
  const {id,company,biz}=res.locals.org
+ const source=analyticsSource(id,req.query),sessionHash=analyticsSessionHash(req.query.sg_sid)
+ recordAnalyticsEvent(id,'page_view',source,sessionHash)
+ if(source.sourceType!=='direct')recordAnalyticsEvent(id,'qr_open',source,sessionHash)
  const people=team(id).filter(e=>e.active)
  const services=catalog(id,biz).filter(s=>s.active).sort(serviceOrder).map(s=>({id:s.id,name:s.name,price:s.price,minutes:s.minutes,people:people.filter(e=>assigned(s,e.id,e.branch)).map(({id,name,role,branch})=>({id,name,role,branch}))})).filter(s=>s.people.length)
  res.json({company,biz,services,branches:branches(id).filter(b=>b.active&&services.some(s=>s.people.some(e=>e.branch===b.id)))})
+ })
+ app.post('/api/book/:slug/analytics',(req,res)=>{
+  const parsed=z.object({event:z.literal('booking_start'),sessionId:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/),attribution:z.unknown().optional()}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Некорректное событие аналитики.');return}
+  const account=(res.locals.org as {id:number}).id
+  recordAnalyticsEvent(account,'booking_start',analyticsSource(account,parsed.data.attribution),analyticsSessionHash(parsed.data.sessionId))
+  res.json({ok:true})
  })
  const selection=z.object({day:z.string().date(),staff:z.coerce.number().int().positive(),service:z.coerce.number().int().nonnegative()})
  app.get('/api/book/:slug/times',(req,res)=>{
@@ -124,9 +160,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const {id,biz}=res.locals.org
  const key=req.get('Idempotency-Key')||''
  if(!/^[A-Za-z0-9._:-]{16,128}$/.test(key)){res.status(400).send('Для бронирования требуется корректный ключ идемпотентности.');return}
- const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(30),start:z.number().int()}).safeParse(req.body)
+ const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(30),start:z.number().int(),analyticsSession:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/).optional(),attribution:z.unknown().optional()}).safeParse(req.body)
  if(!p.success){res.status(400).send('Проверьте имя и телефон.');return}
- const u=p.data,requestHash=digest(JSON.stringify(u))
+ const u=p.data,{analyticsSession,attribution,...bookingData}=u,source=analyticsSource(id,attribution),sessionHash=analyticsSessionHash(analyticsSession),requestHash=digest(JSON.stringify(bookingData))
  const result=sql.transaction(()=>{
   const previous=sql.prepare('SELECT request_hash,response FROM booking_idempotency WHERE account=? AND key=?').get(id,key) as {request_hash:string,response:string}|undefined
   if(previous){
@@ -136,16 +172,19 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
   const branch=team(id).find(e=>e.id===u.staff)!.branch
   if(u.branch!==undefined&&u.branch!==branch)return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
-  const appointmentId=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...u,biz,branch})).lastInsertRowid)
+  const appointmentId=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...bookingData,biz,branch})).lastInsertRowid)
   const response={ok:true,id:appointmentId}
   sql.prepare('INSERT INTO booking_idempotency(account,key,request_hash,response,created) VALUES(?,?,?,?,?)')
    .run(id,key,requestHash,JSON.stringify(response),Date.now())
+  sql.prepare('INSERT INTO qr_booking_attribution(account,appointment_id,source_type,source_id,branch,staff,created) VALUES(?,?,?,?,?,?,?)')
+   .run(id,appointmentId,source.sourceType,source.sourceId,source.branch,source.staff,Date.now())
+  recordAnalyticsEvent(id,'booking_created',source,sessionHash,appointmentId)
   enqueueNotification('created',id,u.day+' '+time(u.start)+' МСК')
   return {status:201 as const,response,replayed:false}
  }).immediate()
  if('message'in result){res.status(result.status).send(result.message);return}
  if(result.status===201)notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
- const appointment={...u,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0}
+ const appointment={...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0}
  const telegramLink=telegram.issueLink(id,u.phone,result.response.id)
  if(result.status===201){telegram.notifyAppointment(id,appointment,'created');telegram.notifyTeamAppointment(id,appointment,'created');void telegram.drain()}
  res.status(result.status).json({...result.response,...(telegramLink?{telegramLink}:{})})
