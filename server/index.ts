@@ -1,4 +1,4 @@
-import { port, trustProxyHops } from './config'
+import { port } from './config'
 import express, { Response, NextFunction } from 'express'
 import type { Request } from 'express'
 import { registerRoutes } from './routes'
@@ -13,9 +13,6 @@ import fs from 'node:fs'
 
 const app = express()
 app.disable('x-powered-by')
-// Only trust the explicitly configured number of reverse-proxy hops.
-// Keep the default at 0; set TRUST_PROXY_HOPS only for a known hosting ingress.
-app.set('trust proxy', trustProxyHops)
 const httpServer = createServer(app)
 
 declare module 'http' {
