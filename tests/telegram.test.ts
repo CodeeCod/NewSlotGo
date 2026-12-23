@@ -366,3 +366,19 @@ test('pending Telegram booking actions expire and cannot be confirmed later', as
   assert.match(sent[sent.length - 1].text, /срок действия истёк/)
   db.close()
 })
+
+
+test('Telegram cancellation confirmation is rejected after the appointment has started', async () => {
+  const { db, service, sent } = setup()
+  const now = Date.UTC(2027, 0, 2, 11, 58)
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, now - 2_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9505 }, from: { id: 9505 } } }, now - 1_000)
+  await service.handleUpdate({ message: { text: '/cancel 41', chat: { id: 9505 }, from: { id: 9505 } } }, now)
+  const code = sent[sent.length - 1].text.match(/\/confirm ([A-Za-z0-9_-]+)/)?.[1]
+  assert.ok(code)
+  await service.handleUpdate({ message: { text: '/confirm ' + code, chat: { id: 9505 }, from: { id: 9505 } } }, Date.UTC(2027, 0, 2, 12, 1))
+  assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
+  assert.match(sent[sent.length - 1].text, /уже началась/)
+  db.close()
+})
