@@ -9,6 +9,7 @@ import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
 import {notify,enqueueNotification} from './mail'
+import {telegramRoutes} from './telegram'
 import {publicSite} from './config'
 import {assign,assignedPlan,hasOption,pricing} from './plans'
 import {ensureWallet,billingSummary,ledger,changeOwnerPlan} from './billing'
@@ -138,7 +139,8 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }).immediate()
  if('message'in result){res.status(result.status).send(result.message);return}
  if(result.status===201)notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
- res.status(result.status).json(result.response)
+ const telegramLink=telegram.issueLink(id,u.phone,result.response.id)
+ res.status(result.status).json({...result.response,...(telegramLink?{telegramLink}:{})})
  })
  app.post('/api/account/password/request',async(req,res)=>{
   const parsed=z.object({email:z.string().trim().toLowerCase().email().max(200)}).safeParse(req.body)
@@ -232,6 +234,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.originalUrl} · HTTP ${res.statusCode}`)})
  next()
  })
+ const telegram=telegramRoutes(app,sql,audit)
  app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id)})})
  app.post('/api/private/plan',(req,res)=>{
   const parsed=z.object({plan:z.string().regex(/^[a-z0-9-]{1,50}$/)}).safeParse(req.body)
