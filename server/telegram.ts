@@ -101,7 +101,7 @@ export function createTelegramClientService(
   let draining = false
 
   function issueLink(account: number, phone: string, appointmentId: number, now = Date.now()) {
-    if (!config.token || !config.username || !/^[A-Za-z0-9_]{5,32}$/.test(config.username) || !readSettings(account).enabled) return null
+    if (!config.token || !config.webhookSecret || !config.username || !/^[A-Za-z0-9_]{5,32}$/.test(config.username) || !readSettings(account).enabled) return null
     if (!Number.isSafeInteger(account) || account <= 0 ||
         !Number.isSafeInteger(appointmentId) || appointmentId <= 0 ||
         !/^\+?[0-9 ()-]{10,22}$/.test(phone) ||
@@ -127,7 +127,7 @@ export function createTelegramClientService(
       confirmations: row ? !!row.confirmations : true,
       reminders24h: row ? !!row.reminders_24h : true,
       reminders2h: row ? !!row.reminders_2h : true,
-      configured: !!config.token && !!config.username,
+      configured: !!config.token && !!config.username && !!config.webhookSecret,
     }
   }
 
@@ -229,6 +229,10 @@ export function createTelegramClientService(
         (message?.chat?.type && message.chat.type !== 'private') || !text.startsWith('/')) return
 
     if (/^\/(?:stop|unsubscribe)(?:@\w+)?(?:\s|$)/i.test(text)) {
+      const linked = db.prepare('SELECT account,phone FROM telegram_client_links WHERE chat_id=?').all(String(chatId)) as { account: number; phone: string }[]
+      for (const item of linked) {
+        db.prepare('DELETE FROM telegram_notification_outbox WHERE account=? AND phone=?').run(item.account, item.phone)
+      }
       db.prepare('DELETE FROM telegram_client_links WHERE chat_id=?').run(String(chatId))
       await sendMessage(chatId!, 'Уведомления SlotGo отключены. Вы можете подключить их снова по ссылке после записи.')
       return
