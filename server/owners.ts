@@ -9,6 +9,7 @@ import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
 import {notify,enqueueNotification} from './mail'
+import {telegramRoutes} from './telegram'
 import {publicSite} from './config'
 import {assign,assignedPlan,hasOption,pricing} from './plans'
 import {ensureWallet,billingSummary,ledger,changeOwnerPlan} from './billing'
@@ -138,7 +139,10 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }).immediate()
  if('message'in result){res.status(result.status).send(result.message);return}
  if(result.status===201)notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
- res.status(result.status).json(result.response)
+ const appointment={...u,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0}
+ const telegramLink=telegram.issueLink(id,u.phone,result.response.id)
+ if(result.status===201){telegram.notifyAppointment(id,appointment,'created');void telegram.drain()}
+ res.status(result.status).json({...result.response,...(telegramLink?{telegramLink}:{})})
  })
  app.post('/api/account/password/request',async(req,res)=>{
   const parsed=z.object({email:z.string().trim().toLowerCase().email().max(200)}).safeParse(req.body)
@@ -231,6 +235,15 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  res.locals={id:row.id,biz:row.biz,key,impersonation}
  if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.originalUrl} · HTTP ${res.statusCode}`)})
  next()
+ })
+ const telegram=telegramRoutes(app,sql,audit)
+ app.get('/api/private/telegram-notifications',(_,res)=>res.json(telegram.getSettings(res.locals.id)))
+ app.post('/api/private/telegram-notifications',(req,res)=>{
+  const parsed=z.object({enabled:z.boolean(),confirmations:z.boolean(),reminders24h:z.boolean(),reminders2h:z.boolean()}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Проверьте настройки Telegram-уведомлений.');return}
+  const settings=telegram.saveSettings(res.locals.id,parsed.data)
+  audit('Изменены настройки Telegram-уведомлений','Организация № '+res.locals.id)
+  res.json(settings)
  })
  app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id)})})
  app.post('/api/private/plan',(req,res)=>{
@@ -442,6 +455,8 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }).immediate()
  if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
  if(result.event==='created')notifyNewAppointment(id,result.visit.staff,result.visit.id,result.visit.day,result.visit.start)
+ telegram.notifyAppointment(id,result.visit,result.event)
+ void telegram.drain()
  res.json(result.visit)
  })
 }

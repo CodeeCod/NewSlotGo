@@ -11,8 +11,8 @@ import {Layers,Crown} from 'lucide-react'
 import {CeoPanel} from './Ceo'
 import {Rates} from './Rates'
 import type {Pricing} from '@shared/plans'
-const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления']
-const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell]
+const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram']
+const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send]
 import {Brand} from './Site'
 const brand=<Brand/>
 const msg=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
@@ -84,6 +84,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  {tab===5&&<Rates key={data.pricing.revision} rates={data.pricing} orgs={orgs} save={async pricing=>{await api('pricing',pricing);await reload()}}/>}
  {tab===6&&<CeoPanel token={token}/>}
  {tab===7&&<PushAdminPanel token={token}/>}
+ {tab===8&&<TelegramAdminPanel token={token}/>}
  {tab===4&&<div className="registry log">{data.log.map(l=><div key={l.id}><small>{new Date(l.stamp).toLocaleString('ru',{timeZone:'Europe/Moscow'})} МСК</small><b>{l.event}</b><span>{l.detail}</span></div>)}</div>}
  </main></div>
  {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>
@@ -136,6 +137,42 @@ function MailPanel({token}:{token:string}){
  {config.saved&&<><button className="link wide" disabled={busy} onClick={()=>action('disable')}>Остановить отправку</button><button className="danger wide" disabled={busy} onClick={()=>confirm('disconnect')}>Отключить сервер</button></>}
  <p role="status">{busy?'Выполняется проверка…':message}</p>{error&&<p role="alert">{error}</p>}</div>
  {ask&&<div className="veil"><article role="dialog"><h2>{ask==='test'?'Отправить тестовое письмо?':'Отключить SMTP?'}</h2><p>{ask==='test'?'Получатель: '+config.recipient:'Настройки и сохранённый пароль будут удалены.'}</p><button className="primary wide" onClick={()=>action(ask)}>Подтвердить</button><button className="wide" onClick={()=>confirm('')}>Отмена</button></article></div>}
+ </div>
+}
+
+
+function TelegramAdminPanel({token}:{token:string}){
+ const [cfg,set]=useState<any>(),[username,U]=useState(''),[botToken,T]=useState(''),[secret,S]=useState(''),[enabled,E]=useState(false),[busy,B]=useState(false),[error,F]=useState(''),[notice,N]=useState(''),[confirm,C]=useState(false)
+ async function load(){const r=await request('admin/telegram',token);set(r);U(r.username||'');E(!!r.enabled)}
+ useEffect(()=>{load().catch(e=>F(msg(e)))},[])
+ async function action(path:string){
+  B(true);F('');N('')
+  try{
+   if(path==='disconnect'){await request('admin/telegram/disconnect',token,{});T('');S('');await load();N('Интеграция отключена, сохранённые секреты удалены.');C(false)}
+   else if(path==='verify'){const r=await request('admin/telegram/verify',token,{username,token:botToken,webhookSecret:secret});N('Бот подтверждён Telegram: @'+r.username)}
+   else{await request('admin/telegram/save',token,{enabled,username,token:botToken,webhookSecret:secret});T('');S('');await load();N(enabled?'Бот проверен и подключён. Webhook зарегистрирован.':'Настройки сохранены, интеграция отключена.')}
+  }catch(e){F(msg(e))}finally{B(false)}
+ }
+ if(!cfg)return <div className="mailSettings"><p>{error||'Загрузка настроек Telegram…'}</p></div>
+ const input=(label:string,value:string,onChange:(v:string)=>void,placeholder:string,type='text')=><label>{label}<input type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} autoComplete="off"/></label>
+ return <div className="mailSettings">
+  <div><h2><Send/>Единый Telegram-бот SlotGo</h2>
+   <p>Секреты хранятся в зашифрованном виде в базе данных SlotGo. Они не передаются в браузер после сохранения и не требуют добавления в .env.</p>
+   {input('Имя бота (без @)',username,U,'SlotGoNotifyBot')}
+   {input('Токен бота',botToken,T,cfg.tokenSaved?'Сохранён — оставьте пустым без изменений':'Вставьте токен от BotFather','password')}
+   {input('Секрет webhook',secret,S,cfg.secretSaved?'Сохранён — оставьте пустым без изменений':'Случайная строка: латиница, цифры, _ и -','password')}
+   <label className="switch"><input type="checkbox" checked={enabled} onChange={e=>E(e.target.checked)}/> Включить Telegram-интеграцию на платформе</label>
+   <button className="border wide" disabled={busy||!username||(!botToken&&!cfg.tokenSaved)||(!secret&&!cfg.secretSaved)} onClick={()=>action('verify')}>Проверить токен и имя бота</button>
+   <button type="button" className="primary wide" disabled={busy||!username} onClick={()=>action('save')}>{busy?'Сохранение…':'Сохранить настройки'}</button>
+   {cfg.configured&&<button className="danger wide" disabled={busy} onClick={()=>C(true)}>Отключить и удалить настройки</button>}
+   <p role="status">{notice}</p>{error&&<p role="alert">{error}</p>}
+  </div>
+  <div><h2>Состояние интеграции</h2>
+   <p>{cfg.enabled?'Бот включён. Клиенты могут добровольно подключить уведомления после записи.':cfg.configured?'Настройки сохранены, но интеграция выключена.':'Бот ещё не настроен.'}</p>
+   <p>{cfg.publicUrlConfigured?'Публичный URL сайта задан. Webhook может быть зарегистрирован.':'Не задан публичный URL сайта. Для webhook настройте URL сайта в системных настройках.'}</p>
+   {cfg.updatedAt&&<small>Последнее изменение: {new Date(cfg.updatedAt).toLocaleString('ru-RU')}</small>}
+  </div>
+  {confirm&&<div className="veil"><article role="dialog"><h2>Удалить настройки Telegram?</h2><p>Webhook будет отключён, токен и секрет будут удалены из базы, ожидающие сообщения очищены. Привязки клиентов останутся в базе, но отправка остановится.</p><button className="danger wide" disabled={busy} onClick={()=>action('disconnect')}>Отключить и удалить</button><button className="wide" onClick={()=>C(false)}>Отмена</button></article></div>}
  </div>
 }
 

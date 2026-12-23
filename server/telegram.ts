@@ -1,0 +1,563 @@
+import type { Express, Request, Response } from 'express'
+import type Database from 'better-sqlite3'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { z } from 'zod'
+import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
+import { publicSite } from './config'
+
+type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
+type TelegramUpdate = {
+  message?: {
+    text?: string
+    chat?: { id?: number; type?: string }
+    from?: { id?: number; username?: string; first_name?: string }
+  }
+}
+type SendMessage = (chatId: number, text: string) => Promise<void>
+type Appointment = {
+  id: number
+  biz: number
+  branch?: number
+  service: number
+  staff: number
+  day: string
+  start: number
+  name: string
+  phone: string
+}
+type TelegramEvent = 'created' | 'changed' | 'cancelled' | 'reminder_24h' | 'reminder_2h'
+const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+const digits = (value: string) => value.replace(/\D/g, '')
+const safeEqual = (left: string, right: string) => {
+  const a = Buffer.from(left)
+  const b = Buffer.from(right)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+const time = (minutes: number) =>
+  String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0')
+const dateLabel = (day: string) =>
+  new Date(day + 'T00:00:00.000Z').toLocaleDateString('ru-RU', {
+    day: 'numeric', month: 'long', weekday: 'long', timeZone: 'UTC',
+  })
+const startTimestamp = (appointment: Appointment) => {
+  const [year, month, day] = appointment.day.split('-').map(Number)
+  // SlotGo currently stores appointment wall-clock time in Moscow (UTC+3).
+  return Date.UTC(year, month - 1, day, Math.floor(appointment.start / 60) - 3, appointment.start % 60)
+}
+
+export function createTelegramClientService(
+  db: InstanceType<typeof Database>,
+  config: TelegramConfig,
+  sendMessage: SendMessage,
+) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS telegram_client_link_tokens(
+      token_hash TEXT PRIMARY KEY,
+      account INTEGER NOT NULL,
+      phone TEXT NOT NULL,
+      appointment_id INTEGER NOT NULL,
+      expires INTEGER NOT NULL,
+      created INTEGER NOT NULL,
+      used_at INTEGER,
+      used_chat_id TEXT
+    );
+    CREATE INDEX IF NOT EXISTS telegram_client_link_tokens_expiry
+      ON telegram_client_link_tokens(expires);
+    CREATE TABLE IF NOT EXISTS telegram_client_links(
+      account INTEGER NOT NULL,
+      phone TEXT NOT NULL,
+      chat_id TEXT NOT NULL,
+      username TEXT,
+      first_name TEXT,
+      consent_at INTEGER NOT NULL,
+      created INTEGER NOT NULL,
+      updated INTEGER NOT NULL,
+      PRIMARY KEY(account, phone),
+      UNIQUE(account, chat_id)
+    );
+    CREATE INDEX IF NOT EXISTS telegram_client_links_chat
+      ON telegram_client_links(chat_id);
+    CREATE TABLE IF NOT EXISTS telegram_notification_outbox(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event TEXT NOT NULL,
+      account INTEGER NOT NULL,
+      appointment_id INTEGER NOT NULL,
+      phone TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      due_at INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_attempt INTEGER NOT NULL DEFAULT 0,
+      created INTEGER NOT NULL,
+      dedupe_key TEXT NOT NULL UNIQUE
+    );
+    CREATE INDEX IF NOT EXISTS telegram_notification_outbox_due
+      ON telegram_notification_outbox(due_at,next_attempt,id);
+    CREATE TABLE IF NOT EXISTS telegram_notification_settings(
+      account INTEGER PRIMARY KEY,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      confirmations INTEGER NOT NULL DEFAULT 1,
+      reminders_24h INTEGER NOT NULL DEFAULT 1,
+      reminders_2h INTEGER NOT NULL DEFAULT 1
+    );
+  `)
+
+  let draining = false
+
+  function issueLink(account: number, phone: string, appointmentId: number, now = Date.now()) {
+    if (!config.enabled || !config.token || !config.webhookSecret || !config.username || !/^[A-Za-z0-9_]{5,32}$/.test(config.username) || !readSettings(account).enabled) return null
+    if (!Number.isSafeInteger(account) || account <= 0 ||
+        !Number.isSafeInteger(appointmentId) || appointmentId <= 0 ||
+        !/^\+?[0-9 ()-]{10,22}$/.test(phone) ||
+        !/^\d{10,15}$/.test(digits(phone))) return null
+
+    const token = randomBytes(32).toString('base64url')
+    const expires = now + 15 * 60_000
+    db.transaction(() => {
+      db.prepare('DELETE FROM telegram_client_link_tokens WHERE account=? AND phone=? AND used_at IS NULL')
+        .run(account, phone)
+      db.prepare(`INSERT INTO telegram_client_link_tokens
+        (token_hash,account,phone,appointment_id,expires,created)
+        VALUES(?,?,?,?,?,?)`).run(hash(token), account, phone, appointmentId, expires, now)
+    }).immediate()
+    return { url: 'https://t.me/' + config.username + '?start=' + token, expiresAt: expires }
+  }
+
+  function readSettings(account: number) {
+    const row = db.prepare('SELECT enabled,confirmations,reminders_24h,reminders_2h FROM telegram_notification_settings WHERE account=?')
+      .get(account) as { enabled: number; confirmations: number; reminders_24h: number; reminders_2h: number } | undefined
+    return {
+      enabled: row ? !!row.enabled : true,
+      confirmations: row ? !!row.confirmations : true,
+      reminders24h: row ? !!row.reminders_24h : true,
+      reminders2h: row ? !!row.reminders_2h : true,
+      configured: !!config.enabled && !!config.token && !!config.username && !!config.webhookSecret,
+    }
+  }
+
+  function saveSettings(account: number, input: { enabled: boolean; confirmations: boolean; reminders24h: boolean; reminders2h: boolean }) {
+    db.prepare(`INSERT INTO telegram_notification_settings(account,enabled,confirmations,reminders_24h,reminders_2h)
+      VALUES(?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET
+      enabled=excluded.enabled,confirmations=excluded.confirmations,
+      reminders_24h=excluded.reminders_24h,reminders_2h=excluded.reminders_2h`)
+      .run(account, +input.enabled, +input.confirmations, +input.reminders24h, +input.reminders2h)
+    if (!input.enabled) {
+      db.prepare('DELETE FROM telegram_notification_outbox WHERE account=?').run(account)
+    } else {
+      if (!input.confirmations) db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND event IN ('created','changed','cancelled')").run(account)
+      if (!input.reminders24h) db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND event='reminder_24h'").run(account)
+      if (!input.reminders2h) db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND event='reminder_2h'").run(account)
+      const rows = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(account) as { id: number; details: string }[]
+      for (const row of rows) {
+        try {
+          const appointment = { ...JSON.parse(row.details), id: row.id } as Appointment
+          if (linkedClient(account, appointment.phone) && startTimestamp(appointment) > Date.now()) scheduleReminders(account, appointment)
+        } catch {}
+      }
+    }
+    return readSettings(account)
+  }
+
+  function linkedClient(account: number, phone: string) {
+    const rows = db.prepare('SELECT phone,chat_id FROM telegram_client_links WHERE account=?').all(account) as {
+      phone: string; chat_id: string
+    }[]
+    return rows.find(row => digits(row.phone) === digits(phone))
+  }
+
+  function appointmentText(account: number, appointment: Appointment, event: TelegramEvent) {
+    const owner = db.prepare('SELECT company FROM owners WHERE id=?').get(account) as { company: string } | undefined
+    const catalog = db.prepare('SELECT items FROM catalogs WHERE account=?').get(account) as { items: string } | undefined
+    const member = db.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(account, appointment.staff) as { profile: string } | undefined
+    let serviceName = 'Услуга'
+    let staffName = 'Специалист'
+    try { serviceName = JSON.parse(catalog?.items || '[]')[appointment.service]?.name || serviceName } catch {}
+    try { staffName = JSON.parse(member?.profile || '{}').name || staffName } catch {}
+    const titles: Record<TelegramEvent, string> = {
+      created: 'Запись подтверждена',
+      changed: 'Запись изменена',
+      cancelled: 'Запись отменена',
+      reminder_24h: 'Напоминание: до записи 24 часа',
+      reminder_2h: 'Напоминание: до записи 2 часа',
+    }
+    const lines = [
+      titles[event],
+      'Организация: ' + (owner?.company || 'SlotGo'),
+      'Дата: ' + dateLabel(appointment.day),
+      'Время: ' + time(appointment.start) + ' (МСК)',
+      'Услуга: ' + serviceName,
+      'Специалист: ' + staffName,
+    ]
+    if (appointment.branch !== undefined) lines.push('Филиал № ' + (appointment.branch + 1))
+    if (event === 'reminder_24h' || event === 'reminder_2h') lines.push('Если планы изменились, свяжитесь с организацией для переноса или отмены.')
+    return lines.join('\n')
+  }
+
+  function enqueue(event: TelegramEvent, account: number, appointment: Appointment, dueAt: number, dedupeKey: string, now = Date.now()) {
+    db.prepare(`INSERT OR IGNORE INTO telegram_notification_outbox
+      (event,account,appointment_id,phone,payload,due_at,created,dedupe_key)
+      VALUES(?,?,?,?,?,?,?,?)`).run(event, account, appointment.id, appointment.phone, JSON.stringify(appointment), dueAt, now, dedupeKey)
+  }
+
+  function scheduleReminders(account: number, appointment: Appointment, now = Date.now()) {
+    db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND appointment_id=? AND event LIKE 'reminder_%'")
+      .run(account, appointment.id)
+    const preferences = readSettings(account)
+    if (!preferences.enabled || !linkedClient(account, appointment.phone)) return
+    const begins = startTimestamp(appointment)
+    for (const [event, offset] of [['reminder_24h', 24 * 60 * 60_000], ['reminder_2h', 2 * 60 * 60_000]] as const) {
+      if (event === 'reminder_24h' && !preferences.reminders24h || event === 'reminder_2h' && !preferences.reminders2h) continue
+      const dueAt = begins - offset
+      if (dueAt > now) enqueue(event, account, appointment, dueAt, appointment.id + ':' + event + ':' + begins, now)
+    }
+  }
+
+  function notifyAppointment(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled', now = Date.now()) {
+    if (event === 'cancelled') {
+      db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND appointment_id=? AND event LIKE 'reminder_%'")
+        .run(account, appointment.id)
+    } else if (event === 'changed' || event === 'created') {
+      scheduleReminders(account, appointment, now)
+    }
+    const preferences = readSettings(account)
+    if (!preferences.enabled || !preferences.confirmations || !linkedClient(account, appointment.phone)) return
+    enqueue(event, account, appointment, now, appointment.id + ':' + event + ':' + now, now)
+  }
+
+  async function handleUpdate(update: TelegramUpdate, now = Date.now()) {
+    const message = update.message
+    const chatId = message?.chat?.id
+    const fromId = message?.from?.id
+    const text = message?.text?.trim() || ''
+    if (!Number.isSafeInteger(chatId) || !Number.isSafeInteger(fromId) || fromId !== chatId ||
+        (message?.chat?.type && message.chat.type !== 'private') || !text.startsWith('/')) return
+
+    if (/^\/(?:stop|unsubscribe)(?:@\w+)?(?:\s|$)/i.test(text)) {
+      const linked = db.prepare('SELECT account,phone FROM telegram_client_links WHERE chat_id=?').all(String(chatId)) as { account: number; phone: string }[]
+      for (const item of linked) {
+        db.prepare('DELETE FROM telegram_notification_outbox WHERE account=? AND phone=?').run(item.account, item.phone)
+      }
+      db.prepare('DELETE FROM telegram_client_links WHERE chat_id=?').run(String(chatId))
+      await sendMessage(chatId!, 'Уведомления SlotGo отключены. Вы можете подключить их снова по ссылке после записи.')
+      return
+    }
+
+    const start = text.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]{40,64}))?$/i)
+    if (start?.[1]) {
+      const tokenHash = hash(start[1])
+      const token = db.prepare(`SELECT token_hash,account,phone,appointment_id,expires,used_at,used_chat_id
+        FROM telegram_client_link_tokens WHERE token_hash=?`).get(tokenHash) as {
+          token_hash: string; account: number; phone: string; appointment_id: number
+          expires: number; used_at: number | null; used_chat_id: string | null
+        } | undefined
+
+      if (!token || token.expires < now) {
+        await sendMessage(chatId!, 'Ссылка подключения устарела. Откройте страницу записи SlotGo и запросите новую ссылку.')
+        return
+      }
+      if (token.used_at !== null) {
+        if (token.used_chat_id === String(chatId)) {
+          await sendMessage(chatId!, 'Telegram уже подключён. Вы будете получать уведомления о записях этой организации. Для отключения отправьте /stop.')
+        } else {
+          await sendMessage(chatId!, 'Эта ссылка уже использована. Запросите новую ссылку на странице записи.')
+        }
+        return
+      }
+
+      const appointmentRow = db.prepare('SELECT details FROM appointments WHERE id=? AND account=?')
+        .get(token.appointment_id, token.account) as { details: string } | undefined
+      let appointment: Appointment | null = null
+      try {
+        if (appointmentRow) appointment = { ...JSON.parse(appointmentRow.details), id: token.appointment_id } as Appointment
+      } catch {}
+      if (!appointment || digits(appointment.phone) !== digits(token.phone)) {
+        await sendMessage(chatId!, 'Не удалось подтвердить запись. Запросите новую ссылку на странице записи.')
+        return
+      }
+
+      const result = db.transaction(() => {
+        const current = db.prepare('SELECT used_at,expires FROM telegram_client_link_tokens WHERE token_hash=?')
+          .get(tokenHash) as { used_at: number | null; expires: number } | undefined
+        if (!current || current.expires < now || current.used_at !== null) return false
+        db.prepare('DELETE FROM telegram_client_links WHERE account=? AND chat_id=?')
+          .run(token.account, String(chatId))
+        db.prepare(`INSERT INTO telegram_client_links
+          (account,phone,chat_id,username,first_name,consent_at,created,updated)
+          VALUES(?,?,?,?,?,?,?,?)
+          ON CONFLICT(account,phone) DO UPDATE SET
+            chat_id=excluded.chat_id,username=excluded.username,first_name=excluded.first_name,
+            consent_at=excluded.consent_at,updated=excluded.updated`)
+          .run(token.account, token.phone, String(chatId), message?.from?.username || null,
+            message?.from?.first_name || null, now, now, now)
+        db.prepare('UPDATE telegram_client_link_tokens SET used_at=?,used_chat_id=? WHERE token_hash=?')
+          .run(now, String(chatId), tokenHash)
+        return true
+      }).immediate()
+
+      if (!result) {
+        await sendMessage(chatId!, 'Ссылка уже использована или устарела. Запросите новую на странице записи.')
+        return
+      }
+      await sendMessage(chatId!, 'Готово! Telegram подключён для уведомлений о записях этой организации. Подключение добровольное; отключить уведомления можно командой /stop.')
+      const future = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(token.account) as { id: number; details: string }[]
+      for (const row of future) {
+        try {
+          const item = { ...JSON.parse(row.details), id: row.id } as Appointment
+          if (digits(item.phone) === digits(token.phone) && startTimestamp(item) > now) scheduleReminders(token.account, item, now)
+        } catch {}
+      }
+      return
+    }
+
+    await sendMessage(chatId!, 'Чтобы подключить уведомления SlotGo, откройте ссылку подключения на странице вашей записи. Команда /stop отключает уведомления.')
+  }
+
+  async function processPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy'> {
+    if (!config.enabled || !config.token) return 'empty'
+    if (draining) return 'busy'
+    draining = true
+    try {
+      const row = db.prepare(`SELECT * FROM telegram_notification_outbox
+        WHERE due_at<=? AND next_attempt<=? ORDER BY due_at,id LIMIT 1`).get(now, now) as {
+          id: number; event: TelegramEvent; account: number; appointment_id: number
+          phone: string; payload: string; attempts: number
+        } | undefined
+      if (!row) return 'empty'
+      const client = linkedClient(row.account, row.phone)
+      const preferences = readSettings(row.account)
+      const allowed = preferences.enabled && (row.event === 'reminder_24h' ? preferences.reminders24h : row.event === 'reminder_2h' ? preferences.reminders2h : preferences.confirmations)
+      if (!client || !allowed) {
+        db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
+        return 'sent'
+      }
+      let appointment: Appointment
+      try { appointment = JSON.parse(row.payload) as Appointment } catch {
+        db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
+        return 'sent'
+      }
+      if (row.event !== 'cancelled') {
+        const current = db.prepare('SELECT details FROM appointments WHERE id=? AND account=?')
+          .get(row.appointment_id, row.account) as { details: string } | undefined
+        let active: Appointment | null = null
+        try { if (current) active = { ...JSON.parse(current.details), id: row.appointment_id } as Appointment } catch {}
+        if (!active || active.day !== appointment.day || active.start !== appointment.start ||
+            active.service !== appointment.service || active.staff !== appointment.staff || active.branch !== appointment.branch ||
+            active.name !== appointment.name || digits(active.phone) !== digits(appointment.phone)) {
+          db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
+          return 'sent'
+        }
+      }
+      try {
+        await sendMessage(Number(client.chat_id), appointmentText(row.account, appointment, row.event))
+        db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
+        return 'sent'
+      } catch {
+        const attempts = row.attempts + 1
+        const delay = Math.min(6 * 60 * 60_000, 30_000 * 2 ** Math.min(attempts - 1, 10))
+        db.prepare('UPDATE telegram_notification_outbox SET attempts=?,next_attempt=? WHERE id=?')
+          .run(attempts, now + delay, row.id)
+        return 'retry'
+      }
+    } finally {
+      draining = false
+    }
+  }
+
+  async function drain() {
+    for (;;) {
+      const result = await processPending()
+      if (result !== 'sent') return result
+    }
+  }
+
+  function start(intervalMs = 15_000) {
+    const timer = setInterval(() => { void drain() }, intervalMs)
+    timer.unref()
+    return timer
+  }
+
+  return { issueLink, handleUpdate, notifyAppointment, processPending, drain, start, getSettings: readSettings, saveSettings }
+}
+
+export function telegramRoutes(
+  app: Express,
+  db: InstanceType<typeof Database>,
+  audit: (event: string, detail?: string) => void,
+) {
+  db.exec(`CREATE TABLE IF NOT EXISTS telegram_platform_settings(
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    enabled INTEGER NOT NULL DEFAULT 0,
+    username TEXT NOT NULL,
+    token_encrypted TEXT NOT NULL,
+    webhook_secret_encrypted TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`)
+
+  const config: TelegramConfig = { publicUrl: publicSite.url, enabled: false }
+  function loadConfig() {
+    const row = db.prepare('SELECT enabled,username,token_encrypted,webhook_secret_encrypted FROM telegram_platform_settings WHERE id=1')
+      .get() as { enabled: number; username: string; token_encrypted: string; webhook_secret_encrypted: string } | undefined
+    config.enabled = !!row?.enabled
+    config.username = row?.username
+    config.token = row ? decryptPlatformSecret(row.token_encrypted) : undefined
+    config.webhookSecret = row ? decryptPlatformSecret(row.webhook_secret_encrypted) : undefined
+    return row
+  }
+  loadConfig()
+
+  const sendMessage: SendMessage = async (chatId, text) => {
+    if (!config.token) throw new Error('Telegram bot is not configured')
+    const response = await fetch('https://api.telegram.org/bot' + config.token + '/sendMessage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text }),
+      signal: AbortSignal.timeout(8_000),
+    })
+    if (!response.ok) throw new Error('Telegram API request failed')
+    const payload = await response.json() as { ok?: boolean }
+    if (!payload.ok) throw new Error('Telegram API rejected the message')
+  }
+  const service = createTelegramClientService(db, config, sendMessage)
+  service.start()
+
+  async function telegramApi(token: string, method: string, body?: object) {
+    const response = await fetch('https://api.telegram.org/bot' + token + '/' + method, {
+      method: body ? 'POST' : 'GET',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(8_000),
+    })
+    const result = await response.json() as { ok?: boolean; result?: { username?: string }; description?: string }
+    if (!response.ok || !result.ok) throw new Error(result.description || 'Telegram API request failed')
+    return result
+  }
+  async function registerWebhook(token: string, username: string, secret: string) {
+    if (!publicSite.url) throw new Error('В настройках сайта не задан публичный URL (SITE_URL).')
+    const me = await telegramApi(token, 'getMe')
+    if (me.result?.username?.toLowerCase() !== username.toLowerCase()) {
+      throw new Error('Имя бота не совпадает с именем, которое вернул Telegram.')
+    }
+    await telegramApi(token, 'setWebhook', {
+      url: publicSite.url.replace(/\/$/, '') + '/api/telegram/webhook',
+      secret_token: secret,
+      allowed_updates: ['message'],
+    })
+  }
+
+  app.get('/api/admin/telegram', (_, res) => {
+    const row = db.prepare('SELECT enabled,username,token_encrypted,webhook_secret_encrypted,updated_at FROM telegram_platform_settings WHERE id=1')
+      .get() as { enabled: number; username: string; token_encrypted: string; webhook_secret_encrypted: string; updated_at: number } | undefined
+    const tokenSaved = !!row && !!decryptPlatformSecret(row.token_encrypted)
+    const secretSaved = !!row && !!decryptPlatformSecret(row.webhook_secret_encrypted)
+    res.json({
+      configured: tokenSaved && secretSaved,
+      enabled: !!row?.enabled,
+      username: row?.username || '',
+      tokenSaved,
+      secretSaved,
+      updatedAt: row?.updated_at || null,
+      publicUrlConfigured: !!publicSite.url,
+    })
+  })
+  app.post('/api/admin/telegram/save', async (req, res) => {
+    const parsed = z.object({
+      enabled: z.boolean(),
+      username: z.string().trim().regex(/^[A-Za-z0-9_]{5,32}$/),
+      token: z.string().trim().max(256).optional().default(''),
+      webhookSecret: z.string().trim().max(256).optional().default(''),
+    }).strict().safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).send('Укажите корректное имя бота, токен и секрет webhook.')
+      return
+    }
+    const old = db.prepare('SELECT token_encrypted,webhook_secret_encrypted FROM telegram_platform_settings WHERE id=1')
+      .get() as { token_encrypted: string; webhook_secret_encrypted: string } | undefined
+    const token = parsed.data.token || (old ? decryptPlatformSecret(old.token_encrypted) : '')
+    const secret = parsed.data.webhookSecret || (old ? decryptPlatformSecret(old.webhook_secret_encrypted) : '')
+    if (parsed.data.enabled && (!token || !secret || !/^[A-Za-z0-9_-]{1,256}$/.test(secret))) {
+      res.status(400).send('Для включения интеграции нужны токен бота и секрет webhook (латиница, цифры, _ или -).')
+      return
+    }
+    if (parsed.data.enabled) {
+      try {
+        await registerWebhook(token, parsed.data.username, secret)
+      } catch (error) {
+        res.status(422).send(error instanceof Error ? error.message : 'Не удалось проверить Telegram-бота.')
+        return
+      }
+    } else if (token) {
+      try { await telegramApi(token, 'deleteWebhook', { drop_pending_updates: false }) } catch {}
+    }
+    db.prepare(`INSERT INTO telegram_platform_settings(id,enabled,username,token_encrypted,webhook_secret_encrypted,updated_at)
+      VALUES(1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+      enabled=excluded.enabled,username=excluded.username,token_encrypted=excluded.token_encrypted,
+      webhook_secret_encrypted=excluded.webhook_secret_encrypted,updated_at=excluded.updated_at`)
+      .run(+parsed.data.enabled, parsed.data.username, encryptPlatformSecret(token), encryptPlatformSecret(secret), Date.now())
+    config.enabled = parsed.data.enabled
+    config.username = parsed.data.username
+    config.token = token
+    config.webhookSecret = secret
+    if (!parsed.data.enabled) db.prepare('DELETE FROM telegram_notification_outbox').run()
+    audit(parsed.data.enabled ? 'Настроена интеграция Telegram' : 'Интеграция Telegram отключена')
+    res.json({ ok: true, enabled: config.enabled, username: config.username })
+  })
+  app.post('/api/admin/telegram/verify', async (req, res) => {
+    const parsed = z.object({
+      username: z.string().trim().regex(/^[A-Za-z0-9_]{5,32}$/),
+      token: z.string().trim().max(256).optional().default(''),
+      webhookSecret: z.string().trim().max(256).optional().default(''),
+    }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).send('Проверьте имя бота и секрет webhook.'); return }
+    const row = db.prepare('SELECT token_encrypted,webhook_secret_encrypted FROM telegram_platform_settings WHERE id=1')
+      .get() as { token_encrypted: string; webhook_secret_encrypted: string } | undefined
+    const token = parsed.data.token || (row ? decryptPlatformSecret(row.token_encrypted) : '')
+    const secret = parsed.data.webhookSecret || (row ? decryptPlatformSecret(row.webhook_secret_encrypted) : '')
+    if (!token || !secret || !/^[A-Za-z0-9_-]{1,256}$/.test(secret)) {
+      res.status(400).send('Сначала сохраните токен и секрет webhook.')
+      return
+    }
+    try {
+      const me = await telegramApi(token, 'getMe')
+      if (me.result?.username?.toLowerCase() !== parsed.data.username.toLowerCase()) {
+        res.status(422).send('Имя бота не совпадает с именем, которое вернул Telegram.')
+        return
+      }
+      res.json({ ok: true, username: me.result.username })
+    } catch (error) {
+      res.status(422).send(error instanceof Error ? error.message : 'Не удалось подключиться к Telegram.')
+    }
+  })
+  app.post('/api/admin/telegram/disconnect', async (_, res) => {
+    if (config.token) {
+      try { await telegramApi(config.token, 'deleteWebhook', { drop_pending_updates: false }) } catch {}
+    }
+    db.prepare('DELETE FROM telegram_platform_settings WHERE id=1').run()
+    db.prepare('DELETE FROM telegram_notification_outbox').run()
+    config.enabled = false
+    config.token = undefined
+    config.username = undefined
+    config.webhookSecret = undefined
+    audit('Интеграция Telegram отключена и настройки удалены')
+    res.json({ ok: true })
+  })
+
+  app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
+    if (!config.enabled || !config.token || !config.webhookSecret) {
+      res.status(503).json({ error: 'Telegram bot is not configured.' })
+      return
+    }
+    const supplied = req.get('X-Telegram-Bot-Api-Secret-Token') || ''
+    if (!safeEqual(supplied, config.webhookSecret)) {
+      res.sendStatus(401)
+      return
+    }
+    try {
+      await service.handleUpdate(req.body as TelegramUpdate)
+      res.sendStatus(200)
+    } catch {
+      audit('Ошибка обработки Telegram webhook')
+      res.sendStatus(503)
+    }
+  })
+
+  return service
+}

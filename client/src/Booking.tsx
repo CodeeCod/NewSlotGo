@@ -7,6 +7,7 @@ import {site,Brand} from './Site'
 import type {Account,Branch} from '@shared/team'
 import {profiles,time,today,shift} from '@shared/model'
 type Page={slug:string,enabled:boolean,paused:boolean,restricted:boolean,billingPaused:boolean}
+type TelegramLink={url:string,expiresAt:number}
 type Info={branches:Branch[],company:string,biz:number,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
 const money=(n:number)=>n.toLocaleString('ru')+' ₽'
 const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateString('ru',{...opts,timeZone:'UTC'})
@@ -76,7 +77,7 @@ export function BookingSettings({a}:{a:Account}){
 }
 export function Booking({slug}:{slug:string}){
  const api='book/'+encodeURIComponent(slug)
- const [info,set]=useState<Info>(),[si,S]=useState(0),[pi,P]=useState(0),[day,D]=useState(today),[start,T]=useState(-1),[times,L]=useState<number[]|null>(null),[error,E]=useState(''),[busy,B]=useState(false),[done,F]=useState(false),[rev,R]=useState(0)
+ const [info,set]=useState<Info>(),[si,S]=useState(0),[pi,P]=useState(0),[day,D]=useState(today),[start,T]=useState(-1),[times,L]=useState<number[]|null>(null),[error,E]=useState(''),[busy,B]=useState(false),[done,F]=useState(false),[rev,R]=useState(0),[telegramLink,setTelegramLink]=useState<TelegramLink|null>(null)
  const [location,pick]=useState(0),idempotency=useRef<string|null>(null)
  const branch=info?.branches[location]
  const services=info?.services.filter(s=>s.people.some(e=>e.branch===branch?.id))||[]
@@ -97,7 +98,7 @@ export function Booking({slug}:{slug:string}){
  return <div className="guest"><div className="guestTop">{logo}<span>Онлайн-запись</span></div>
  <h1><Store/>{info.company}</h1>
  {branch&&<div className="branchChoice">{!done&&info.branches.length>1?<label>Филиал<select value={location} onChange={e=>{pick(+e.target.value);S(0);P(0);reset()}}>{info.branches.map((b,i)=><option key={b.id} value={i}>{b.name}{b.address?' · '+b.address:''}</option>)}</select></label>:<b>{branch.name}</b>}{branch.address&&<p>{branch.address}</p>}</div>}
- {!service||!person?<div className="paper">Пока нет доступных услуг. Свяжитесь с организацией.</div>:done?<div className="paper successBox"><CalendarCheck/><h2>Вы записаны</h2>{summary}<button className="border wide" onClick={()=>{F(false);reset()}}>Записаться ещё</button></div>:
+ {!service||!person?<div className="paper">Пока нет доступных услуг. Свяжитесь с организацией.</div>:done?<div className="paper successBox"><CalendarCheck/><h2>Вы записаны</h2>{summary}{telegramLink&&<div className="telegramInvite"><p>Хотите получать напоминания в Telegram? Это необязательно — запись уже оформлена.</p><a className="primary wide" href={telegramLink.url} target="_blank" rel="noreferrer">Подключить Telegram</a><small>Ссылка действует 15 минут. Подключение можно отменить командой /stop в боте.</small></div>}<button className="border wide" onClick={()=>{F(false);setTelegramLink(null);reset()}}>Записаться ещё</button></div>:
  <form onSubmit={async e=>{
  e.preventDefault();if(busy||!times?.includes(start))return
  const fields=Object.fromEntries(new FormData(e.currentTarget))
@@ -107,7 +108,7 @@ export function Booking({slug}:{slug:string}){
   const response=await fetch(API_BASE+'/api/'+api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
    body:JSON.stringify({...fields,branch:branch?.id,service:service.id,staff:person.id,day,start})})
   if(!response.ok)throw Object.assign(new Error(await response.text()),{status:response.status})
-  await response.json();idempotency.current=null;F(true);window.scrollTo(0,0)
+  const result=await response.json() as {telegramLink?:TelegramLink};setTelegramLink(result.telegramLink||null);idempotency.current=null;F(true);window.scrollTo(0,0)
  }
  catch(e:any){if(e.status===409){idempotency.current=null;T(-1);R(rev+1)}E(e.status?e.message:'Проверьте подключение к сети.')}finally{B(false)}
  }}>

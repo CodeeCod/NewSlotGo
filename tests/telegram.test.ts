@@ -1,0 +1,142 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import Database from 'better-sqlite3'
+import { createTelegramClientService } from '../server/telegram'
+
+function setup() {
+  const db = new Database(':memory:')
+  db.exec(`
+    CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER NOT NULL,details TEXT NOT NULL);
+    INSERT INTO appointments(id,account,details)
+      VALUES(41,7,'{"phone":"+7 999 123-45-67","name":"Клиент","biz":0,"branch":0,"service":0,"staff":1,"day":"2027-01-02","start":900}');
+    CREATE TABLE owners(id INTEGER PRIMARY KEY,company TEXT);
+    INSERT INTO owners(id,company) VALUES(7,'Тестовая организация');
+    CREATE TABLE catalogs(account INTEGER PRIMARY KEY,items TEXT);
+    INSERT INTO catalogs(account,items) VALUES(7,'[{"name":"Консультация"}]');
+    CREATE TABLE members(id INTEGER,account INTEGER,profile TEXT);
+    INSERT INTO members(id,account,profile) VALUES(1,7,'{"name":"Мастер"}');
+  `)
+  const sent: Array<{ chatId: number; text: string }> = []
+  const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', enabled: true }, async (chatId, text) => {
+    sent.push({ chatId, text })
+  })
+  return { db, service, sent }
+}
+
+test('Telegram link is optional when bot username is not configured', () => {
+  const db = new Database(':memory:')
+  db.exec('CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER,details TEXT)')
+  const service = createTelegramClientService(db, {}, async () => {})
+  assert.equal(service.issueLink(7, '+7 999 123-45-67', 41), null)
+  db.close()
+})
+
+test('client explicitly starts bot to bind Telegram to the booking phone and organization', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)
+  assert.ok(link)
+  assert.match(link.url, /^https:\/\/t\.me\/SlotGoNotifyBot\?start=/)
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({
+    message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001, username: 'client' } },
+  }, 2_000)
+  const row = db.prepare('SELECT account,phone,chat_id,consent_at FROM telegram_client_links').get() as {
+    account: number; phone: string; chat_id: string; consent_at: number
+  }
+  assert.deepEqual(row, { account: 7, phone: '+7 999 123-45-67', chat_id: '9001', consent_at: 2_000 })
+  assert.match(sent[0].text, /подключён/)
+  db.close()
+})
+
+test('one-time link cannot be claimed by another Telegram account or reused after expiry', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 10_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  const update = (chat: number) => ({
+    message: { text: '/start ' + token, chat: { id: chat }, from: { id: chat } },
+  })
+  await service.handleUpdate(update(9001), 11_000)
+  await service.handleUpdate(update(9002), 12_000)
+  const count = (db.prepare('SELECT count(*) AS n FROM telegram_client_links').get() as { n: number }).n
+  assert.equal(count, 1)
+  assert.match(sent[1].text, /уже использована/)
+  const expired = service.issueLink(7, '+7 999 123-45-67', 41, 20_000)!
+  const expiredToken = new URL(expired.url).searchParams.get('start')!
+  await service.handleUpdate({
+    message: { text: '/start ' + expiredToken, chat: { id: 9003 }, from: { id: 9003 } },
+  }, 20_000 + 15 * 60_000 + 1)
+  assert.match(sent[2].text, /устарела/)
+  db.close()
+})
+
+test('/stop revokes Telegram consent without affecting booking data', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({
+    message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } },
+  }, 2_000)
+  await service.handleUpdate({
+    message: { text: '/stop', chat: { id: 9001 }, from: { id: 9001 } },
+  }, 3_000)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM telegram_client_links').get() as { n: number }).n, 0)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM telegram_notification_outbox').get() as { n: number }).n, 0)
+  assert.match(sent[1].text, /отключены/)
+  db.close()
+})
+
+test('linking schedules 24-hour and 2-hour reminders for future appointments', async () => {
+  const { db, service } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({
+    message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } },
+  }, 2_000)
+  const rows = db.prepare('SELECT event,due_at FROM telegram_notification_outbox ORDER BY event').all() as {
+    event: string; due_at: number
+  }[]
+  assert.deepEqual(rows.map(row => row.event).sort(), ['reminder_24h', 'reminder_2h'])
+  assert.ok(rows.every(row => row.due_at > 2_000))
+  db.close()
+})
+
+test('new booking notification is queued and sent only to a linked client', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({
+    message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } },
+  }, 2_000)
+  const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as {details:string}).details)
+  service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
+  assert.equal(await service.processPending(3_000), 'sent')
+  assert.match(sent[sent.length - 1].text, /Запись подтверждена/)
+  assert.match(sent[sent.length - 1].text, /Тестовая организация/)
+  assert.match(sent[sent.length - 1].text, /Консультация/)
+  db.close()
+})
+
+test('organization can disable Telegram and then no connection link is issued', () => {
+  const { db, service } = setup()
+  const saved = service.saveSettings(7, { enabled: false, confirmations: true, reminders24h: true, reminders2h: true })
+  assert.equal(saved.enabled, false)
+  assert.equal(service.issueLink(7, '+7 999 123-45-67', 41), null)
+  db.close()
+})
+
+test('cancelling a linked appointment removes reminders and sends cancellation', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({
+    message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } },
+  }, 2_000)
+  const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as {details:string}).details)
+  db.prepare('DELETE FROM appointments WHERE id=41').run()
+  service.notifyAppointment(7, { ...appointment, id: 41 }, 'cancelled', 3_000)
+  assert.equal((db.prepare("SELECT count(*) AS n FROM telegram_notification_outbox WHERE event LIKE 'reminder_%'").get() as {n:number}).n, 0)
+  assert.equal(await service.processPending(3_000), 'sent')
+  assert.match(sent[sent.length - 1].text, /Запись отменена/)
+  db.close()
+})
