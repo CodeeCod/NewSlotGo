@@ -29,6 +29,9 @@ function open(input:string){
  cipher.setAuthTag(bytes.subarray(12,28))
  return Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]).toString('utf8')
 }
+
+export const encryptPlatformSecret=seal
+export const decryptPlatformSecret=open
 function read(){
  const row=sql.prepare('SELECT settings,secret FROM smtp_settings WHERE id=1').get() as any
  return row?{config:JSON.parse(row.settings) as Config,secret:String(row.secret)}:null
