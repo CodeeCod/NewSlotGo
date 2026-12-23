@@ -2,6 +2,7 @@ import type {Express} from 'express'
 import type {Server} from 'node:http'
 import {z} from 'zod'
 import {profiles} from '../shared/model'
+import {normalizePhone} from '../shared/phone'
 import {all,save} from './storage'
 import {ownerRoutes} from './owners'
 import {pushRoutes} from './push'
@@ -15,8 +16,9 @@ export async function registerRoutes(server:Server,app:Express){
  const p=input.safeParse(req.body)
  if(!p.success){res.sendStatus(400);return}
  const {cancel,...u}=p.data
- if(!cancel&&(!/^\+?[0-9 ()-]+$/.test(u.phone)||!/^\d{10,15}$/.test(u.phone.replace(/\D/g,'')))){res.sendStatus(400);return}
- const result=save.immediate(u,cancel)
+ const phone=normalizePhone(u.phone)
+ if(!cancel&&!phone){res.status(400).send('Укажите корректный номер телефона.');return}
+ const result=save.immediate({...u,phone:phone||u.phone},cancel)
  if(!result){res.sendStatus(409);return}
  res.json(result)
  })
