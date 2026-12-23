@@ -120,7 +120,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   const daily=new Map<string,{day:string,count:number,minutes:number,amount:number}>()
   for(let day=from;day<=to;day=shift(day,1)){daily.set(day,{day,count:0,minutes:0,amount:0});if(day===to)break}
   const serviceMap=new Map<number,{service:number,name:string,count:number,minutes:number,amount:number}>()
-  const staffMap=new Map<number,{staff:number,name:string,branch:number,count:number,minutes:number,amount:number}>()
+  const staffMap=new Map<number,{staff:number,name:string,count:number,minutes:number,amount:number}>()
   const branchMap=new Map<number,{branch:number,name:string,count:number,minutes:number,amount:number}>()
   let totalMinutes=0,totalAmount=0
   const records=source.flatMap(v=>{
@@ -132,7 +132,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
    totalMinutes+=minutes;totalAmount+=amount
    const sv=serviceMap.get(v.service)||{service:v.service,name:item.name,count:0,minutes:0,amount:0}
    sv.count++;sv.minutes+=minutes;sv.amount+=amount;serviceMap.set(v.service,sv)
-   const st=staffMap.get(v.staff)||{staff:v.staff,name:person.name,branch:branchId,count:0,minutes:0,amount:0}
+   const st=staffMap.get(v.staff)||{staff:v.staff,name:person.name,count:0,minutes:0,amount:0}
    st.count++;st.minutes+=minutes;st.amount+=amount;staffMap.set(v.staff,st)
    const location=locations.find(b=>b.id===branchId)
    const br=branchMap.get(branchId)||{branch:branchId,name:location?.name||'Филиал',count:0,minutes:0,amount:0}
