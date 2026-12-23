@@ -43,7 +43,7 @@ type ReportData={
  records:{id:number,day:string,start:number,service:string,staff:string,branch:string,minutes:number,amount:number}[]
 }
 const rub=(value:number)=>value.toLocaleString('ru-RU')+' ₽'
-const csvCell=(value:unknown)=>{const text=String(value??'');const safe=/^[\\s]*[=+\\-@]/.test(text)?"'"+text:text;return '"'+safe.replace(/"/g,'""')+'"'}
+const csvCell=(value:unknown)=>{const text=String(value??'');const safe=/^[=+@-]/.test(text.trimStart())?"'"+text:text;return '"'+safe.replace(/"/g,'""')+'"'}
 export function Report({a}:{a:Account}){
  const [from,F]=useState(today),[to,T]=useState(shift(today(),6)),[branch,B]=useState(-1),[staff,S]=useState(''),[service,V]=useState(''),[data,set]=useState<ReportData>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0)
  useEffect(()=>{
