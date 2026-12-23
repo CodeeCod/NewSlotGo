@@ -11,7 +11,7 @@ function setup() {
       VALUES(41,7,'{"phone":"+7 999 123-45-67","name":"Клиент"}');
   `)
   const sent: Array<{ chatId: number; text: string }> = []
-  const service = createTelegramClientService(db, { username: 'SlotGoNotifyBot' }, async (chatId, text) => {
+  const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot' }, async (chatId, text) => {
     sent.push({ chatId, text })
   })
   return { db, service, sent }
