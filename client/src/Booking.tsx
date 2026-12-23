@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
-import QRCode from 'qrcode'
 import {CalendarCheck,Check,ChevronLeft,ChevronRight,Copy,Download,Eye,Link2,Store} from 'lucide-react'
 import {request} from './Owner'
+import {QrDesigner} from './QrDesigner'
 import {API_BASE} from './lib/queryClient'
 import {site,Brand} from './Site'
 import type {Account,Branch} from '@shared/team'
@@ -14,7 +14,7 @@ const money=(n:number)=>n.toLocaleString('ru')+' ₽'
 const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateString('ru',{...opts,timeZone:'UTC'})
 const pretty=(day:string)=>date(day,{day:'numeric',month:'long',weekday:'short'})
 export function BookingSettings({a}:{a:Account}){
- const [page,set]=useState<Page>(),[error,fail]=useState(''),[busy,wait]=useState(false),[qr,image]=useState(''),[preview,view]=useState(false),[copied,copy]=useState(false)
+ const [page,set]=useState<Page>(),[error,fail]=useState(''),[busy,wait]=useState(false),[preview,view]=useState(false),[copied,copy]=useState(false)
  const [editingSlug,editSlug]=useState(false),[slugDraft,setSlugDraft]=useState(''),[slugError,setSlugError]=useState(''),[slugAvailable,setSlugAvailable]=useState<boolean|null>(null),[slugChecking,setSlugChecking]=useState(false)
  const sandbox=!site.url&&(location.hostname==='sites.pplx.app'||location.pathname.includes('/proxy/')||location.hostname.startsWith('preview--')||location.origin==='null')
  const slug=page?.slug||''
@@ -54,7 +54,6 @@ export function BookingSettings({a}:{a:Account}){
   }catch(e:any){setSlugError(e.status===409?'Этот адрес уже занят.':e.message||'Не удалось изменить адрес.')}
   finally{wait(false)}
  }
- useEffect(()=>{if(page&&!sandbox)QRCode.toDataURL(url,{width:900,margin:4,errorCorrectionLevel:'M'}).then(image).catch(()=>fail('Не удалось создать QR-код.'))},[url])
  if(preview&&page)return <div className="clientPreview"><button className="border" onClick={()=>view(false)}><ChevronLeft/>В кабинет</button><Booking slug={page.slug}/></div>
  return <section className="sharing"><h1>Онлайн-запись</h1>
  {error&&<p role="alert">{error} <button onClick={()=>load()}>Повторить</button></p>}
@@ -73,7 +72,7 @@ export function BookingSettings({a}:{a:Account}){
  <button disabled={!page.enabled} className="border" onClick={()=>view(true)}><Eye/>Предпросмотр</button></div>
  {!page.enabled&&<small>Включите запись, чтобы открыть клиентскую форму.</small>}
  {!a.team.some(e=>e.active)&&<p>Сначала добавьте сотрудника, чтобы появились доступные услуги.</p>}
- </div>{!sandbox&&<div className="qrbox"><h3>QR-код для записи</h3>{qr&&<><img src={qr} alt="QR-код для записи"/><a download={'SlotGo-'+page.slug+'.png'} href={qr}><Download/>Скачать PNG</a></>}</div>}</div></>}
+ </div>{!sandbox&&<div className="qrbox"><h3>QR-код для записи</h3><QrDesigner url={url} slug={page.slug}/></div>}</div></>}
  </section>
 }
 export function Booking({slug}:{slug:string}){
