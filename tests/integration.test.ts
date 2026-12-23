@@ -120,7 +120,7 @@ test('owner registration, authentication, workspace and public booking flow', as
     const pricingRow = sql.prepare('SELECT document FROM pricing WHERE id=1').get() as { document: string };
     const pricing = JSON.parse(pricingRow.document);
     pricing.plans = pricing.plans.map((plan: { id: string; options: string[] }) =>
-      plan.id === 'start' ? { ...plan, options: [...new Set([...plan.options, 'branches'])] } : plan,
+      plan.id === 'start' ? { ...plan, options: [...new Set([...plan.options, 'branches', 'reports'])] } : plan,
     );
     sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing));
   });
@@ -273,10 +273,20 @@ test('owner registration, authentication, workspace and public booking flow', as
     const times = await timesResponse.json() as number[];
     assert.ok(times.includes(600));
 
+    const analyticsSession = 'analytics-session-integration-001';
+    const attribution = { sourceType: 'staff', sourceId: staffId, branch: branchId, staff: staffId };
+    const analyticsDay = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const trackedPage = await api(`/api/book/${slug}?sg_source=qr&sg_qr=staff&branch=${branchId}&staff=${staffId}&sg_sid=${analyticsSession}`);
+    assert.equal(trackedPage.status, 200);
+    const started = await api(`/api/book/${slug}/analytics`, json({
+      event: 'booking_start', sessionId: analyticsSession, attribution,
+    }));
+    assert.equal(started.status, 200);
+
     const payload = {
       day: appointmentDay, staff: staffId, service: service.id,
       branch: branchId, name: 'Клиент интеграционного теста',
-      phone: '+79991234567', start: 600,
+      phone: '+79991234567', start: 600, analyticsSession, attribution,
     };
     const idempotencyHeaders = { 'Idempotency-Key': 'integration-public-booking-key-0001' };
     const created = await api(`/api/book/${slug}`, {
@@ -303,6 +313,23 @@ test('owner registration, authentication, workspace and public booking flow', as
     const visits = await ownerVisits.json() as Array<{ name: string; day: string; staff: number }>;
     assert.ok(visits.some((visit) =>
       visit.name === payload.name && visit.day === appointmentDay && visit.staff === staffId));
+
+    const analyticsResponse = await api(
+      `/api/private/qr-analytics?from=${analyticsDay}&to=${analyticsDay}&branch=${branchId}&staff=${staffId}`,
+      { headers: ownerHeaders },
+    );
+    assert.equal(analyticsResponse.status, 200);
+    const analytics = await analyticsResponse.json() as {
+      totals: { scans: number; visits: number; starts: number; bookings: number; visitToBookingRate: number };
+      sources: Array<{ sourceType: string; sourceId: number; bookings: number }>;
+    };
+    assert.deepEqual(
+      { scans: analytics.totals.scans, visits: analytics.totals.visits, starts: analytics.totals.starts, bookings: analytics.totals.bookings },
+      { scans: 1, visits: 1, starts: 1, bookings: 1 },
+    );
+    assert.equal(analytics.totals.visitToBookingRate, 100);
+    assert.ok(analytics.sources.some(source =>
+      source.sourceType === 'staff' && source.sourceId === staffId && source.bookings === 1));
   });
 
   await t.test('owner cannot create an overlapping appointment', async () => {
