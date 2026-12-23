@@ -170,7 +170,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    return {status:200 as const,response:JSON.parse(previous.response),replayed:true}
   }
   if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
-  const branch=team(id).find(e=>e.id===u.staff)!.branch
+  const branch=team(id).find(e=>e.id===u.staff)!.branch??0
   if(u.branch!==undefined&&u.branch!==branch)return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
   const bookingSource={...source,branch,staff:u.staff}
   const appointmentId=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...bookingData,biz,branch})).lastInsertRowid)
