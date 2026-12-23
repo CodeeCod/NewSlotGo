@@ -141,7 +141,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(result.status===201)notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
  const appointment={...u,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0}
  const telegramLink=telegram.issueLink(id,u.phone,result.response.id)
- telegram.notifyAppointment(id,appointment,'created')
+ if(result.status===201){telegram.notifyAppointment(id,appointment,'created');void telegram.drain()}
  res.status(result.status).json({...result.response,...(telegramLink?{telegramLink}:{})})
  })
  app.post('/api/account/password/request',async(req,res)=>{
@@ -448,6 +448,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
  if(result.event==='created')notifyNewAppointment(id,result.visit.staff,result.visit.id,result.visit.day,result.visit.start)
  telegram.notifyAppointment(id,result.visit,result.event)
+ void telegram.drain()
  res.json(result.visit)
  })
 }
