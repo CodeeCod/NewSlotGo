@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import QRCode from 'qrcode'
+import {readFileSync} from 'node:fs'
 
 const url='https://slotgo.ru/book/newtest'
 
@@ -42,16 +43,14 @@ test('SVG QR can contain a self-contained SlotGo logo overlay',async()=>{
 })
 
 
-describe('QR custom logo options', () => {
-  it('supports no-logo, SlotGo and uploaded custom logo modes', () => {
-    const source = readFileSync('client/src/QrDesigner.tsx', 'utf8')
-    expect(source).toContain("useState<'none'|'slotgo'|'custom'>('slotgo')")
-    expect(source).toContain('value="none">Без логотипа')
-    expect(source).toContain('value="slotgo">Логотип SlotGo')
-    expect(source).toContain('value="custom">Свой логотип')
-    expect(source).toContain('image/png,image/jpeg,image/webp,image/svg+xml')
-    expect(source).toContain('file.size>2*1024*1024')
-    expect(source).toContain('addLogoToSvg(svg,size,light,logoSrc)')
-    expect(source).toContain('makePng(url,size,dark,light,logoSrc)')
-  })
+test('QR designer supports no-logo, SlotGo and uploaded custom logo modes',()=>{
+ const source=readFileSync('client/src/QrDesigner.tsx','utf8')
+ assert.ok(source.includes("useState<'none'|'slotgo'|'custom'>('slotgo')"))
+ assert.ok(source.includes('value="none">Без логотипа'))
+ assert.ok(source.includes('value="slotgo">Логотип SlotGo'))
+ assert.ok(source.includes('value="custom">Свой логотип'))
+ assert.ok(source.includes('image/png,image/jpeg,image/webp,image/svg+xml'))
+ assert.ok(source.includes('file.size>2*1024*1024'))
+ assert.ok(source.includes('addLogoToSvg(svg,size,light,logoSrc)'))
+ assert.ok(source.includes('makePng(url,size,dark,light,logoSrc)'))
 })
