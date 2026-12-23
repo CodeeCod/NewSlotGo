@@ -396,7 +396,7 @@ export function sanitizeTelegramWebhookInfo(info: TelegramWebhookInfo) {
   } catch {}
   return {
     url,
-    pendingUpdateCount: Number.isSafeInteger(info.pending_update_count) ? info.pending_update_count! : 0,
+    pendingUpdateCount: Number.isSafeInteger(info.pending_update_count) && info.pending_update_count! >= 0 ? info.pending_update_count! : 0,
     lastErrorDate: Number.isSafeInteger(info.last_error_date) ? info.last_error_date! : null,
     lastErrorMessage: info.last_error_message || null,
     maxConnections: Number.isSafeInteger(info.max_connections) ? info.max_connections! : null,
