@@ -310,14 +310,15 @@ test('/stop disconnects owner and staff Telegram links without deleting appointm
 
 test('client must explicitly confirm cancellation and can cancel only their linked booking', async () => {
   const { db, service, sent } = setup()
-  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const now = Date.UTC(2027, 0, 1, 21)
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, now - 2_000)!
   const token = new URL(link.url).searchParams.get('start')!
-  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9501 }, from: { id: 9501 } } }, 2_000)
-  await service.handleUpdate({ message: { text: '/cancel 41', chat: { id: 9501 }, from: { id: 9501 } } }, 3_000)
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9501 }, from: { id: 9501 } } }, now - 1_000)
+  await service.handleUpdate({ message: { text: '/cancel 41', chat: { id: 9501 }, from: { id: 9501 } } }, now)
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
   const code = sent[sent.length - 1].text.match(/\/confirm ([A-Za-z0-9_-]+)/)?.[1]
   assert.ok(code)
-  await service.handleUpdate({ message: { text: '/confirm ' + code, chat: { id: 9501 }, from: { id: 9501 } } }, 4_000)
+  await service.handleUpdate({ message: { text: '/confirm ' + code, chat: { id: 9501 }, from: { id: 9501 } } }, now + 1_000)
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 0)
   assert.equal((db.prepare("SELECT count(*) AS n FROM telegram_event_logs WHERE category='action' AND event='booking_cancelled' AND status='success'").get() as { n: number }).n, 1)
   assert.match(sent[sent.length - 1].text, /отменена/)
