@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {ArrowLeft,ChevronLeft,ChevronRight,MapPin,Plus,RefreshCw,X} from 'lucide-react'
-import type {Account,Branch,Employee,LoadRow} from '@shared/team'
+import type {Account,Branch,Employee} from '@shared/team'
 import {today,shift,time} from '@shared/model'
 import {request} from './Owner'
 import {Brand} from './Site'
@@ -9,7 +9,6 @@ import {PushSettings} from './PushSettings'
 
 const message=(e:any)=>e.status&&e.status<500?e.message:'Нет связи с сервером. Повторите попытку.'
 const hours=(m:number)=>Math.floor(m/60)+' ч'+(m%60?' '+m%60+' мин':'')
-const pct=(n:number,d:number)=>d?Math.round(100*n/d)+'%':'Нет смен'
 const week=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
 export function Branches({a,update}:{a:Account,update:(b:Branch[])=>void}){
  const [draft,edit]=useState<Branch>(),[error,fail]=useState(''),[busy,wait]=useState(false)
