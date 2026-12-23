@@ -143,6 +143,7 @@ export function createTelegramClientService(
         (token_hash,account,phone,appointment_id,expires,created)
         VALUES(?,?,?,?,?,?)`).run(hash(token), account, phone, appointmentId, expires, now)
     }).immediate()
+    logEvent('link', 'link_issued', 'success')
     return { url: 'https://t.me/' + config.username + '?start=' + token, expiresAt: expires }
   }
 
@@ -263,6 +264,7 @@ export function createTelegramClientService(
         db.prepare('DELETE FROM telegram_notification_outbox WHERE account=? AND phone=?').run(item.account, item.phone)
       }
       db.prepare('DELETE FROM telegram_client_links WHERE chat_id=?').run(String(chatId))
+      logEvent('link', 'link_disconnected', 'success')
       await trackedSendMessage(chatId!, 'Уведомления SlotGo отключены. Вы можете подключить их снова по ссылке после записи.')
       return
     }
@@ -277,10 +279,12 @@ export function createTelegramClientService(
         } | undefined
 
       if (!token || token.expires < now) {
+        logEvent('link', 'link_expired', 'expired')
         await trackedSendMessage(chatId!, 'Ссылка подключения устарела. Откройте страницу записи SlotGo и запросите новую ссылку.')
         return
       }
       if (token.used_at !== null) {
+        logEvent('link', 'link_reused', 'reused')
         if (token.used_chat_id === String(chatId)) {
           await trackedSendMessage(chatId!, 'Telegram уже подключён. Вы будете получать уведомления о записях этой организации. Для отключения отправьте /stop.')
         } else {
@@ -320,9 +324,11 @@ export function createTelegramClientService(
       }).immediate()
 
       if (!result) {
+        logEvent('link', 'link_claim_conflict', 'reused')
         await trackedSendMessage(chatId!, 'Ссылка уже использована или устарела. Запросите новую на странице записи.')
         return
       }
+      logEvent('link', 'link_connected', 'success')
       await trackedSendMessage(chatId!, 'Готово! Telegram подключён для уведомлений о записях этой организации. Подключение добровольное; отключить уведомления можно командой /stop.')
       const future = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(token.account) as { id: number; details: string }[]
       for (const row of future) {
