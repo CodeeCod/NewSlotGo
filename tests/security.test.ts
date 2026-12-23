@@ -55,7 +55,7 @@ test('security headers allow Yandex Metrica frame and secure websocket without w
   securityHeaders()(request('198.51.100.44'), second as unknown as Response, () => {})
   const csp = first.headers.get('content-security-policy') || ''
   const directives = new Map(csp.split(';').map((directive) => {
-    const [name, ...values] = directive.trim().split(/\\s+/)
+    const [name, ...values] = directive.trim().split(/\s+/)
     return [name, values.join(' ')]
   }))
   const scriptSrc = directives.get('script-src') || ''
