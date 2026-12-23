@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY,account INTEGER,profil
 CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER,details TEXT);
 CREATE TABLE IF NOT EXISTS booking_idempotency(account INTEGER NOT NULL,key TEXT NOT NULL,request_hash TEXT NOT NULL,response TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(account,key));
 CREATE TABLE IF NOT EXISTS organization_legal_details(account INTEGER PRIMARY KEY,details TEXT NOT NULL,updated INTEGER NOT NULL);`)
+for(const row of sql.prepare('SELECT id,details FROM appointments').all() as {id:number,details:string}[]){
+ try{const details=JSON.parse(row.details) as {phone?:string};const normalized=details.phone?normalizePhone(details.phone):null;if(normalized&&normalized!==details.phone)sql.prepare('UPDATE appointments SET details=? WHERE id=?').run(JSON.stringify({...details,phone:normalized}),row.id)}catch{}
+}
 const ownerProfileColumns=[['yandex_login','TEXT'],['yandex_first_name','TEXT'],['yandex_last_name','TEXT'],['yandex_sex','TEXT'],['yandex_phone','TEXT'],['yandex_avatar','TEXT'],['yandex_email','TEXT']] as const
 const existingOwnerColumns=sql.prepare('PRAGMA table_info(owners)').all() as {name:string}[]
 for(const [column,type] of ownerProfileColumns)if(!existingOwnerColumns.some(c=>c.name===column))sql.exec('ALTER TABLE owners ADD COLUMN '+column+' '+type)
