@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
-import { createTelegramClientService } from '../server/telegram'
+import { createTelegramClientService, sanitizeTelegramWebhookInfo } from '../server/telegram'
 
 function setup() {
   const db = new Database(':memory:')
@@ -139,4 +139,27 @@ test('cancelling a linked appointment removes reminders and sends cancellation',
   assert.equal(await service.processPending(3_000), 'sent')
   assert.match(sent[sent.length - 1].text, /Запись отменена/)
   db.close()
+})
+
+
+test('webhook diagnostics expose Telegram delivery state without URL credentials or query strings', () => {
+  assert.deepEqual(sanitizeTelegramWebhookInfo({
+    url: 'https://slotgo.ru/api/telegram/webhook?token=must-not-leak',
+    pending_update_count: 3,
+    last_error_date: 1_800_000_000,
+    last_error_message: 'Wrong response from the webhook: 503 Service Unavailable',
+    max_connections: 40,
+    allowed_updates: ['message'],
+  }), {
+    url: 'https://slotgo.ru/api/telegram/webhook',
+    pendingUpdateCount: 3,
+    lastErrorDate: 1_800_000_000,
+    lastErrorMessage: 'Wrong response from the webhook: 503 Service Unavailable',
+    maxConnections: 40,
+    allowedUpdates: ['message'],
+  })
+  assert.deepEqual(sanitizeTelegramWebhookInfo({ url: 'http://insecure.example/hook', pending_update_count: -1 }), {
+    url: '', pendingUpdateCount: 0, lastErrorDate: null, lastErrorMessage: null,
+    maxConnections: null, allowedUpdates: [],
+  })
 })

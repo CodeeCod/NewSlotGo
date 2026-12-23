@@ -142,13 +142,14 @@ function MailPanel({token}:{token:string}){
 
 
 function TelegramAdminPanel({token}:{token:string}){
- const [cfg,set]=useState<any>(),[username,U]=useState(''),[botToken,T]=useState(''),[secret,S]=useState(''),[enabled,E]=useState(false),[busy,B]=useState(false),[error,F]=useState(''),[notice,N]=useState(''),[confirm,C]=useState(false)
+ const [cfg,set]=useState<any>(),[username,U]=useState(''),[botToken,T]=useState(''),[secret,S]=useState(''),[enabled,E]=useState(false),[busy,B]=useState(false),[error,F]=useState(''),[notice,N]=useState(''),[confirm,C]=useState(false),[diagnostics,D]=useState<any>(null)
  async function load(){const r=await request('admin/telegram',token);set(r);U(r.username||'');E(!!r.enabled)}
  useEffect(()=>{load().catch(e=>F(msg(e)))},[])
  async function action(path:string){
   B(true);F('');N('')
   try{
-   if(path==='disconnect'){await request('admin/telegram/disconnect',token,{});T('');S('');await load();N('Интеграция отключена, сохранённые секреты удалены.');C(false)}
+   if(path==='webhook-info'){D(await request('admin/telegram/webhook-info',token));N('Диагностика получена непосредственно от Telegram.')}
+   else if(path==='disconnect'){await request('admin/telegram/disconnect',token,{});T('');S('');D(null);await load();N('Интеграция отключена, сохранённые секреты удалены.');C(false)}
    else if(path==='verify'){const r=await request('admin/telegram/verify',token,{username,token:botToken,webhookSecret:secret});N('Бот подтверждён Telegram: @'+r.username)}
    else{await request('admin/telegram/save',token,{enabled,username,token:botToken,webhookSecret:secret});T('');S('');await load();N(enabled?'Бот проверен и подключён. Webhook зарегистрирован.':'Настройки сохранены, интеграция отключена.')}
   }catch(e){F(msg(e))}finally{B(false)}
@@ -171,6 +172,17 @@ function TelegramAdminPanel({token}:{token:string}){
    <p>{cfg.enabled?'Бот включён. Клиенты могут добровольно подключить уведомления после записи.':cfg.configured?'Настройки сохранены, но интеграция выключена.':'Бот ещё не настроен.'}</p>
    <p>{cfg.publicUrlConfigured?'Публичный URL сайта задан. Webhook может быть зарегистрирован.':'Не задан публичный URL сайта. Для webhook настройте URL сайта в системных настройках.'}</p>
    {cfg.updatedAt&&<small>Последнее изменение: {new Date(cfg.updatedAt).toLocaleString('ru-RU')}</small>}
+   <button className="border wide" disabled={busy||!cfg.tokenSaved} onClick={()=>action('webhook-info')}>Проверить webhook в Telegram</button>
+   {diagnostics&&<section className="rateAssign" aria-live="polite">
+    <h3>Ответ Telegram getWebhookInfo</h3>
+    <p><b>Адрес:</b> {diagnostics.url||'Webhook не зарегистрирован в Telegram'}</p>
+    <p><b>Ожидают доставки:</b> {diagnostics.pendingUpdateCount}</p>
+    {diagnostics.lastErrorDate&&<p><b>Последняя ошибка:</b> {new Date(diagnostics.lastErrorDate*1000).toLocaleString('ru-RU')}</p>}
+    {diagnostics.lastErrorMessage&&<p role="alert"><b>Сообщение Telegram:</b> {diagnostics.lastErrorMessage}</p>}
+    {diagnostics.maxConnections&&<p><b>Максимум соединений:</b> {diagnostics.maxConnections}</p>}
+    <p><b>Типы обновлений:</b> {diagnostics.allowedUpdates.length?diagnostics.allowedUpdates.join(', '):'по умолчанию Telegram'}</p>
+    {diagnostics.url&&<p>Telegram зарегистрировал адрес. Если бот не отвечает, проверьте сообщение последней ошибки и доступность адреса webhook снаружи.</p>}
+   </section>}
   </div>
   {confirm&&<div className="veil"><article role="dialog"><h2>Удалить настройки Telegram?</h2><p>Webhook будет отключён, токен и секрет будут удалены из базы, ожидающие сообщения очищены. Привязки клиентов останутся в базе, но отправка остановится.</p><button className="danger wide" disabled={busy} onClick={()=>action('disconnect')}>Отключить и удалить</button><button className="wide" onClick={()=>C(false)}>Отмена</button></article></div>}
  </div>
