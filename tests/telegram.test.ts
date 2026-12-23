@@ -414,7 +414,7 @@ test('Telegram /week shows seven-day schedule with owner and staff access bounda
 })
 
 
-test('/book opens the selected organization's public booking page with a Telegram button', async () => {
+test("/book opens the selected organization's public booking page with a Telegram button", async () => {
   const { db, service, sent } = setup()
   await service.handleUpdate({
     message: { text: '/book salon-name', chat: { id: 9001 }, from: { id: 9001 } },
