@@ -109,11 +109,11 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  app.get('/api/admin/data',(_,res)=>{
  const rates=pricing()
  const rows=sql.prepare(`SELECT o.id,o.biz,o.owner,o.company,o.email,o.yandex_login,o.yandex_first_name,o.yandex_last_name,o.yandex_sex,o.yandex_phone,o.yandex_avatar,o.yandex_email,coalesce(c.blocked,0) blocked,coalesce(c.paused,0) paused,
- coalesce(p.enabled,0) enabled,(SELECT count(*) FROM appointments a WHERE a.account=o.id) visits
- FROM owners o LEFT JOIN controls c ON c.account=o.id LEFT JOIN booking_pages p ON p.account=o.id ORDER BY o.id DESC`).all() as any[]
+ coalesce(p.enabled,0) enabled,ld.details legal_details,(SELECT count(*) FROM appointments a WHERE a.account=o.id) visits
+ FROM owners o LEFT JOIN controls c ON c.account=o.id LEFT JOIN booking_pages p ON p.account=o.id LEFT JOIN organization_legal_details ld ON ld.account=o.id ORDER BY o.id DESC`).all() as any[]
  res.json({pricing:rates,email:admin().email,orgs:rows.map(r=>{
  const plan=assignedPlan(r.id,rates)
- return {...r,plan:plan.id,enabled:plan.online?r.enabled:0,billing:billingSummary(r.id),team:team(r.id),branches:branches(r.id),catalog:catalog(r.id,r.biz)}
+ return {...r,legalDetails:r.legal_details?JSON.parse(r.legal_details):null,plan:plan.id,enabled:plan.online?r.enabled:0,billing:billingSummary(r.id),team:team(r.id),branches:branches(r.id),catalog:catalog(r.id,r.biz)}
  }),log:sql.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 300').all()})
  })
  app.post('/api/admin/manage',(req,res)=>{
