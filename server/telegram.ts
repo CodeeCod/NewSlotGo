@@ -101,7 +101,7 @@ export function createTelegramClientService(
   let draining = false
 
   function issueLink(account: number, phone: string, appointmentId: number, now = Date.now()) {
-    if (!config.token || !config.username || !/^[A-Za-z0-9_]{5,32}$/.test(config.username)) return null
+    if (!config.token || !config.username || !/^[A-Za-z0-9_]{5,32}$/.test(config.username) || !readSettings(account).enabled) return null
     if (!Number.isSafeInteger(account) || account <= 0 ||
         !Number.isSafeInteger(appointmentId) || appointmentId <= 0 ||
         !/^\+?[0-9 ()-]{10,22}$/.test(phone) ||
