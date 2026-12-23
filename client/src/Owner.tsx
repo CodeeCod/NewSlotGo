@@ -9,6 +9,7 @@ import {ArrowLeft,Plus,LogOut,CalendarDays,Check,Pencil,UsersRound,Archive,Rotat
 import {API_BASE} from './lib/queryClient'
 import type {Account,Employee} from '@shared/team'
 import {profiles,time} from '@shared/model'
+import {normalizePhone} from '@shared/phone'
 export async function request(path:string,token='',body?:unknown){
  const r=await fetch(API_BASE+'/api/'+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{'X-Slot':token}:{})},body:JSON.stringify(body)})
  if(!r.ok){const raw=await r.text();let message=raw;try{const parsed=JSON.parse(raw);message=parsed.error||parsed.message||raw}catch{}throw Object.assign(new Error(message),{status:r.status})}
@@ -52,13 +53,13 @@ function LegalDetailsSettings({token}:{token:string}){
  const [details,setDetails]=useState<any>(empty),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('')
  useEffect(()=>{let active=true;request('private/legal-details',token).then(v=>{if(active&&v)setDetails(v)}).catch(()=>{if(active)setError('Не удалось загрузить юридические реквизиты.')});return()=>{active=false}},[token])
  const edit=(k:string,v:string)=>{setDetails((old:any)=>({...old,[k]:v}));setNotice('');setError('')}
- const field=(k:string,label:string,placeholder='',required=false,type='text')=><label>{label}<input name={k} type={type} value={details[k]||''} placeholder={placeholder} required={required} onChange={e=>edit(k,e.target.value)}/></label>
- async function save(e:FormEvent){e.preventDefault();setBusy(true);setError('');setNotice('');try{setDetails(await request('private/legal-details',token,details));setNotice('Юридические реквизиты сохранены.')}catch(err:any){setError(err.message||'Не удалось сохранить реквизиты.')}finally{setBusy(false)}}
+ const field=(k:string,label:string,placeholder='',required=false,type='text')=><label>{label}<input name={k} type={type} value={details[k]||''} placeholder={placeholder} required={required} onChange={e=>edit(k,e.target.value)} onBlur={k==='contactPhone'?e=>{const value=e.currentTarget.value;if(value){const normalized=normalizePhone(value);if(normalized)edit(k,normalized)}}:undefined}/></label>
+ async function save(e:FormEvent){e.preventDefault();setBusy(true);setError('');setNotice('');try{setDetails(await request('private/legal-details',token,{...details,contactPhone:details.contactPhone?normalizePhone(details.contactPhone):''}));setNotice('Юридические реквизиты сохранены.')}catch(err:any){setError(err.message||'Не удалось сохранить реквизиты.')}finally{setBusy(false)}}
  return <article className="settingsCard"><div className="settingsHeading"><Store/><div><h2>Юридические реквизиты</h2><p>Данные организации или предпринимателя. Суперадминистратор увидит их в карточке организации.</p></div></div><form onSubmit={save}>
  <label>Организационно-правовая форма<select value={details.legalType} onChange={e=>{setDetails((v:any)=>({...v,legalType:e.target.value,legalName:'',kpp:'',ogrn:'',ogrnip:''}));setNotice('')}}><option value="ooo">ООО</option><option value="ip">ИП</option><option value="self_employed">Самозанятый</option></select></label>
  {details.legalType==='ooo'?<>{field('legalName','Полное наименование ООО','ООО «Пример»',true)}{field('inn','ИНН','10 цифр',true)}{field('kpp','КПП','9 цифр')}{field('ogrn','ОГРН','13 цифр')}{field('legalAddress','Юридический адрес')}</>:<>{field('fullName','ФИО','Фамилия Имя Отчество',true)}{field('inn','ИНН','12 цифр',true)}{details.legalType==='ip'&&field('ogrnip','ОГРНИП','15 цифр')}{field('legalAddress','Адрес регистрации')}</>}
  <div className="divider"><b>Банковские реквизиты</b>{field('bankName','Банк')}{field('bik','БИК','9 цифр')}{field('bankAccount','Расчётный счёт','20 цифр')}{field('correspondentAccount','Корреспондентский счёт','20 цифр')}</div>
- <div className="divider"><b>Контакты</b>{field('contactPhone','Контактный телефон')}{field('contactEmail','Контактная почта','name@example.com',false,'email')}</div>
+ <div className="divider"><b>Контакты</b>{field('contactPhone','Контактный телефон','+7 999 888-22-11',false,'tel')}{field('contactEmail','Контактная почта','name@example.com',false,'email')}</div>
  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}<button className="primary" disabled={busy}><Check/>{busy?'Сохранение…':'Сохранить реквизиты'}</button></form></article>
 }
 

@@ -6,6 +6,7 @@ import {API_BASE} from './lib/queryClient'
 import {site,Brand} from './Site'
 import type {Account,Branch} from '@shared/team'
 import {profiles,time,today,shift} from '@shared/model'
+import {normalizePhone} from '@shared/phone'
 type Page={slug:string,enabled:boolean,paused:boolean,restricted:boolean,billingPaused:boolean}
 type TelegramLink={url:string,expiresAt:number}
 type Info={branches:Branch[],company:string,biz:number,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
@@ -106,7 +107,7 @@ export function Booking({slug}:{slug:string}){
  try{
   const key=idempotency.current||(idempotency.current=crypto.randomUUID())
   const response=await fetch(API_BASE+'/api/'+api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
-   body:JSON.stringify({...fields,branch:branch?.id,service:service.id,staff:person.id,day,start})})
+   body:JSON.stringify({...fields,phone:normalizePhone(String(fields.phone||'')),branch:branch?.id,service:service.id,staff:person.id,day,start})})
   if(!response.ok)throw Object.assign(new Error(await response.text()),{status:response.status})
   const result=await response.json() as {telegramLink?:TelegramLink};setTelegramLink(result.telegramLink||null);idempotency.current=null;F(true);window.scrollTo(0,0)
  }
@@ -123,9 +124,9 @@ export function Booking({slug}:{slug:string}){
  </fieldset>
  <fieldset disabled={busy} className="paper contact"><h2>Ваша запись</h2>{summary}
  <label>Ваше имя<input required name="name" maxLength={60} autoComplete="name" placeholder="Имя" onChange={()=>{idempotency.current=null}}/></label>
- <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} placeholder="+7 000 000-00-00" onChange={()=>{idempotency.current=null}}/></label>
+ <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} placeholder="+7 000 000-00-00" onChange={()=>{idempotency.current=null}} onBlur={e=>{const normalized=normalizePhone(e.currentTarget.value);if(normalized)e.currentTarget.value=normalized}}/></label>
  {profiles[info.biz].detail&&<label>{profiles[info.biz].detail} (необязательно)<input name="detail" maxLength={160} placeholder={profiles[info.biz].example} onChange={()=>{idempotency.current=null}}/></label>}
- <small>Прототип. Используйте тестовое имя и телефон из 10–15 цифр.</small>
+ <small>Телефон будет сохранён в международном формате, например +79998882211.</small>
  {error&&<p role="alert">{error}</p>}
  <button className="primary wide" disabled={busy||!times?.includes(start)}>{busy?'Сохраняем…':'Подтвердить запись'}</button>
  </fieldset></form>}</div>
