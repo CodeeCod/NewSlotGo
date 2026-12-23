@@ -552,6 +552,50 @@ export function createTelegramClientService(
     for (const message of messages) await trackedSendMessage(chatId, message, 'team_week')
   }
 
+  async function sendTeamStats(chatId: number, role: 'owner' | 'staff', account: number, staffId: number, now: number) {
+    const today = moscowDay(now)
+    const monthStart = today.slice(0, 7) + '-01'
+    const catalogRow = db.prepare('SELECT items FROM catalogs WHERE account=?').get(account) as { items: string } | undefined
+    let catalog: Array<{ name?: string; minutes?: number; price?: number }> = []
+    try { catalog = JSON.parse(catalogRow?.items || '[]') } catch {}
+    const rows = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(account) as { id: number; details: string }[]
+    let count = 0, minutes = 0, amount = 0
+    const services = new Map<string, { count: number; amount: number }>()
+    const days = new Map<string, number>()
+    for (const row of rows) {
+      try {
+        const appointment = JSON.parse(row.details) as Appointment
+        if (appointment.day < monthStart || appointment.day > today || (role === 'staff' && appointment.staff !== staffId)) continue
+        const service = catalog[appointment.service]
+        if (!service) continue
+        count++
+        minutes += Number(service.minutes) || 0
+        amount += Number(service.price) || 0
+        const name = service.name || 'Услуга'
+        const summary = services.get(name) || { count: 0, amount: 0 }
+        summary.count++; summary.amount += Number(service.price) || 0; services.set(name, summary)
+        days.set(appointment.day, (days.get(appointment.day) || 0) + 1)
+      } catch {}
+    }
+    const company = (db.prepare('SELECT company FROM owners WHERE id=?').get(account) as { company: string } | undefined)?.company || 'SlotGo'
+    const top = Array.from(services.entries()).sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0], 'ru')).slice(0, 3)
+    const lastDays = Array.from(days.entries()).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 7).reverse()
+    const money = (value: number) => value.toLocaleString('ru-RU') + ' ₽'
+    const lines = [
+      company + ' — статистика с начала месяца (' + monthStart + ' — ' + today + ')',
+      'Записей: ' + count,
+      'Занято: ' + Math.floor(minutes / 60) + ' ч ' + (minutes % 60) + ' мин',
+      'Сумма услуг: ' + money(amount),
+      '',
+      'Популярные услуги:',
+      ...(top.length ? top.map(([name, value]) => '• ' + name + ' — ' + value.count + ' (' + money(value.amount) + ')') : ['• Пока нет записей']),
+      '',
+      'Записи по дням:',
+      ...(lastDays.length ? lastDays.map(([day, total]) => '• ' + dateLabel(day) + ' — ' + total) : ['• Нет данных'])
+    ]
+    await trackedSendMessage(chatId, lines.join('\n'), 'team_stats')
+  }
+
   async function sendClientNext(chatId: number, now: number) {
     const links = db.prepare('SELECT account,phone FROM telegram_client_links WHERE chat_id=?').all(String(chatId)) as { account: number; phone: string }[]
     if (!links.length) { await trackedSendMessage(chatId, 'Telegram ещё не подключён к вашим записям. Откройте ссылку подключения из SlotGo и нажмите Start.', 'client_next'); return }
@@ -694,6 +738,7 @@ export function createTelegramClientService(
         '/today — записи на сегодня (владелец/сотрудник)',
         '/tomorrow — записи на завтра (владелец/сотрудник)',
         '/week — расписание на 7 дней (владелец/сотрудник)',
+        '/stats — статистика за текущий месяц (владелец/сотрудник)',
         '/next — ваши ближайшие записи (клиент)',
         '/book АДРЕС — открыть онлайн-запись организации',
         '/cancel ID — подготовить отмену записи',
@@ -723,6 +768,16 @@ export function createTelegramClientService(
           : day
         for (const link of teamLinks) await sendTeamDay(chatId!, link.role, link.account, link.staff_id, target, now)
       }
+      return
+    }
+    if (command === 'stats') {
+      const teamLinks = db.prepare('SELECT account,role,staff_id FROM telegram_team_links WHERE chat_id=?')
+        .all(String(chatId)) as { account: number; role: 'owner' | 'staff'; staff_id: number }[]
+      if (!teamLinks.length) {
+        await trackedSendMessage(chatId!, 'Статистика доступна владельцу или сотруднику после подключения Telegram в кабинете.', 'team_stats')
+        return
+      }
+      for (const link of teamLinks) await sendTeamStats(chatId!, link.role, link.account, link.staff_id, now)
       return
     }
     if (command === 'next') { await sendClientNext(chatId!, now); return }
@@ -1087,6 +1142,7 @@ export function telegramRoutes(
         { command: 'today', description: 'Записи на сегодня (владелец/сотрудник)' },
         { command: 'tomorrow', description: 'Записи на завтра (владелец/сотрудник)' },
         { command: 'week', description: 'Расписание на 7 дней (владелец/сотрудник)' },
+        { command: 'stats', description: 'Статистика за текущий месяц' },
         { command: 'next', description: 'Мои ближайшие записи (клиент)' },
         { command: 'book', description: 'Открыть онлайн-запись организации' },
         { command: 'cancel', description: 'Подготовить отмену записи' },
