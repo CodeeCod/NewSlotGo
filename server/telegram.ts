@@ -89,6 +89,13 @@ export function createTelegramClientService(
     );
     CREATE INDEX IF NOT EXISTS telegram_notification_outbox_due
       ON telegram_notification_outbox(due_at,next_attempt,id);
+    CREATE TABLE IF NOT EXISTS telegram_notification_settings(
+      account INTEGER PRIMARY KEY,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      confirmations INTEGER NOT NULL DEFAULT 1,
+      reminders_24h INTEGER NOT NULL DEFAULT 1,
+      reminders_2h INTEGER NOT NULL DEFAULT 1
+    );
   `)
 
   let draining = false
@@ -110,6 +117,41 @@ export function createTelegramClientService(
         VALUES(?,?,?,?,?,?)`).run(hash(token), account, phone, appointmentId, expires, now)
     }).immediate()
     return { url: 'https://t.me/' + config.username + '?start=' + token, expiresAt: expires }
+  }
+
+  function readSettings(account: number) {
+    const row = db.prepare('SELECT enabled,confirmations,reminders_24h,reminders_2h FROM telegram_notification_settings WHERE account=?')
+      .get(account) as { enabled: number; confirmations: number; reminders_24h: number; reminders_2h: number } | undefined
+    return {
+      enabled: row ? !!row.enabled : true,
+      confirmations: row ? !!row.confirmations : true,
+      reminders24h: row ? !!row.reminders_24h : true,
+      reminders2h: row ? !!row.reminders_2h : true,
+      configured: !!config.token && !!config.username,
+    }
+  }
+
+  function saveSettings(account: number, input: { enabled: boolean; confirmations: boolean; reminders24h: boolean; reminders2h: boolean }) {
+    db.prepare(`INSERT INTO telegram_notification_settings(account,enabled,confirmations,reminders_24h,reminders_2h)
+      VALUES(?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET
+      enabled=excluded.enabled,confirmations=excluded.confirmations,
+      reminders_24h=excluded.reminders_24h,reminders_2h=excluded.reminders_2h`)
+      .run(account, +input.enabled, +input.confirmations, +input.reminders24h, +input.reminders2h)
+    if (!input.enabled) {
+      db.prepare('DELETE FROM telegram_notification_outbox WHERE account=?').run(account)
+    } else {
+      if (!input.confirmations) db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND event IN ('created','changed','cancelled')").run(account)
+      if (!input.reminders24h) db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND event='reminder_24h'").run(account)
+      if (!input.reminders2h) db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND event='reminder_2h'").run(account)
+      const rows = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(account) as { id: number; details: string }[]
+      for (const row of rows) {
+        try {
+          const appointment = { ...JSON.parse(row.details), id: row.id } as Appointment
+          if (linkedClient(account, appointment.phone) && startTimestamp(appointment) > Date.now()) scheduleReminders(account, appointment)
+        } catch {}
+      }
+    }
+    return readSettings(account)
   }
 
   function linkedClient(account: number, phone: string) {
@@ -156,9 +198,11 @@ export function createTelegramClientService(
   function scheduleReminders(account: number, appointment: Appointment, now = Date.now()) {
     db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND appointment_id=? AND event LIKE 'reminder_%'")
       .run(account, appointment.id)
-    if (!linkedClient(account, appointment.phone)) return
+    const preferences = readSettings(account)
+    if (!preferences.enabled || !linkedClient(account, appointment.phone)) return
     const begins = startTimestamp(appointment)
     for (const [event, offset] of [['reminder_24h', 24 * 60 * 60_000], ['reminder_2h', 2 * 60 * 60_000]] as const) {
+      if (event === 'reminder_24h' && !preferences.reminders24h || event === 'reminder_2h' && !preferences.reminders2h) continue
       const dueAt = begins - offset
       if (dueAt > now) enqueue(event, account, appointment, dueAt, appointment.id + ':' + event + ':' + begins, now)
     }
@@ -171,7 +215,8 @@ export function createTelegramClientService(
     } else if (event === 'changed' || event === 'created') {
       scheduleReminders(account, appointment, now)
     }
-    if (!linkedClient(account, appointment.phone)) return
+    const preferences = readSettings(account)
+    if (!preferences.enabled || !preferences.confirmations || !linkedClient(account, appointment.phone)) return
     enqueue(event, account, appointment, now, appointment.id + ':' + event + ':' + now, now)
   }
 
@@ -270,7 +315,9 @@ export function createTelegramClientService(
         } | undefined
       if (!row) return 'empty'
       const client = linkedClient(row.account, row.phone)
-      if (!client) {
+      const preferences = readSettings(row.account)
+      const allowed = preferences.enabled && (row.event === 'reminder_24h' ? preferences.reminders24h : row.event === 'reminder_2h' ? preferences.reminders2h : preferences.confirmations)
+      if (!client || !allowed) {
         db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
         return 'sent'
       }
@@ -319,7 +366,7 @@ export function createTelegramClientService(
     return timer
   }
 
-  return { issueLink, handleUpdate, notifyAppointment, processPending, drain, start }
+  return { issueLink, handleUpdate, notifyAppointment, processPending, drain, start, getSettings: readSettings, saveSettings }
 }
 
 export function telegramRoutes(
