@@ -12,6 +12,15 @@ process.env.NODE_ENV = 'test'
 
 const { registerRoutes } = await import('../server/routes')
 const { sql } = await import('../server/storage')
+const { pricingRoutes } = await import('../server/plans')
+const pricingApp = express()
+pricingApp.use(express.json())
+pricingRoutes(pricingApp, () => {})
+const pricingServer = createServer(pricingApp)
+await new Promise<void>(resolve => pricingServer.listen(0, '127.0.0.1', resolve))
+const pricingAddress = pricingServer.address()
+assert.ok(pricingAddress && typeof pricingAddress !== 'string')
+const pricingBaseUrl = `http://127.0.0.1:${pricingAddress.port}`
 const app = express()
 app.use(express.json())
 const server = createServer(app)
@@ -21,6 +30,15 @@ const address = server.address()
 assert.ok(address && typeof address !== 'string')
 const baseUrl = `http://127.0.0.1:${address.port}`
 
+async function pricingApi(path: string, options: RequestInit = {}) {
+  return fetch(pricingBaseUrl + path, {
+    ...options,
+    headers: {
+      ...(options.body ? { 'content-type': 'application/json' } : {}),
+      ...options.headers,
+    },
+  })
+}
 async function api(path: string, options: RequestInit = {}) {
   return fetch(baseUrl + path, {
     ...options,
@@ -33,6 +51,7 @@ async function api(path: string, options: RequestInit = {}) {
 const json = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
 
 after(async () => {
+  await new Promise<void>((resolve, reject) => pricingServer.close(error => error ? reject(error) : resolve()))
   await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
   sql.close()
   await rm(directory, { recursive: true, force: true })
@@ -118,7 +137,7 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal((await api('/api/private/load?from=2026-12-22&to=2026-12-22', { headers })).status, 403)
   })
 
-  await t.test('enforces the active employee limit from the assigned plan', async () => {
+  await t.test('enforces the active employee limit, including archive restoration', async () => {
     const employee = {
       id: 0, name: 'Первый мастер', role: 'Мастер',
       days: [0, 1, 2, 3, 4, 5, 6], from: 540, to: 1200,
@@ -132,5 +151,80 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     })
     assert.equal(second.status, 409)
     assert.match(await second.text(), /лимит активных сотрудников/i)
+
+    const me = await api('/api/private/me', { headers })
+    const profile = await me.json() as { team: Array<typeof employee & { id: number }> }
+    const original = profile.team.find(item => item.name === 'Первый мастер')!
+    const archived = await api('/api/private/team', {
+      ...json({ ...original, active: false }), headers,
+    })
+    assert.equal(archived.status, 200)
+    const replacement = await api('/api/private/team', {
+      ...json({ ...employee, name: 'Новый мастер' }), headers,
+    })
+    assert.equal(replacement.status, 200)
+    const restore = await api('/api/private/team', {
+      ...json({ ...original, active: true }), headers,
+    })
+    assert.equal(restore.status, 409)
+    assert.match(await restore.text(), /лимит активных сотрудников/i)
+  })
+
+  await t.test('prevents plan downgrade and plan edits that would exceed active employee limits', async () => {
+    const wide = {
+      id: 'wide', name: 'Расширенный', price: 0, description: '',
+      status: 'active' as const, limit: 2, online: true, options: ['calendar', 'services'],
+    }
+    const narrow = {
+      id: 'narrow', name: 'Ограниченный', price: 0, description: '',
+      status: 'active' as const, limit: 1, online: true, options: ['calendar', 'services'],
+    }
+    const document = {
+      revision: 2,
+      options: [
+        { id: 'calendar', name: 'Календарь' },
+        { id: 'services', name: 'Услуги' },
+        { id: 'branches', name: 'Филиалы' },
+        { id: 'reports', name: 'Отчёты' },
+      ],
+      plans: [wide, narrow],
+    }
+    sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(document))
+    sql.prepare('INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(1,?)').run('wide')
+
+    const employee = {
+      id: 0, name: 'Дополнительный мастер', role: 'Мастер',
+      days: [0, 1, 2, 3, 4, 5, 6], from: 540, to: 1200,
+      active: true, branch: 0,
+    }
+    const added = await api('/api/private/team', { ...json(employee), headers })
+    assert.equal(added.status, 200)
+    const me = await api('/api/private/me', { headers })
+    const accountState = await me.json() as { team: Array<typeof employee & { id: number }> }
+    assert.equal(accountState.team.filter(item => item.active).length, 2)
+
+    const adminAssignment = await pricingApi('/api/admin/subscription', json({ account: 1, plan: 'narrow' }))
+    assert.equal(adminAssignment.status, 409)
+    assert.match(await adminAssignment.text(), /активно сотрудников 2/i)
+
+    const loweredPricing = {
+      ...document,
+      plans: [{ ...wide, limit: 1 }, narrow],
+    }
+    const pricingUpdate = await pricingApi('/api/admin/pricing', json(loweredPricing))
+    assert.equal(pricingUpdate.status, 409)
+    assert.match(await pricingUpdate.text(), /активно сотрудников 2/i)
+
+    const ownerDowngrade = await api('/api/private/plan', { ...json({ plan: 'narrow' }), headers })
+    assert.equal(ownerDowngrade.status, 409)
+    assert.match(await ownerDowngrade.text(), /активно сотрудников 2/i)
+
+    const current = accountState.team.find(item => item.active)!
+    const archive = await api('/api/private/team', {
+      ...json({ ...current, active: false }), headers,
+    })
+    assert.equal(archive.status, 200)
+    const allowedDowngrade = await api('/api/private/plan', { ...json({ plan: 'narrow' }), headers })
+    assert.equal(allowedDowngrade.status, 200)
   })
 })
