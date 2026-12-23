@@ -43,7 +43,7 @@ export function QrDesigner({url,slug}:{url:string,slug:string}){
  function print(){
   if(!data)return
   const safeCaption=showCaption?caption.replace(/[<>&"]/g,''): ''
-  const win=window.open('','_blank','noopener,noreferrer')
+  const win=window.open('','_blank')
   if(!win){setError('Разрешите всплывающие окна для печати QR-кода.');return}
   win.document.write('<!doctype html><html lang="ru"><meta charset="utf-8"><title>QR-код SlotGo</title><style>@page{size:A5;margin:15mm}body{font-family:Arial,sans-serif;display:flex;align-items:center;justify-content:center;min-height:90vh;text-align:center;color:#202033}.sheet{width:100%}img{width:75mm;height:75mm;object-fit:contain}h1{font-size:22pt;margin:12mm 0 0}</style><div class="sheet"><img src="'+data+'" alt="QR-код"><h1>'+safeCaption+'</h1><p>Онлайн-запись · SlotGo</p></div><script>window.onload=()=>window.print()<\/script></html>')
   win.document.close()
