@@ -460,6 +460,67 @@ export function createTelegramClientService(
     enqueue(event, account, appointment, now, appointment.id + ':' + event + ':' + now, now)
   }
 
+  function moscowDay(now: number) {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(now))
+    const part = (type: string) => parts.find(item => item.type === type)?.value || ''
+    return part('year') + '-' + part('month') + '-' + part('day')
+  }
+
+  function commandAppointmentText(account: number, appointment: Appointment, role: 'owner' | 'staff') {
+    const catalog = db.prepare('SELECT items FROM catalogs WHERE account=?').get(account) as { items: string } | undefined
+    const member = db.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(account, appointment.staff) as { profile: string } | undefined
+    let serviceName = 'Услуга', staffName = 'Специалист'
+    try { serviceName = JSON.parse(catalog?.items || '[]')[appointment.service]?.name || serviceName } catch {}
+    try { staffName = JSON.parse(member?.profile || '{}').name || staffName } catch {}
+    return [time(appointment.start) + ' — ' + serviceName, 'Клиент: ' + appointment.name,
+      ...(role === 'owner' ? ['Телефон: ' + appointment.phone] : []), 'Сотрудник: ' + staffName,
+      ...(appointment.branch !== undefined ? ['Филиал № ' + (appointment.branch + 1)] : [])].join('\n')
+  }
+
+  async function sendTeamDay(chatId: number, role: 'owner' | 'staff', account: number, staffId: number, day: string) {
+    const rows = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(account) as { id: number; details: string }[]
+    const appointments: Appointment[] = []
+    for (const row of rows) {
+      try {
+        const item = { ...JSON.parse(row.details), id: row.id } as Appointment
+        if (item.day === day && (role === 'owner' || item.staff === staffId)) appointments.push(item)
+      } catch {}
+    }
+    appointments.sort((a, b) => a.start - b.start || a.id - b.id)
+    const label = day === moscowDay(Date.now()) ? 'сегодня' : 'завтра'
+    if (!appointments.length) { await trackedSendMessage(chatId, 'На ' + label + ' записей нет.', 'team_schedule'); return }
+    const company = (db.prepare('SELECT company FROM owners WHERE id=?').get(account) as { company: string } | undefined)?.company || 'SlotGo'
+    const lines = appointments.slice(0, 20).map((item, index) => (index + 1) + ') ' + commandAppointmentText(account, item, role))
+    const more = appointments.length > 20 ? '\n\nПоказаны первые 20 из ' + appointments.length + ' записей.' : ''
+    await trackedSendMessage(chatId, company + ' — ' + label + ' (' + dateLabel(day) + ')\n\n' + lines.join('\n\n') + more, 'team_schedule')
+  }
+
+  async function sendClientNext(chatId: number, now: number) {
+    const links = db.prepare('SELECT account,phone FROM telegram_client_links WHERE chat_id=?').all(String(chatId)) as { account: number; phone: string }[]
+    if (!links.length) { await trackedSendMessage(chatId, 'Telegram ещё не подключён к вашим записям. Откройте ссылку подключения из SlotGo и нажмите Start.', 'client_next'); return }
+    const today = moscowDay(now)
+    const results: Array<{ account: number; appointment: Appointment }> = []
+    for (const link of links) {
+      const rows = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(link.account) as { id: number; details: string }[]
+      for (const row of rows) {
+        try {
+          const item = { ...JSON.parse(row.details), id: row.id } as Appointment
+          if (item.day >= today && digits(item.phone) === digits(link.phone)) results.push({ account: link.account, appointment: item })
+        } catch {}
+      }
+    }
+    results.sort((a, b) => a.appointment.day.localeCompare(b.appointment.day) || a.appointment.start - b.appointment.start)
+    if (!results.length) { await trackedSendMessage(chatId, 'У вас пока нет предстоящих записей.', 'client_next'); return }
+    const lines = results.slice(0, 5).map(({ account, appointment }) => {
+      const company = (db.prepare('SELECT company FROM owners WHERE id=?').get(account) as { company: string } | undefined)?.company || 'SlotGo'
+      const catalog = db.prepare('SELECT items FROM catalogs WHERE account=?').get(account) as { items: string } | undefined
+      let serviceName = 'Услуга'
+      try { serviceName = JSON.parse(catalog?.items || '[]')[appointment.service]?.name || serviceName } catch {}
+      return company + '\n' + dateLabel(appointment.day) + ', ' + time(appointment.start) + ' (МСК)\n' + serviceName
+    })
+    await trackedSendMessage(chatId, 'Ваши ближайшие записи:\n\n' + lines.join('\n\n'), 'client_next')
+  }
+
   async function handleUpdate(update: TelegramUpdate, now = Date.now()) {
     const message = update.message
     const chatId = message?.chat?.id
@@ -469,6 +530,35 @@ export function createTelegramClientService(
         (message?.chat?.type && message.chat.type !== 'private') || !text.startsWith('/')) return
     const command = text.match(/^\/([a-z0-9_]+)/i)?.[1]?.toLowerCase() || 'unknown'
     logEvent('incoming', command, 'received')
+
+    if (command === 'help' || command === 'menu') {
+      await trackedSendMessage(chatId!, [
+        'SlotGo — команды бота:',
+        '/today — записи на сегодня (владелец/сотрудник)',
+        '/tomorrow — записи на завтра (владелец/сотрудник)',
+        '/next — ваши ближайшие записи (клиент)',
+        '/help — показать эту справку',
+        '/stop — отключить Telegram-уведомления',
+        '',
+        'Команды расписания доступны после подключения Telegram в личном кабинете SlotGo.',
+      ].join('\n'), 'help')
+      return
+    }
+    if (command === 'today' || command === 'tomorrow') {
+      const teamLinks = db.prepare('SELECT account,role,staff_id FROM telegram_team_links WHERE chat_id=?')
+        .all(String(chatId)) as { account: number; role: 'owner' | 'staff'; staff_id: number }[]
+      if (!teamLinks.length) {
+        await trackedSendMessage(chatId!, 'Команда доступна владельцу или сотруднику после подключения Telegram в кабинете. Клиент может использовать /next.', 'team_schedule')
+        return
+      }
+      const day = moscowDay(now)
+      const target = command === 'tomorrow'
+        ? new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)) + 1)).toISOString().slice(0, 10)
+        : day
+      for (const link of teamLinks) await sendTeamDay(chatId!, link.role, link.account, link.staff_id, target)
+      return
+    }
+    if (command === 'next') { await sendClientNext(chatId!, now); return }
 
     if (/^\/(?:stop|unsubscribe)(?:@\w+)?(?:\s|$)/i.test(text)) {
       const linked = db.prepare('SELECT account,phone FROM telegram_client_links WHERE chat_id=?').all(String(chatId)) as { account: number; phone: string }[]
@@ -757,6 +847,17 @@ export function telegramRoutes(
       secret_token: secret,
       allowed_updates: ['message'],
     })
+    try {
+      await telegramApi(token, 'setMyCommands', { commands: [
+        { command: 'today', description: 'Записи на сегодня (владелец/сотрудник)' },
+        { command: 'tomorrow', description: 'Записи на завтра (владелец/сотрудник)' },
+        { command: 'next', description: 'Мои ближайшие записи (клиент)' },
+        { command: 'help', description: 'Справка и список команд' },
+        { command: 'stop', description: 'Отключить Telegram-уведомления' },
+      ] })
+    } catch {
+      // The command menu is optional; do not fail webhook registration if Telegram rejects it.
+    }
   }
 
   app.get('/api/admin/telegram', (_, res) => {
