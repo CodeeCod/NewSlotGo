@@ -163,3 +163,26 @@ test('webhook diagnostics expose Telegram delivery state without URL credentials
     maxConnections: null, allowedUpdates: [],
   })
 })
+
+test('Telegram event log records safe operational events without client identifiers', () => {
+  const { db, service } = setup()
+  service.logEvent('incoming', 'start', 'received')
+  service.logEvent('webhook', 'secret_rejected', 'error', 'Webhook secret validation failed')
+  const rows = db.prepare('SELECT category,event,status,message FROM telegram_event_logs ORDER BY id').all() as any[]
+  assert.equal(rows.length, 2)
+  assert.deepEqual(rows[0], { category: 'incoming', event: 'start', status: 'received', message: null })
+  assert.equal(rows[1].message, 'Webhook secret validation failed')
+  db.close()
+})
+
+test('outgoing Telegram messages log attempts and success without storing message content', async () => {
+  const { db, service } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } } }, 2_000)
+  const rows = db.prepare("SELECT status,message FROM telegram_event_logs WHERE category='outgoing'").all() as any[]
+  assert.ok(rows.some(row => row.status === 'attempt'))
+  assert.ok(rows.some(row => row.status === 'success'))
+  assert.ok(rows.every(row => row.message === null))
+  db.close()
+})
