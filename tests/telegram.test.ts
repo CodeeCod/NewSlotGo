@@ -382,3 +382,32 @@ test('Telegram cancellation confirmation is rejected after the appointment has s
   assert.match(sent[sent.length - 1].text, /уже началась/)
   db.close()
 })
+
+
+test('Telegram /week shows seven-day schedule with owner and staff access boundaries', async () => {
+  const { db, service, sent } = setup()
+  db.exec(`
+    INSERT INTO appointments(id,account,details)
+      VALUES(42,7,'{"phone":"+7 999 000-00-00","name":"Другой клиент","biz":0,"branch":0,"service":0,"staff":2,"day":"2027-01-03","start":660}');
+    INSERT INTO members(id,account,profile)
+      VALUES(2,7,'{"name":"Другой мастер","active":true,"days":[0,1,2,3,4,5,6],"from":540,"to":1200,"branch":0}');
+  `)
+  const ownerLink = service.issueTeamLink(7, 'owner', undefined, 1_000)!
+  const staffLink = service.issueTeamLink(7, 'staff', 1, 1_000)!
+  const ownerToken = new URL(ownerLink.url).searchParams.get('start')!
+  const staffToken = new URL(staffLink.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + ownerToken, chat: { id: 9601 }, from: { id: 9601 } } }, 2_000)
+  await service.handleUpdate({ message: { text: '/start ' + staffToken, chat: { id: 9602 }, from: { id: 9602 } } }, 2_001)
+  const now = Date.UTC(2027, 0, 1, 21)
+  await service.handleUpdate({ message: { text: '/week', chat: { id: 9601 }, from: { id: 9601 } } }, now)
+  const ownerMessage = sent[sent.length - 1].text
+  assert.match(ownerMessage, /расписание на 7 дней/)
+  assert.match(ownerMessage, /№41/)
+  assert.match(ownerMessage, /№42/)
+  assert.match(ownerMessage, /Другой клиент/)
+  await service.handleUpdate({ message: { text: '/week', chat: { id: 9602 }, from: { id: 9602 } } }, now)
+  const staffMessage = sent[sent.length - 1].text
+  assert.match(staffMessage, /№41/)
+  assert.doesNotMatch(staffMessage, /№42|Другой клиент|Телефон:/)
+  db.close()
+})

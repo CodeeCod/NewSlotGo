@@ -504,6 +504,53 @@ export function createTelegramClientService(
     await trackedSendMessage(chatId, company + ' — ' + label + ' (' + dateLabel(day) + ')\n\n' + lines.join('\n\n') + more, 'team_schedule')
   }
 
+  async function sendTeamWeek(chatId: number, role: 'owner' | 'staff', account: number, staffId: number, now: number) {
+    const today = moscowDay(now)
+    const [year, month, date] = today.split('-').map(Number)
+    const days = Array.from({ length: 7 }, (_, index) =>
+      new Date(Date.UTC(year, month - 1, date + index)).toISOString().slice(0, 10))
+    const rows = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(account) as { id: number; details: string }[]
+    const grouped = new Map<string, Appointment[]>(days.map(day => [day, []]))
+    for (const row of rows) {
+      try {
+        const item = { ...JSON.parse(row.details), id: row.id } as Appointment
+        if (grouped.has(item.day) && (role === 'owner' || item.staff === staffId)) grouped.get(item.day)!.push(item)
+      } catch {}
+    }
+    const total = Array.from(grouped.values()).reduce((sum, items) => sum + items.length, 0)
+    const company = (db.prepare('SELECT company FROM owners WHERE id=?').get(account) as { company: string } | undefined)?.company || 'SlotGo'
+    if (!total) {
+      await trackedSendMessage(chatId, company + ' — на ближайшие 7 дней записей нет.', 'team_week')
+      return
+    }
+    const sections: string[] = []
+    let shown = 0
+    for (const day of days) {
+      const items = grouped.get(day)!.sort((a, b) => a.start - b.start || a.id - b.id)
+      if (!items.length) continue
+      sections.push(dateLabel(day) + ' · ' + items.length + ' ' + (items.length === 1 ? 'запись' : items.length < 5 ? 'записи' : 'записей'))
+      for (const item of items) {
+        if (shown >= 35) break
+        sections.push('№' + item.id + ' · ' + time(item.start) + ' — ' + commandAppointmentText(account, item, role).replace(/\n/g, ' · '))
+        shown++
+      }
+      if (shown >= 35) break
+    }
+    const more = total > shown ? '\nПоказаны первые ' + shown + ' из ' + total + ' записей.' : ''
+    const header = company + ' — расписание на 7 дней (' + total + ' записей)'
+    const messages: string[] = []
+    let current = header
+    for (const line of [...sections, more].filter(Boolean)) {
+      if (current.length + line.length + 1 > 3500 && current !== header) {
+        messages.push(current)
+        current = header + ' (продолжение)'
+      }
+      current += '\n' + line
+    }
+    if (current) messages.push(current)
+    for (const message of messages) await trackedSendMessage(chatId, message, 'team_week')
+  }
+
   async function sendClientNext(chatId: number, now: number) {
     const links = db.prepare('SELECT account,phone FROM telegram_client_links WHERE chat_id=?').all(String(chatId)) as { account: number; phone: string }[]
     if (!links.length) { await trackedSendMessage(chatId, 'Telegram ещё не подключён к вашим записям. Откройте ссылку подключения из SlotGo и нажмите Start.', 'client_next'); return }
@@ -645,6 +692,7 @@ export function createTelegramClientService(
         'SlotGo — команды бота:',
         '/today — записи на сегодня (владелец/сотрудник)',
         '/tomorrow — записи на завтра (владелец/сотрудник)',
+        '/week — расписание на 7 дней (владелец/сотрудник)',
         '/next — ваши ближайшие записи (клиент)',
         '/cancel ID — подготовить отмену записи',
         '/move ID ДАТА ЧЧ:ММ — подготовить перенос',
@@ -657,7 +705,7 @@ export function createTelegramClientService(
       ].join('\n'), 'help')
       return
     }
-    if (command === 'today' || command === 'tomorrow') {
+    if (command === 'today' || command === 'tomorrow' || command === 'week') {
       const teamLinks = db.prepare('SELECT account,role,staff_id FROM telegram_team_links WHERE chat_id=?')
         .all(String(chatId)) as { account: number; role: 'owner' | 'staff'; staff_id: number }[]
       if (!teamLinks.length) {
@@ -665,10 +713,14 @@ export function createTelegramClientService(
         return
       }
       const day = moscowDay(now)
-      const target = command === 'tomorrow'
-        ? new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)) + 1)).toISOString().slice(0, 10)
-        : day
-      for (const link of teamLinks) await sendTeamDay(chatId!, link.role, link.account, link.staff_id, target, now)
+      if (command === 'week') {
+        for (const link of teamLinks) await sendTeamWeek(chatId!, link.role, link.account, link.staff_id, now)
+      } else {
+        const target = command === 'tomorrow'
+          ? new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)) + 1)).toISOString().slice(0, 10)
+          : day
+        for (const link of teamLinks) await sendTeamDay(chatId!, link.role, link.account, link.staff_id, target, now)
+      }
       return
     }
     if (command === 'next') { await sendClientNext(chatId!, now); return }
@@ -996,6 +1048,7 @@ export function telegramRoutes(
       await telegramApi(token, 'setMyCommands', { commands: [
         { command: 'today', description: 'Записи на сегодня (владелец/сотрудник)' },
         { command: 'tomorrow', description: 'Записи на завтра (владелец/сотрудник)' },
+        { command: 'week', description: 'Расписание на 7 дней (владелец/сотрудник)' },
         { command: 'next', description: 'Мои ближайшие записи (клиент)' },
         { command: 'cancel', description: 'Подготовить отмену записи' },
         { command: 'move', description: 'Подготовить перенос записи' },
