@@ -1,15 +1,18 @@
 import {z} from 'zod'
 const field=z.string().trim().max(180).default('')
 export const legalDetailsSchema=z.object({
- legalType:z.enum(['ooo','ip','self_employed']),legalName:field,fullName:field,
- inn:z.string().trim().regex(/^(|\d{10}|\d{12})$/,'ИНН должен содержать 10 или 12 цифр.'.default(''),
- kpp:z.string().trim().regex(/^(|\d{9})$/,'КПП должен содержать 9 цифр.'.default(''),
- ogrn:z.string().trim().regex(/^(|\d{13})$/,'ОГРН должен содержать 13 цифр.'.default(''),
- ogrnip:z.string().trim().regex(/^(|\d{15})$/,'ОГРНИП должен содержать 15 цифр.'.default(''),
- legalAddress:field,bankName:field,
- bik:z.string().trim().regex(/^(|\d{9})$/,'БИК должен содержать 9 цифр.'.default(''),
- bankAccount:z.string().trim().regex(/^(|\d{20})$/,'Расчётный счёт должен содержать 20 цифр.'.default(''),
- correspondentAccount:z.string().trim().regex(/^(|\d{20})$/,'Корреспондентский счёт должен содержать 20 цифр.'.default(''),
+ legalType:z.enum(['ooo','ip','self_employed']),
+ legalName:field,
+ fullName:field,
+ inn:z.string().trim().regex(/^(|\\d{10}|\\d{12})$/,'ИНН должен содержать 10 или 12 цифр.').default(''),
+ kpp:z.string().trim().regex(/^(|\\d{9})$/,'КПП должен содержать 9 цифр.').default(''),
+ ogrn:z.string().trim().regex(/^(|\\d{13})$/,'ОГРН должен содержать 13 цифр.').default(''),
+ ogrnip:z.string().trim().regex(/^(|\\d{15})$/,'ОГРНИП должен содержать 15 цифр.').default(''),
+ legalAddress:field,
+ bankName:field,
+ bik:z.string().trim().regex(/^(|\\d{9})$/,'БИК должен содержать 9 цифр.').default(''),
+ bankAccount:z.string().trim().regex(/^(|\\d{20})$/,'Расчётный счёт должен содержать 20 цифр.').default(''),
+ correspondentAccount:z.string().trim().regex(/^(|\\d{20})$/,'Корреспондентский счёт должен содержать 20 цифр.').default(''),
  contactPhone:z.string().trim().max(30).default(''),
  contactEmail:z.string().trim().max(200).default('').refine(v=>!v||z.string().email().safeParse(v).success,'Укажите корректную контактную почту.')
 }).superRefine((v,ctx)=>{
