@@ -336,7 +336,8 @@ export function createTelegramClientService(
         let active: Appointment | null = null
         try { if (current) active = { ...JSON.parse(current.details), id: row.appointment_id } as Appointment } catch {}
         if (!active || active.day !== appointment.day || active.start !== appointment.start ||
-            digits(active.phone) !== digits(appointment.phone)) {
+            active.service !== appointment.service || active.staff !== appointment.staff || active.branch !== appointment.branch ||
+            active.name !== appointment.name || digits(active.phone) !== digits(appointment.phone)) {
           db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
           return 'sent'
         }
