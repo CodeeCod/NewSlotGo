@@ -172,13 +172,14 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
   const branch=team(id).find(e=>e.id===u.staff)!.branch
   if(u.branch!==undefined&&u.branch!==branch)return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
+  const bookingSource={...source,branch,staff:u.staff}
   const appointmentId=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...bookingData,biz,branch})).lastInsertRowid)
   const response={ok:true,id:appointmentId}
   sql.prepare('INSERT INTO booking_idempotency(account,key,request_hash,response,created) VALUES(?,?,?,?,?)')
    .run(id,key,requestHash,JSON.stringify(response),Date.now())
   sql.prepare('INSERT INTO qr_booking_attribution(account,appointment_id,source_type,source_id,branch,staff,created) VALUES(?,?,?,?,?,?,?)')
-   .run(id,appointmentId,source.sourceType,source.sourceId,source.branch,source.staff,Date.now())
-  recordAnalyticsEvent(id,'booking_created',source,sessionHash,appointmentId)
+   .run(id,appointmentId,bookingSource.sourceType,bookingSource.sourceId,bookingSource.branch,bookingSource.staff,Date.now())
+  recordAnalyticsEvent(id,'booking_created',bookingSource,sessionHash,appointmentId)
   enqueueNotification('created',id,u.day+' '+time(u.start)+' МСК')
   return {status:201 as const,response,replayed:false}
  }).immediate()
