@@ -812,7 +812,10 @@ export function telegramRoutes(
     config.username = parsed.data.username
     config.token = token
     config.webhookSecret = secret
-    if (!parsed.data.enabled) db.prepare('DELETE FROM telegram_notification_outbox').run()
+    if (!parsed.data.enabled) {
+      db.prepare('DELETE FROM telegram_notification_outbox').run()
+      db.prepare('DELETE FROM telegram_team_notification_outbox').run()
+    }
     audit(parsed.data.enabled ? 'Настроена интеграция Telegram' : 'Интеграция Telegram отключена')
     res.json({ ok: true, enabled: config.enabled, username: config.username })
   })
@@ -863,6 +866,7 @@ export function telegramRoutes(
     }
     db.prepare('DELETE FROM telegram_platform_settings WHERE id=1').run()
     db.prepare('DELETE FROM telegram_notification_outbox').run()
+    db.prepare('DELETE FROM telegram_team_notification_outbox').run()
     config.enabled = false
     config.token = undefined
     config.username = undefined
