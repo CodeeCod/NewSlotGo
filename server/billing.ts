@@ -1,7 +1,7 @@
 import type {Express} from 'express'
 import {z} from 'zod'
 import {sql} from './storage'
-import {assignedPlan,assign,pricing} from './plans'
+import {assignedPlan,assign,pricing,activeEmployeeCount} from './plans'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS billing_wallets(
  account INTEGER PRIMARY KEY REFERENCES owners(id), balance_kop INTEGER NOT NULL DEFAULT 0,
@@ -79,6 +79,8 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   if(!owner)return {ok:false as const,reason:'not_found'}
   const current=assignedPlan(account)
   if(current.id===target.id)return {ok:false as const,reason:'same_plan'}
+  const activeEmployees=activeEmployeeCount(account)
+  if(target.limit&&activeEmployees>target.limit)return {ok:false as const,reason:'employee_limit',activeEmployees,limit:target.limit}
   const wallet=sql.prepare('SELECT balance_kop,debt_kop FROM billing_wallets WHERE account=?').get(account) as {balance_kop:number,debt_kop:number}
   const charge=target.price*100
   if(wallet.debt_kop>0||wallet.balance_kop<charge)return {ok:false as const,reason:'insufficient_funds',requiredKop:charge,balanceKop:wallet.balance_kop}
