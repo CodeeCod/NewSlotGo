@@ -180,9 +180,6 @@ PORT=5050 npm run dev
 | `YANDEX_CLIENT_ID` | Client ID OAuth-приложения Yandex ID |
 | `YANDEX_CLIENT_SECRET` | Секрет OAuth-приложения Yandex ID |
 | `YANDEX_REDIRECT_URI` | Callback URL Yandex OAuth; должен точно совпадать с адресом в настройках OAuth-приложения |
-| `TELEGRAM_BOT_TOKEN` | Токен единого Telegram-бота SlotGo; хранится только на сервере |
-| `TELEGRAM_BOT_USERNAME` | Имя бота без символа `@` |
-| `TELEGRAM_WEBHOOK_SECRET` | Случайный секрет для проверки входящих webhook-запросов Telegram (1–256 символов: латиница, цифры, `_`, `-`) |
 
 Полный шаблон находится в [`.env.example`](.env.example).
 
