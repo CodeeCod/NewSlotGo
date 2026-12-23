@@ -34,27 +34,60 @@ export function Branches({a,update}:{a:Account,update:(b:Branch[])=>void}){
  {error&&<p role="alert">{error}</p>}<button className="primary wide" disabled={busy}>Сохранить филиал</button></form></article></div>}
  </section>
 }
+type ReportData={
+ period:{from:string,to:string}
+ totals:{count:number,minutes:number,amount:number,average:number}
+ daily:{day:string,count:number,minutes:number,amount:number}[]
+ services:{service:number,name:string,count:number,minutes:number,amount:number}[]
+ staff:{staff:number,name:string,branch:number,count:number,minutes:number,amount:number}[]
+ branches:{branch:number,name:string,count:number,minutes:number,amount:number}[]
+ records:{id:number,day:string,start:number,service:string,staff:string,branch:string,minutes:number,amount:number}[]
+}
+const rub=(value:number)=>value.toLocaleString('ru-RU')+' ₽'
+const csvCell=(value:unknown)=>'"'+String(value??'').replace(/"/g,'""')+'"'
 export function Report({a}:{a:Account}){
- const [from,F]=useState(today),[to,T]=useState(shift(today(),6)),[location,B]=useState(-1),[rows,set]=useState<LoadRow[]>(),[error,fail]=useState(''),[rev,R]=useState(0)
+ const [from,F]=useState(today),[to,T]=useState(shift(today(),6)),[branch,B]=useState(-1),[staff,S]=useState(''),[service,V]=useState(''),[data,set]=useState<ReportData>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0)
  useEffect(()=>{
   let live=true;set(undefined);fail('')
   if(!from||!to){fail('Выберите обе даты.');return}
-  request('private/load?from='+from+'&to='+to,a.token).then(r=>{if(live)set(r)}).catch(e=>{if(live)fail(message(e))})
+  const query=new URLSearchParams({from,to,branch:String(branch)})
+  if(staff)query.set('staff',staff)
+  if(service)query.set('service',service)
+  request('private/report?'+query.toString(),a.token).then(value=>{if(live)set(value)}).catch(e=>{if(live)fail(message(e))})
   return ()=>{live=false}
- },[from,to,rev,a.token])
- const data=(rows||[]).filter(x=>location<0||x.branch===location)
- const total=(key:'count'|'minutes'|'capacity'|'amount')=>data.reduce((n,r)=>n+r[key],0)
- return <section className="workPanel"><div className="row"><h1>Загрузка команды</h1><button className="border" onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button></div>
+ },[from,to,branch,staff,service,rev,a.token])
+ function exportCsv(){
+  if(!data)return
+  const lines=[
+   ['Раздел','Дата/название','Записей','Минут','Сумма услуг, RUB'],
+   ['Итого',data.period.from+' — '+data.period.to,data.totals.count,data.totals.minutes,data.totals.amount],
+   ...data.daily.map(r=>['По дням',r.day,r.count,r.minutes,r.amount]),
+   ...data.services.map(r=>['По услугам',r.name,r.count,r.minutes,r.amount]),
+   ...data.staff.map(r=>['По сотрудникам',r.name,r.count,r.minutes,r.amount]),
+   ...data.branches.map(r=>['По филиалам',r.name,r.count,r.minutes,r.amount]),
+   ['Записи','Дата / время','Услуга','Сотрудник','Филиал','Минуты','Сумма, RUB'],
+   ...data.records.map(r=>['Запись',r.day+' '+time(r.start),r.service,r.staff,r.branch,r.minutes,r.amount])
+  ]
+  const csv='\uFEFF'+lines.map(row=>row.map(csvCell).join(';')).join('\r\n')
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))
+  const link=document.createElement('a');link.href=url;link.download='slotgo-report-'+from+'-'+to+'.csv';link.click();URL.revokeObjectURL(url)
+ }
+ const totals=data?.totals
+ return <section className="workPanel"><div className="row"><h1>Статистика и отчёты</h1><div className="row"><button className="border" disabled={busy} onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button><button className="primary" disabled={!data} onClick={exportCsv}>Скачать CSV для Excel</button></div></div>
  <div className="reportFilter"><label>С<input type="date" value={from} onChange={e=>F(e.target.value)}/></label><label>По<input type="date" value={to} onChange={e=>T(e.target.value)}/></label>
- <label>Филиал<select value={location} onChange={e=>B(+e.target.value)}><option value={-1}>Все филиалы</option>{a.branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label></div>
- <div className="quickRange">{[1,7,30].map(n=><button key={n} className="border" onClick={()=>{F(today());T(shift(today(),n-1))}}>{n===1?'Сегодня':n+' дней'}</button>)}</div>
- {error?<p role="alert">{error}</p>:!rows?<p>Загрузка…</p>:!data.length?<p>В этом филиале пока нет сотрудников или записей.</p>:<>
- <div className="reportTotals">{[['Загрузка',pct(total('minutes'),total('capacity'))],['Визиты',total('count')],['Занято',hours(total('minutes'))],['Сумма записей',total('amount').toLocaleString('ru')+' ₽']].map(([k,v])=><div className="workCard" key={k}><small>{k}</small><b>{v}</b></div>)}</div>
- <div className="workCard">{data.map(r=><div className="loadLine" key={r.staff+':'+r.branch}>
- <div><b>{r.name}</b><small>{a.branches.find(b=>b.id===r.branch)?.name}</small></div>
- <div><b>{pct(r.minutes,r.capacity)}</b><progress max={r.capacity||1} value={r.capacity?r.minutes:0}/><small>{hours(r.minutes)} из {hours(r.capacity)}</small></div>
- <div><b>{r.amount.toLocaleString('ru')} ₽</b><small>Записей: {r.count}</small></div></div>)}</div></>}
- <p>Загрузка = минуты записей / минуты смен по текущему графику. Обе даты включены, время московское. Если график менялся, оценка прошлых периодов приблизительная. Сумма записей не означает фактическую оплату.</p>
+ <label>Филиал<select value={branch} onChange={e=>B(+e.target.value)}><option value={-1}>Все филиалы</option>{a.branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+ <label>Сотрудник<select value={staff} onChange={e=>S(e.target.value)}><option value="">Все сотрудники</option>{a.team.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+ <label>Услуга<select value={service} onChange={e=>V(e.target.value)}><option value="">Все услуги</option>{a.catalog.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label></div>
+ <div className="quickRange">{[1,7,30,90].map(n=><button key={n} className="border" onClick={()=>{F(today());T(shift(today(),n-1))}}>{n===1?'Сегодня':n+' дней'}</button>)}</div>
+ {error?<p role="alert">{error}</p>:!data?<p>Загрузка отчёта…</p>:<>
+ <div className="reportTotals">{[['Записи',String(totals!.count)],['Занято',hours(totals!.minutes)],['Сумма услуг',rub(totals!.amount)],['Средняя сумма записи',rub(totals!.average)]].map(([k,v])=><div className="workCard" key={k}><small>{k}</small><b>{v}</b></div>)}</div>
+ <div className="workCard"><h2>Динамика по дням</h2>{data.daily.some(r=>r.count)?data.daily.filter(r=>r.count).map(r=><div className="loadLine" key={r.day}><b>{new Date(r.day+'T00:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'})}</b><span>{r.count} записей</span><span>{hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>За выбранный период записей нет.</p>}</div>
+ <div className="workCard"><h2>Популярные услуги</h2>{data.services.length?data.services.map(r=><div className="loadLine" key={r.service}><b>{r.name}</b><span>{r.count} записей</span><span>{hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>Нет данных по услугам.</p>}</div>
+ <div className="workCard"><h2>Сотрудники</h2>{data.staff.length?data.staff.map(r=><div className="loadLine" key={r.staff}><b>{r.name}</b><span>{a.branches.find(b=>b.id===r.branch)?.name||'Филиал'}</span><span>{r.count} записей · {hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>Нет данных по сотрудникам.</p>}</div>
+ <div className="workCard"><h2>Филиалы</h2>{data.branches.length?data.branches.map(r=><div className="loadLine" key={r.branch}><b>{r.name}</b><span>{r.count} записей</span><span>{hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>Нет данных по филиалам.</p>}</div>
+ <div className="workCard"><h2>Список записей</h2>{data.records.length?data.records.slice(0,100).map(r=><div className="loadLine" key={r.id}><div><b>{r.day} · {time(r.start)}</b><small>{r.service} · {r.staff} · {r.branch}</small></div><span>{hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>Нет записей за выбранный период.</p>}{data.records.length>100&&<p>Показаны первые 100 записей. Полный список доступен в CSV.</p>}</div>
+ </>}
+ <p>Отчёт учитывает сохранённые записи за период, выбранные фильтры и сохранённые версии услуг. «Сумма услуг» — расчётная стоимость записей, а не подтверждённая оплата или бухгалтерская выручка. Удалённые/отменённые записи не входят в выборку. Даты и время — московские; период не более 366 дней.</p>
  </section>
 }
 type Entry={staff:number,email:string,ready:number,until:number}
