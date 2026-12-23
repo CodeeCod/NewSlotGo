@@ -11,13 +11,34 @@ const presets:Preset[]=[
  {id:'custom',name:'Свой цвет',dark:'#6D4AFF',light:'#FFFFFF'}
 ]
 const sizes=[256,512,900,1200]
-export function QrDesigner({url,slug}:{url:string,slug:string}){
+const logoSvg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#7666f2"/><stop offset="1" stop-color="#4434ce"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><rect x="13" y="16" width="38" height="35" rx="7" fill="#fff"/><path d="M22 12v9M42 12v9" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M13 27h38" stroke="#ddd8ff" stroke-width="3"/><path d="m23 38 6 6 13-13" fill="none" stroke="#5948e9" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+const logoData='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(logoSvg)
+async function makePng(url:string,size:number,dark:string,light:string,withLogo:boolean){
+ const raw=await QRCode.toDataURL(url,{width:size,margin:4,errorCorrectionLevel:'H',color:{dark,light}})
+ if(!withLogo)return raw
+ const qr=new Image();qr.src=raw;await qr.decode()
+ const canvas=document.createElement('canvas');canvas.width=size;canvas.height=size
+ const ctx=canvas.getContext('2d');if(!ctx)throw new Error('canvas')
+ ctx.drawImage(qr,0,0,size,size)
+ const mark=new Image();mark.src=logoData;await mark.decode()
+ const plate=size*.25,logo=size*.18,x=(size-plate)/2,y=(size-plate)/2,r=size*.035
+ ctx.fillStyle=light;ctx.beginPath();ctx.roundRect(x,y,plate,plate,r);ctx.fill()
+ ctx.drawImage(mark,(size-logo)/2,(size-logo)/2,logo,logo)
+ return canvas.toDataURL('image/png')
+}
+function addLogoToSvg(svg:string,size:number,light:string){
+ const plate=size*.25,logo=size*.18,x=(size-plate)/2,y=(size-plate)/2,r=size*.035
+ const overlay='<rect x="'+x+'" y="'+y+'" width="'+plate+'" height="'+plate+'" rx="'+r+'" fill="'+light+'"/><image href="'+logoData+'" x="'+((size-logo)/2)+'" y="'+((size-logo)/2)+'" width="'+logo+'" height="'+logo+'"/>'
+ return svg.replace(/(<svg\\b[^>]*>)/, '$1'+overlay)
+}
+export function QrDesigner({url,slug,caption:initialCaption='Запишитесь онлайн'}:{url:string,slug:string,caption?:string}){
  const [preset,setPreset]=useState('purple')
  const [dark,setDark]=useState('#6D4AFF')
  const [light,setLight]=useState('#FFFFFF')
  const [size,setSize]=useState(900)
- const [caption,setCaption]=useState('Запишитесь онлайн')
+ const [caption,setCaption]=useState(initialCaption)
  const [showCaption,setShowCaption]=useState(true)
+ const [showLogo,setShowLogo]=useState(true)
  const [data,setData]=useState('')
  const [error,setError]=useState('')
  const [busy,setBusy]=useState(false)
@@ -27,25 +48,26 @@ export function QrDesigner({url,slug}:{url:string,slug:string}){
  },[dark,light])
  useEffect(()=>{
   let active=true
-  QRCode.toDataURL(url,{width:size,margin:4,errorCorrectionLevel:'H',color:{dark,light}}).then(value=>{if(active){setData(value);setError('')}}).catch(()=>{if(active)setError('Не удалось создать QR-код.')})
+  makePng(url,size,dark,light,showLogo).then(value=>{if(active){setData(value);setError('')}}).catch(()=>{if(active)setError('Не удалось создать QR-код.')})
   return ()=>{active=false}
- },[url,size,dark,light])
+ },[url,size,dark,light,showLogo])
  function choose(id:string){const item=presets.find(p=>p.id===id);setPreset(id);if(item){setDark(item.dark);setLight(item.light)}}
- function reset(){choose('purple');setSize(900);setCaption('Запишитесь онлайн');setShowCaption(true)}
+ function reset(){choose('purple');setSize(900);setCaption(initialCaption);setShowCaption(true);setShowLogo(true)}
  async function downloadSvg(){
   setBusy(true);setError('')
   try{
-   const svg=await QRCode.toString(url,{type:'svg',width:size,margin:4,errorCorrectionLevel:'H',color:{dark,light}})
+   let svg=await QRCode.toString(url,{type:'svg',width:size,margin:4,errorCorrectionLevel:'H',color:{dark,light}})
+   if(showLogo)svg=addLogoToSvg(svg,size,light)
    const blob=new Blob([svg],{type:'image/svg+xml;charset=utf-8'}),href=URL.createObjectURL(blob),a=document.createElement('a')
-   a.href=href;a.download='SlotGo-'+slug+'.svg';a.click();URL.revokeObjectURL(href)
+   a.href=href;a.download='SlotGo-'+slug+'.svg';a.click();window.setTimeout(()=>URL.revokeObjectURL(href),1000)
   }catch{setError('Не удалось подготовить SVG-файл.')}finally{setBusy(false)}
  }
  function print(){
   if(!data)return
-  const safeCaption=showCaption?caption.replace(/[<>&"]/g,''): ''
+  const safeCaption=showCaption?caption.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'):''
   const win=window.open('','_blank')
   if(!win){setError('Разрешите всплывающие окна для печати QR-кода.');return}
-  win.document.write('<!doctype html><html lang="ru"><meta charset="utf-8"><title>QR-код SlotGo</title><style>@page{size:A5;margin:15mm}body{font-family:Arial,sans-serif;display:flex;align-items:center;justify-content:center;min-height:90vh;text-align:center;color:#202033}.sheet{width:100%}img{width:75mm;height:75mm;object-fit:contain}h1{font-size:22pt;margin:12mm 0 0}</style><div class="sheet"><img src="'+data+'" alt="QR-код"><h1>'+safeCaption+'</h1><p>Онлайн-запись · SlotGo</p></div><script>window.onload=()=>window.print()<\/script></html>')
+  win.document.write('<!doctype html><html lang="ru"><meta charset="utf-8"><title>QR-код SlotGo</title><style>@page{size:A5;margin:15mm}body{font-family:Arial,sans-serif;display:flex;align-items:center;justify-content:center;min-height:90vh;text-align:center;color:#202033}.sheet{width:100%}img{width:75mm;height:75mm;object-fit:contain}h1{font-size:22pt;margin:12mm 0 0}</style><div class="sheet"><img src="'+data+'" alt="QR-код"><h1>'+safeCaption+'</h1><p>Онлайн-запись · SlotGo</p></div><script>window.onload=()=>window.print()<\\/script></html>')
   win.document.close()
  }
  return <div className="qrDesigner">
@@ -57,10 +79,11 @@ export function QrDesigner({url,slug}:{url:string,slug:string}){
    <label>Разрешение<select value={size} onChange={e=>setSize(Number(e.target.value))}>{sizes.map(n=><option key={n} value={n}>{n} × {n} px</option>)}</select></label>
    <label className="qrCaptionToggle"><input type="checkbox" checked={showCaption} onChange={e=>setShowCaption(e.target.checked)}/> Показывать подпись</label>
    {showCaption&&<label>Подпись<input value={caption} maxLength={48} onChange={e=>setCaption(e.target.value)} placeholder="Запишитесь онлайн"/></label>}
+   <label className="qrCaptionToggle"><input type="checkbox" checked={showLogo} onChange={e=>setShowLogo(e.target.checked)}/> Логотип SlotGo в центре QR-кода</label>
    <small className={contrast<4.5?'qrContrastWarning':'qrContrastOk'}>{contrast<4.5?'Низкий контраст может мешать сканированию. Выберите более контрастные цвета.':'Контраст цветов подходит для надёжного сканирования.'}</small>
    {error&&<p role="alert">{error}</p>}
    <div className="qrDownloadActions"><a className="primary" href={data||undefined} download={'SlotGo-'+slug+'.png'} aria-disabled={!data}><Download/>PNG</a><button type="button" className="border" disabled={busy||!data} onClick={downloadSvg}><Download/>SVG</button><button type="button" className="border" disabled={!data} onClick={print}><Printer/>Печать A5</button><button type="button" className="border" onClick={reset}><RotateCcw/>Сбросить</button></div>
-   <p className="qrHint">Ссылка внутри QR-кода не меняется при смене оформления. Для печати используйте тёмный QR на светлом фоне и проверьте сканирование перед тиражом.</p>
+   <p className="qrHint">Ссылка внутри QR-кода не меняется при смене оформления. Логотип расположен в центре на светлой подложке; перед массовой печатью обязательно проверьте сканирование телефоном.</p>
   </div>
  </div>
 }
