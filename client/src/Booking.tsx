@@ -16,8 +16,7 @@ const pretty=(day:string)=>date(day,{day:'numeric',month:'long',weekday:'short'}
 type BookingAttribution={sourceType:'direct'|'organization'|'branch'|'staff',sourceId:number,branch:number|null,staff:number|null}
 function bookingAttribution():BookingAttribution{
  const params=new URLSearchParams(window.location.search)
- if(params.get('sg_source')!=='qr')return {sourceType:'direct',sourceId:0,branch:null,staff:null}
- const type=params.get('sg_qr')
+ const type=params.get('sg_source')==='qr'?params.get('sg_qr'):params.has('staff')?'staff':params.has('branch')?'branch':'direct'
  if(type==='organization')return {sourceType:'organization',sourceId:0,branch:null,staff:null}
  if(type==='branch'){
   const branch=Number(params.get('branch'))
