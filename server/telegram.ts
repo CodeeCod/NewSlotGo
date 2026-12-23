@@ -642,6 +642,10 @@ export function createTelegramClientService(
         '/today — записи на сегодня (владелец/сотрудник)',
         '/tomorrow — записи на завтра (владелец/сотрудник)',
         '/next — ваши ближайшие записи (клиент)',
+        '/cancel ID — подготовить отмену записи',
+        '/move ID ДАТА ЧЧ:ММ — подготовить перенос',
+        '/confirm КОД — подтвердить действие',
+        '/no — отказаться от действия',
         '/help — показать эту справку',
         '/stop — отключить Telegram-уведомления',
         '',
@@ -664,6 +668,33 @@ export function createTelegramClientService(
       return
     }
     if (command === 'next') { await sendClientNext(chatId!, now); return }
+
+    if (command === 'cancel' || command === 'move') {
+      const args = text.replace(/^\\/[a-z0-9_]+(?:@\\w+)?/i, '').trim().split(/\\s+/)
+      const appointmentId = Number(args[0])
+      if (!Number.isSafeInteger(appointmentId) || appointmentId <= 0 || (command === 'cancel' && args.length !== 1) || (command === 'move' && args.length !== 3)) {
+        await trackedSendMessage(chatId!, command === 'cancel' ? 'Формат: /cancel ID' : 'Формат: /move ID ГГГГ-ММ-ДД ЧЧ:ММ', 'booking_action'); return
+      }
+      if (command === 'cancel') await prepareBookingAction(chatId!, appointmentId, 'cancel', {}, now)
+      else {
+        const match = /^(\\d{4}-\\d{2}-\\d{2})$/.exec(args[1])
+        const clock = /^(\\d{2}):(\\d{2})$/.exec(args[2])
+        if (!match || !clock || Number(clock[1]) > 23 || Number(clock[2]) > 59) {
+          await trackedSendMessage(chatId!, 'Формат: /move ID ГГГГ-ММ-ДД ЧЧ:ММ', 'booking_action'); return
+        }
+        await prepareBookingAction(chatId!, appointmentId, 'move', { day: match[1], start: Number(clock[1]) * 60 + Number(clock[2]) }, now)
+      }
+      return
+    }
+    if (command === 'confirm') {
+      const token = text.match(/^\\/confirm(?:@\\w+)?\\s+([A-Za-z0-9_-]{20,40})$/i)?.[1]
+      if (!token) { await trackedSendMessage(chatId!, 'Формат: /confirm КОД', 'booking_action'); return }
+      await confirmBookingAction(chatId!, token, now); return
+    }
+    if (command === 'no') {
+      const deleted = db.prepare('DELETE FROM telegram_pending_actions WHERE chat_id=?').run(String(chatId))
+      await trackedSendMessage(chatId!, deleted.changes ? 'Действие отменено. Запись не изменена.' : 'Нет ожидающего действия.', 'booking_action'); return
+    }
 
     if (/^\/(?:stop|unsubscribe)(?:@\w+)?(?:\s|$)/i.test(text)) {
       const linked = db.prepare('SELECT account,phone FROM telegram_client_links WHERE chat_id=?').all(String(chatId)) as { account: number; phone: string }[]
@@ -961,6 +992,10 @@ export function telegramRoutes(
         { command: 'today', description: 'Записи на сегодня (владелец/сотрудник)' },
         { command: 'tomorrow', description: 'Записи на завтра (владелец/сотрудник)' },
         { command: 'next', description: 'Мои ближайшие записи (клиент)' },
+        { command: 'cancel', description: 'Подготовить отмену записи' },
+        { command: 'move', description: 'Подготовить перенос записи' },
+        { command: 'confirm', description: 'Подтвердить действие' },
+        { command: 'no', description: 'Отказаться от действия' },
         { command: 'help', description: 'Справка и список команд' },
         { command: 'stop', description: 'Отключить Telegram-уведомления' },
       ] })
