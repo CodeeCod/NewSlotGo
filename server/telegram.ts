@@ -1,8 +1,11 @@
 import type { Express, Request, Response } from 'express'
 import type Database from 'better-sqlite3'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { z } from 'zod'
+import { encryptPlatformSecret, decryptPlatformSecret } from './mail'
+import { publicSite } from './config'
 
-type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string }
+type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
 type TelegramUpdate = {
   message?: {
     text?: string
@@ -101,7 +104,7 @@ export function createTelegramClientService(
   let draining = false
 
   function issueLink(account: number, phone: string, appointmentId: number, now = Date.now()) {
-    if (!config.token || !config.webhookSecret || !config.username || !/^[A-Za-z0-9_]{5,32}$/.test(config.username) || !readSettings(account).enabled) return null
+    if (!config.enabled || !config.token || !config.webhookSecret || !config.username || !/^[A-Za-z0-9_]{5,32}$/.test(config.username) || !readSettings(account).enabled) return null
     if (!Number.isSafeInteger(account) || account <= 0 ||
         !Number.isSafeInteger(appointmentId) || appointmentId <= 0 ||
         !/^\+?[0-9 ()-]{10,22}$/.test(phone) ||
@@ -127,7 +130,7 @@ export function createTelegramClientService(
       confirmations: row ? !!row.confirmations : true,
       reminders24h: row ? !!row.reminders_24h : true,
       reminders2h: row ? !!row.reminders_2h : true,
-      configured: !!config.token && !!config.username && !!config.webhookSecret,
+      configured: !!config.enabled && !!config.token && !!config.username && !!config.webhookSecret,
     }
   }
 
@@ -309,6 +312,7 @@ export function createTelegramClientService(
   }
 
   async function processPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy'> {
+    if (!config.enabled || !config.token) return 'empty'
     if (draining) return 'busy'
     draining = true
     try {
@@ -378,13 +382,28 @@ export function telegramRoutes(
   app: Express,
   db: InstanceType<typeof Database>,
   audit: (event: string, detail?: string) => void,
-  config: TelegramConfig = {
-    token: process.env.TELEGRAM_BOT_TOKEN,
-    username: process.env.TELEGRAM_BOT_USERNAME,
-    webhookSecret: process.env.TELEGRAM_WEBHOOK_SECRET,
-    publicUrl: process.env.SITE_URL,
-  },
 ) {
+  db.exec(`CREATE TABLE IF NOT EXISTS telegram_platform_settings(
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    enabled INTEGER NOT NULL DEFAULT 0,
+    username TEXT NOT NULL,
+    token_encrypted TEXT NOT NULL,
+    webhook_secret_encrypted TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`)
+
+  const config: TelegramConfig = { publicUrl: publicSite.url, enabled: false }
+  function loadConfig() {
+    const row = db.prepare('SELECT enabled,username,token_encrypted,webhook_secret_encrypted FROM telegram_platform_settings WHERE id=1')
+      .get() as { enabled: number; username: string; token_encrypted: string; webhook_secret_encrypted: string } | undefined
+    config.enabled = !!row?.enabled
+    config.username = row?.username
+    config.token = row ? decryptPlatformSecret(row.token_encrypted) : undefined
+    config.webhookSecret = row ? decryptPlatformSecret(row.webhook_secret_encrypted) : undefined
+    return row
+  }
+  loadConfig()
+
   const sendMessage: SendMessage = async (chatId, text) => {
     if (!config.token) throw new Error('Telegram bot is not configured')
     const response = await fetch('https://api.telegram.org/bot' + config.token + '/sendMessage', {
@@ -398,23 +417,129 @@ export function telegramRoutes(
     if (!payload.ok) throw new Error('Telegram API rejected the message')
   }
   const service = createTelegramClientService(db, config, sendMessage)
-  if (config.token) service.start()
-  if (config.token && config.webhookSecret && config.publicUrl &&
-      /^[A-Za-z0-9_-]{1,256}$/.test(config.webhookSecret)) {
-    const webhookUrl = config.publicUrl.replace(/\/$/, '') + '/api/telegram/webhook'
-    void fetch('https://api.telegram.org/bot' + config.token + '/setWebhook', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: webhookUrl, secret_token: config.webhookSecret, allowed_updates: ['message'] }),
+  service.start()
+
+  async function telegramApi(token: string, method: string, body?: object) {
+    const response = await fetch('https://api.telegram.org/bot' + token + '/' + method, {
+      method: body ? 'POST' : 'GET',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(8_000),
-    }).then(async response => {
-      const result = await response.json() as { ok?: boolean }
-      if (!response.ok || !result.ok) audit('Не удалось настроить webhook Telegram')
-    }).catch(() => audit('Не удалось настроить webhook Telegram'))
+    })
+    const result = await response.json() as { ok?: boolean; result?: { username?: string }; description?: string }
+    if (!response.ok || !result.ok) throw new Error(result.description || 'Telegram API request failed')
+    return result
+  }
+  async function registerWebhook(token: string, username: string, secret: string) {
+    if (!publicSite.url) throw new Error('В настройках сайта не задан публичный URL (SITE_URL).')
+    const me = await telegramApi(token, 'getMe')
+    if (me.result?.username?.toLowerCase() !== username.toLowerCase()) {
+      throw new Error('Имя бота не совпадает с именем, которое вернул Telegram.')
+    }
+    await telegramApi(token, 'setWebhook', {
+      url: publicSite.url.replace(/\\/$/, '') + '/api/telegram/webhook',
+      secret_token: secret,
+      allowed_updates: ['message'],
+    })
   }
 
+  app.get('/api/admin/telegram', (_, res) => {
+    const row = db.prepare('SELECT enabled,username,updated_at FROM telegram_platform_settings WHERE id=1')
+      .get() as { enabled: number; username: string; updated_at: number } | undefined
+    res.json({
+      configured: !!row,
+      enabled: !!row?.enabled,
+      username: row?.username || '',
+      tokenSaved: !!row,
+      secretSaved: !!row,
+      updatedAt: row?.updated_at || null,
+      publicUrlConfigured: !!publicSite.url,
+    })
+  })
+  app.post('/api/admin/telegram/save', async (req, res) => {
+    const parsed = z.object({
+      enabled: z.boolean(),
+      username: z.string().trim().regex(/^[A-Za-z0-9_]{5,32}$/),
+      token: z.string().trim().max(256).optional().default(''),
+      webhookSecret: z.string().trim().max(256).optional().default(''),
+    }).strict().safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).send('Укажите корректное имя бота, токен и секрет webhook.')
+      return
+    }
+    const old = db.prepare('SELECT token_encrypted,webhook_secret_encrypted FROM telegram_platform_settings WHERE id=1')
+      .get() as { token_encrypted: string; webhook_secret_encrypted: string } | undefined
+    const token = parsed.data.token || (old ? decryptPlatformSecret(old.token_encrypted) : '')
+    const secret = parsed.data.webhookSecret || (old ? decryptPlatformSecret(old.webhook_secret_encrypted) : '')
+    if (parsed.data.enabled && (!token || !secret || !/^[A-Za-z0-9_-]{1,256}$/.test(secret))) {
+      res.status(400).send('Для включения интеграции нужны токен бота и секрет webhook (латиница, цифры, _ или -).')
+      return
+    }
+    if (parsed.data.enabled) {
+      try {
+        await registerWebhook(token, parsed.data.username, secret)
+      } catch (error) {
+        res.status(422).send(error instanceof Error ? error.message : 'Не удалось проверить Telegram-бота.')
+        return
+      }
+    } else if (token) {
+      try { await telegramApi(token, 'deleteWebhook', { drop_pending_updates: false }) } catch {}
+    }
+    db.prepare(`INSERT INTO telegram_platform_settings(id,enabled,username,token_encrypted,webhook_secret_encrypted,updated_at)
+      VALUES(1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+      enabled=excluded.enabled,username=excluded.username,token_encrypted=excluded.token_encrypted,
+      webhook_secret_encrypted=excluded.webhook_secret_encrypted,updated_at=excluded.updated_at`)
+      .run(+parsed.data.enabled, parsed.data.username, encryptPlatformSecret(token), encryptPlatformSecret(secret), Date.now())
+    config.enabled = parsed.data.enabled
+    config.username = parsed.data.username
+    config.token = token
+    config.webhookSecret = secret
+    if (!parsed.data.enabled) db.prepare('DELETE FROM telegram_notification_outbox').run()
+    audit(parsed.data.enabled ? 'Настроена интеграция Telegram' : 'Интеграция Telegram отключена')
+    res.json({ ok: true, enabled: config.enabled, username: config.username })
+  })
+  app.post('/api/admin/telegram/verify', async (req, res) => {
+    const parsed = z.object({
+      username: z.string().trim().regex(/^[A-Za-z0-9_]{5,32}$/),
+      token: z.string().trim().max(256).optional().default(''),
+      webhookSecret: z.string().trim().max(256).optional().default(''),
+    }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).send('Проверьте имя бота и секрет webhook.'); return }
+    const row = db.prepare('SELECT token_encrypted,webhook_secret_encrypted FROM telegram_platform_settings WHERE id=1')
+      .get() as { token_encrypted: string; webhook_secret_encrypted: string } | undefined
+    const token = parsed.data.token || (row ? decryptPlatformSecret(row.token_encrypted) : '')
+    const secret = parsed.data.webhookSecret || (row ? decryptPlatformSecret(row.webhook_secret_encrypted) : '')
+    if (!token || !secret || !/^[A-Za-z0-9_-]{1,256}$/.test(secret)) {
+      res.status(400).send('Сначала сохраните токен и секрет webhook.')
+      return
+    }
+    try {
+      const me = await telegramApi(token, 'getMe')
+      if (me.result?.username?.toLowerCase() !== parsed.data.username.toLowerCase()) {
+        res.status(422).send('Имя бота не совпадает с именем, которое вернул Telegram.')
+        return
+      }
+      res.json({ ok: true, username: me.result.username })
+    } catch (error) {
+      res.status(422).send(error instanceof Error ? error.message : 'Не удалось подключиться к Telegram.')
+    }
+  })
+  app.post('/api/admin/telegram/disconnect', async (_, res) => {
+    if (config.token) {
+      try { await telegramApi(config.token, 'deleteWebhook', { drop_pending_updates: false }) } catch {}
+    }
+    db.prepare('DELETE FROM telegram_platform_settings WHERE id=1').run()
+    db.prepare('DELETE FROM telegram_notification_outbox').run()
+    config.enabled = false
+    config.token = undefined
+    config.username = undefined
+    config.webhookSecret = undefined
+    audit('Интеграция Telegram отключена и настройки удалены')
+    res.json({ ok: true })
+  })
+
   app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
-    if (!config.token || !config.webhookSecret) {
+    if (!config.enabled || !config.token || !config.webhookSecret) {
       res.status(503).json({ error: 'Telegram bot is not configured.' })
       return
     }
