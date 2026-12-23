@@ -2,7 +2,7 @@ import type { Express, Request, Response } from 'express'
 import type Database from 'better-sqlite3'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 
-type TelegramConfig = { token?: string; username?: string; webhookSecret?: string }
+type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string }
 type TelegramUpdate = {
   message?: {
     text?: string
@@ -381,6 +381,7 @@ export function telegramRoutes(
     token: process.env.TELEGRAM_BOT_TOKEN,
     username: process.env.TELEGRAM_BOT_USERNAME,
     webhookSecret: process.env.TELEGRAM_WEBHOOK_SECRET,
+    publicUrl: process.env.SITE_URL,
   },
 ) {
   const sendMessage: SendMessage = async (chatId, text) => {
@@ -397,6 +398,19 @@ export function telegramRoutes(
   }
   const service = createTelegramClientService(db, config, sendMessage)
   if (config.token) service.start()
+  if (config.token && config.webhookSecret && config.publicUrl &&
+      /^[A-Za-z0-9_-]{1,256}$/.test(config.webhookSecret)) {
+    const webhookUrl = config.publicUrl.replace(/\/$/, '') + '/api/telegram/webhook'
+    void fetch('https://api.telegram.org/bot' + config.token + '/setWebhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: webhookUrl, secret_token: config.webhookSecret, allowed_updates: ['message'] }),
+      signal: AbortSignal.timeout(8_000),
+    }).then(async response => {
+      const result = await response.json() as { ok?: boolean }
+      if (!response.ok || !result.ok) audit('Не удалось настроить webhook Telegram')
+    }).catch(() => audit('Не удалось настроить webhook Telegram'))
+  }
 
   app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
     if (!config.token || !config.webhookSecret) {
