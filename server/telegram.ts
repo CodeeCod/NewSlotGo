@@ -227,8 +227,7 @@ export function createTelegramClientService(
     ].join('\\n')
   }
 
-  function notifyTeamAppointment(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled') {
-    const now = Date.now()
+  function notifyTeamAppointment(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled', now = Date.now()) {
     for (const [role, staffId] of [['owner', 0], ['staff', appointment.staff]] as const) {
       const preference = db.prepare('SELECT enabled FROM telegram_team_notification_settings WHERE account=? AND role=? AND staff_id=?')
         .get(account, role, staffId) as { enabled: number } | undefined
