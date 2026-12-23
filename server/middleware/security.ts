@@ -1,24 +1,27 @@
+import { randomBytes } from 'node:crypto'
 import type { Request, Response, NextFunction } from 'express'
 
 /**
  * Apply a restrictive baseline for the same-origin application.
- * Keep inline styles for the existing React UI, but never allow inline scripts.
+ * Inline scripts are denied unless they carry this request's one-time nonce.
  */
 export function securityHeaders() {
   return (req: Request, res: Response, next: NextFunction) => {
     const development = process.env.NODE_ENV !== 'production'
+    const nonce = randomBytes(18).toString('base64')
+    res.locals.cspNonce = nonce
     const directives = [
       "default-src 'self'",
       "base-uri 'self'",
       "object-src 'none'",
       "frame-ancestors 'none'",
       "form-action 'self'",
-      "script-src 'self'",
+      `script-src 'self' 'nonce-${nonce}' https://mc.yandex.ru`,
       "script-src-attr 'none'",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
-      "connect-src 'self'" + (development ? " ws: wss:" : ""),
+      "connect-src 'self' https://mc.yandex.ru https://mc.yandex.com" + (development ? " ws: wss:" : ""),
       "manifest-src 'self'",
       "worker-src 'self' blob:",
     ]
