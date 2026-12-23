@@ -29,7 +29,7 @@ async function makePng(url:string,size:number,dark:string,light:string,withLogo:
 function addLogoToSvg(svg:string,size:number,light:string){
  const plate=size*.25,logo=size*.18,x=(size-plate)/2,y=(size-plate)/2,r=size*.035
  const overlay='<rect x="'+x+'" y="'+y+'" width="'+plate+'" height="'+plate+'" rx="'+r+'" fill="'+light+'"/><image href="'+logoData+'" x="'+((size-logo)/2)+'" y="'+((size-logo)/2)+'" width="'+logo+'" height="'+logo+'"/>'
- return svg.replace(/(<svg\\b[^>]*>)/, '$1'+overlay)
+ return svg.replace(/(<svg\b[^>]*>)/, '$1'+overlay)
 }
 export function QrDesigner({url,slug,caption:initialCaption='Запишитесь онлайн'}:{url:string,slug:string,caption?:string}){
  const [preset,setPreset]=useState('purple')
