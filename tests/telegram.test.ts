@@ -211,3 +211,54 @@ test('incoming Telegram update failures remain queued for retry', async () => {
   assert.ok(row.next_attempt > 20_001)
   db.close()
 })
+
+
+test('owner and staff can connect separately and receive only their authorized booking alerts', async () => {
+  const { db, service, sent } = setup()
+  const ownerLink = service.issueTeamLink(7, 'owner', undefined, 1_000)!
+  const staffLink = service.issueTeamLink(7, 'staff', 1, 1_000)!
+  const ownerToken = new URL(ownerLink.url).searchParams.get('start')!
+  const staffToken = new URL(staffLink.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + ownerToken, chat: { id: 9101 }, from: { id: 9101 } } }, 2_000)
+  await service.handleUpdate({ message: { text: '/start ' + staffToken, chat: { id: 9102 }, from: { id: 9102 } } }, 2_001)
+  assert.deepEqual(service.getTeamSettings(7, 'owner'), { enabled: true, linked: true, configured: true, role: 'owner' })
+  assert.deepEqual(service.getTeamSettings(7, 'staff', 1), { enabled: true, linked: true, configured: true, role: 'staff' })
+  const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
+  service.notifyTeamAppointment(7, { ...appointment, id: 41 }, 'created')
+  assert.equal(await service.processTeamPending(3_000), 'sent')
+  assert.equal(await service.processTeamPending(3_001), 'sent')
+  assert.deepEqual(sent.slice(-2).map(item => item.chatId).sort(), [9101, 9102])
+  assert.ok(sent.slice(-2).every(item => /Новая запись/.test(item.text)))
+  assert.ok(sent.slice(-2).every(item => /Телефон: \+7 999 123-45-67/.test(item.text)))
+  db.close()
+})
+
+test('staff Telegram settings disable only that staff member notifications', async () => {
+  const { db, service, sent } = setup()
+  const ownerLink = service.issueTeamLink(7, 'owner', undefined, 1_000)!
+  const staffLink = service.issueTeamLink(7, 'staff', 1, 1_000)!
+  for (const [token, chat] of [
+    [new URL(ownerLink.url).searchParams.get('start')!, 9201],
+    [new URL(staffLink.url).searchParams.get('start')!, 9202],
+  ] as const) {
+    await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: chat }, from: { id: chat } } }, 2_000)
+  }
+  service.saveTeamSettings(7, 'staff', 1, false)
+  const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
+  service.notifyTeamAppointment(7, { ...appointment, id: 41 }, 'changed')
+  assert.equal(await service.processTeamPending(3_000), 'sent')
+  assert.deepEqual(sent.map(item => item.chatId), [9201])
+  assert.equal(service.getTeamSettings(7, 'staff', 1).enabled, false)
+  db.close()
+})
+
+test('/stop disconnects owner and staff Telegram links without deleting appointments', async () => {
+  const { db, service } = setup()
+  const link = service.issueTeamLink(7, 'owner', undefined, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9301 }, from: { id: 9301 } } }, 2_000)
+  await service.handleUpdate({ message: { text: '/stop', chat: { id: 9301 }, from: { id: 9301 } } }, 3_000)
+  assert.equal(service.getTeamSettings(7, 'owner').linked, false)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
+  db.close()
+})
