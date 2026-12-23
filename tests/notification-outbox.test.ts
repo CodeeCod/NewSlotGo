@@ -75,3 +75,30 @@ test('SMTP failure retains the message with backoff and retries it after restart
     restartedDb.close()
   })
 })
+
+test('notification retries stop at the limit and terminal messages can be re-queued', async () => {
+  await withDatabase(async (path) => {
+    const db = new Database(path)
+    setup(db)
+    let calls = 0
+    const events: string[] = []
+    const outbox = createNotificationOutbox(db, async () => {
+      calls++
+      throw new Error('SMTP permanently unavailable')
+    }, event => events.push(event), { maxAttempts: 2 })
+    outbox.enqueue('created', 7, 'Новая запись', 100)
+
+    assert.equal(await outbox.processPending(100), 'retry')
+    assert.equal(await outbox.processPending(130_100), 'failed')
+    assert.equal(calls, 2)
+    const failed = db.prepare('SELECT attempts,failed FROM notification_outbox').get() as { attempts: number; failed: number }
+    assert.deepEqual(failed, { attempts: 2, failed: 1 })
+    assert.equal(await outbox.processPending(999_999), 'empty')
+    assert.equal(outbox.retryFailed(1, 1_000_000), true)
+    assert.equal(await outbox.processPending(1_000_000), 'retry')
+    assert.equal(await outbox.processPending(1_030_000), 'failed')
+    assert.equal(calls, 4)
+    assert.ok(events.includes('Доставка окончательно не выполнена'))
+    db.close()
+  })
+})

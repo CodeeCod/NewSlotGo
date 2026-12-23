@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Request, Response } from 'express'
-import { rateLimit } from '../server/middleware/rateLimit'
+import { rateLimit, rateLimitStoreSize } from '../server/middleware/rateLimit'
 import { securityHeaders } from '../server/middleware/security'
 
 function response() {
@@ -46,6 +46,16 @@ test('rate limit counters are isolated between middleware policies', () => {
     assert.equal(res.statusCode, 200)
   }
   assert.equal(nextCalls, 4)
+})
+
+test('rate limiter evicts old client keys at its configured memory ceiling', () => {
+  const limited = rateLimit({ windowMs: 60_000, max: 10, maxEntries: 2 })
+  for (const ip of ['198.51.100.51', '198.51.100.52', '198.51.100.53', '198.51.100.54']) {
+    const res = response()
+    limited(request(ip), res as unknown as Response, () => {})
+    assert.equal(res.statusCode, 200)
+    assert.ok(rateLimitStoreSize() <= 2)
+  }
 })
 
 test('security headers allow Yandex Metrica frame and secure websocket without weakening script-src', () => {
