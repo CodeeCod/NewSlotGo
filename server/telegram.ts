@@ -617,11 +617,15 @@ export function telegramRoutes(
     const category = typeof req.query.category === 'string' && ['incoming','outgoing','webhook','link'].includes(req.query.category) ? req.query.category : ''
     const status = typeof req.query.status === 'string' && ['received','success','error','expired','reused','attempt'].includes(req.query.status) ? req.query.status : ''
     const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 80) : ''
+    const from = typeof req.query.from === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(req.query.from) ? Date.parse(req.query.from + 'T00:00:00.000Z') : null
+    const to = typeof req.query.to === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(req.query.to) ? Date.parse(req.query.to + 'T23:59:59.999Z') : null
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50))
     const where: string[] = []; const params: (string | number)[] = []
     if (category) { where.push('category=?'); params.push(category) }
     if (status) { where.push('status=?'); params.push(status) }
     if (search) { where.push('(event LIKE ? OR message LIKE ?)'); params.push('%' + search + '%', '%' + search + '%') }
+    if (from !== null && Number.isFinite(from)) { where.push('created_at>=?'); params.push(from) }
+    if (to !== null && Number.isFinite(to)) { where.push('created_at<=?'); params.push(to) }
     const clause = where.length ? ' WHERE ' + where.join(' AND ') : ''
     const rows = db.prepare('SELECT id,category,event,status,message,created_at AS createdAt FROM telegram_event_logs' + clause + ' ORDER BY id DESC LIMIT ?').all(...params, limit)
     const total = (db.prepare('SELECT count(*) AS count FROM telegram_event_logs' + clause).get(...params) as {count:number}).count
