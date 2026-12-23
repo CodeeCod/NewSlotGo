@@ -517,7 +517,7 @@ export function createTelegramClientService(
         if (grouped.has(item.day) && (role === 'owner' || item.staff === staffId)) grouped.get(item.day)!.push(item)
       } catch {}
     }
-    const total = [...grouped.values()].reduce((sum, items) => sum + items.length, 0)
+    const total = Array.from(grouped.values()).reduce((sum, items) => sum + items.length, 0)
     const company = (db.prepare('SELECT company FROM owners WHERE id=?').get(account) as { company: string } | undefined)?.company || 'SlotGo'
     if (!total) {
       await trackedSendMessage(chatId, company + ' — на ближайшие 7 дней записей нет.', 'team_week')
