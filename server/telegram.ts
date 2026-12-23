@@ -742,10 +742,11 @@ export function createTelegramClientService(
         await trackedSendMessage(chatId!, 'Чтобы записаться, отправьте команду /book АДРЕС_ЗАПИСИ. Например: /book salon-name. Адрес можно скопировать из ссылки организации SlotGo.', 'client_booking')
         return
       }
-      const page = db.prepare(\`SELECT p.slug,o.company FROM booking_pages p JOIN owners o ON o.id=p.account
+      slug = slug.toLowerCase()
+      const page = db.prepare(`SELECT p.slug,o.company FROM booking_pages p JOIN owners o ON o.id=p.account
         WHERE p.slug=? AND p.enabled=1
         UNION ALL SELECT p.slug,o.company FROM booking_page_aliases a JOIN booking_pages p ON p.account=a.account
-        JOIN owners o ON o.id=p.account WHERE a.slug=? AND p.enabled=1 LIMIT 1\`).get(slug, slug) as { slug: string; company: string } | undefined
+        JOIN owners o ON o.id=p.account WHERE a.slug=? AND p.enabled=1 LIMIT 1`).get(slug, slug) as { slug: string; company: string } | undefined
       if (!page || !config.publicUrl) {
         await trackedSendMessage(chatId!, 'Не удалось открыть онлайн-запись. Проверьте адрес организации или свяжитесь с ней напрямую.', 'client_booking')
         return
