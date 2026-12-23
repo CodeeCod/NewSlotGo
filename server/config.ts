@@ -22,9 +22,6 @@ const registration=(process.env.ALLOW_REGISTRATION??'true').trim().toLowerCase()
 if(!['true','false'].includes(registration))throw Error('ALLOW_REGISTRATION: укажите true или false')
 export const publicSite=Object.freeze({name:title,url:publicOrigin(),registration:registration==='true'})
 export const port=integer('PORT',5000,1,65535)
-// Trust only a known, fixed number of reverse-proxy hops. Never enable this blindly:
-// forwarded headers are client-controlled unless every trusted hop is controlled by the operator.
-export const trustProxyHops=integer('TRUST_PROXY_HOPS',0,0,5)
 export const sessionMs=integer('SUPERADMIN_SESSION_MINUTES',60,5,1440)*60000
 function readEntry(){
  const raw=(process.env.SUPERADMIN_URL??'/control.html').trim()
