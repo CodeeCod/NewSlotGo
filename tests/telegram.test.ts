@@ -8,7 +8,13 @@ function setup() {
   db.exec(`
     CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER NOT NULL,details TEXT NOT NULL);
     INSERT INTO appointments(id,account,details)
-      VALUES(41,7,'{"phone":"+7 999 123-45-67","name":"Клиент"}');
+      VALUES(41,7,'{"phone":"+7 999 123-45-67","name":"Клиент","biz":0,"branch":0,"service":0,"staff":1,"day":"2027-01-02","start":900}');
+    CREATE TABLE owners(id INTEGER PRIMARY KEY,company TEXT);
+    INSERT INTO owners(id,company) VALUES(7,'Тестовая организация');
+    CREATE TABLE catalogs(account INTEGER PRIMARY KEY,items TEXT);
+    INSERT INTO catalogs(account,items) VALUES(7,'[{"name":"Консультация"}]');
+    CREATE TABLE members(id INTEGER,account INTEGER,profile TEXT);
+    INSERT INTO members(id,account,profile) VALUES(1,7,'{"name":"Мастер"}');
   `)
   const sent: Array<{ chatId: number; text: string }> = []
   const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot' }, async (chatId, text) => {
@@ -76,5 +82,36 @@ test('/stop revokes Telegram consent without affecting booking data', async () =
   assert.equal((db.prepare('SELECT count(*) AS n FROM telegram_client_links').get() as { n: number }).n, 0)
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
   assert.match(sent[1].text, /отключены/)
+  db.close()
+})
+
+test('linking schedules 24-hour and 2-hour reminders for future appointments', async () => {
+  const { db, service } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({
+    message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } },
+  }, 2_000)
+  const rows = db.prepare('SELECT event,due_at FROM telegram_notification_outbox ORDER BY event').all() as {
+    event: string; due_at: number
+  }[]
+  assert.deepEqual(rows.map(row => row.event).sort(), ['reminder_24h', 'reminder_2h'])
+  assert.ok(rows.every(row => row.due_at > 2_000))
+  db.close()
+})
+
+test('new booking notification is queued and sent only to a linked client', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({
+    message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } },
+  }, 2_000)
+  const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as {details:string}).details)
+  service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
+  assert.equal(await service.processPending(3_000), 'sent')
+  assert.match(sent[sent.length - 1].text, /Запись подтверждена/)
+  assert.match(sent[sent.length - 1].text, /Тестовая организация/)
+  assert.match(sent[sent.length - 1].text, /Консультация/)
   db.close()
 })
