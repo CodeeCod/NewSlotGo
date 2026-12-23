@@ -12,9 +12,9 @@ function setup() {
     CREATE TABLE owners(id INTEGER PRIMARY KEY,company TEXT);
     INSERT INTO owners(id,company) VALUES(7,'Тестовая организация');
     CREATE TABLE catalogs(account INTEGER PRIMARY KEY,items TEXT);
-    INSERT INTO catalogs(account,items) VALUES(7,'[{"name":"Консультация"}]');
+    INSERT INTO catalogs(account,items) VALUES(7,'[{"name":"Консультация","minutes":60,"active":true}]');
     CREATE TABLE members(id INTEGER,account INTEGER,profile TEXT);
-    INSERT INTO members(id,account,profile) VALUES(1,7,'{"name":"Мастер"}');
+    INSERT INTO members(id,account,profile) VALUES(1,7,'{"name":"Мастер","active":true,"days":[0,1,2,3,4,5,6],"from":540,"to":1200,"branch":0}');
   `)
   const sent: Array<{ chatId: number; text: string }> = []
   const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', enabled: true }, async (chatId, text) => {
@@ -304,5 +304,64 @@ test('/stop disconnects owner and staff Telegram links without deleting appointm
   await service.handleUpdate({ message: { text: '/stop', chat: { id: 9301 }, from: { id: 9301 } } }, 3_000)
   assert.equal(service.getTeamSettings(7, 'owner').linked, false)
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
+  db.close()
+})
+
+
+test('client must explicitly confirm cancellation and can cancel only their linked booking', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9501 }, from: { id: 9501 } } }, 2_000)
+  await service.handleUpdate({ message: { text: '/cancel 41', chat: { id: 9501 }, from: { id: 9501 } } }, 3_000)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
+  const code = sent[sent.length - 1].text.match(/\/confirm ([A-Za-z0-9_-]+)/)?.[1]
+  assert.ok(code)
+  await service.handleUpdate({ message: { text: '/confirm ' + code, chat: { id: 9501 }, from: { id: 9501 } } }, 4_000)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 0)
+  assert.equal((db.prepare("SELECT count(*) AS n FROM telegram_event_logs WHERE category='action' AND event='booking_cancelled' AND status='success'").get() as { n: number }).n, 1)
+  assert.match(sent[sent.length - 1].text, /отменена/)
+  db.close()
+})
+
+test('Telegram cancellation is denied when chat is not linked to the appointment client', async () => {
+  const { db, service, sent } = setup()
+  await service.handleUpdate({ message: { text: '/cancel 41', chat: { id: 9502 }, from: { id: 9502 } } }, 3_000)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM telegram_pending_actions').get() as { n: number }).n, 0)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
+  assert.match(sent[sent.length - 1].text, /нет прав/)
+  db.close()
+})
+
+test('client reschedule validates availability and changes booking only after confirmation', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9503 }, from: { id: 9503 } } }, 2_000)
+  const now = Date.UTC(2027, 0, 1, 21)
+  await service.handleUpdate({ message: { text: '/move 41 2027-01-03 10:00', chat: { id: 9503 }, from: { id: 9503 } } }, now)
+  const code = sent[sent.length - 1].text.match(/\/confirm ([A-Za-z0-9_-]+)/)?.[1]
+  assert.ok(code)
+  const before = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
+  assert.equal(before.day, '2027-01-02')
+  await service.handleUpdate({ message: { text: '/confirm ' + code, chat: { id: 9503 }, from: { id: 9503 } } }, now + 1)
+  const after = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
+  assert.equal(after.day, '2027-01-03')
+  assert.equal(after.start, 600)
+  assert.match(sent[sent.length - 1].text, /перенесена/)
+  db.close()
+})
+
+test('pending Telegram booking actions expire and cannot be confirmed later', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9504 }, from: { id: 9504 } } }, 2_000)
+  await service.handleUpdate({ message: { text: '/cancel 41', chat: { id: 9504 }, from: { id: 9504 } } }, 3_000)
+  const code = sent[sent.length - 1].text.match(/\/confirm ([A-Za-z0-9_-]+)/)?.[1]
+  assert.ok(code)
+  await service.handleUpdate({ message: { text: '/confirm ' + code, chat: { id: 9504 }, from: { id: 9504 } } }, 3_000 + 5 * 60_000 + 1)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
+  assert.match(sent[sent.length - 1].text, /срок действия истёк/)
   db.close()
 })
