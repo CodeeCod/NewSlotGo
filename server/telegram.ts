@@ -437,7 +437,7 @@ export function telegramRoutes(
       throw new Error('Имя бота не совпадает с именем, которое вернул Telegram.')
     }
     await telegramApi(token, 'setWebhook', {
-      url: publicSite.url.replace(/\\/$/, '') + '/api/telegram/webhook',
+      url: publicSite.url.replace(/\/$/, '') + '/api/telegram/webhook',
       secret_token: secret,
       allowed_updates: ['message'],
     })
