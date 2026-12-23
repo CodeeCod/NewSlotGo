@@ -44,8 +44,69 @@ type ReportData={
 }
 const rub=(value:number)=>value.toLocaleString('ru-RU')+' ₽'
 const csvCell=(value:unknown)=>{const text=String(value??'');const safe=/^[=+@-]/.test(text.trimStart())?"'"+text:text;return '"'+safe.replace(/"/g,'""')+'"'}
+type QrAnalyticsData={
+ period:{from:string,to:string}
+ totals:{scans:number,visits:number,starts:number,bookings:number,visitToStartRate:number,visitToBookingRate:number,startToBookingRate:number}
+ daily:{day:string,scans:number,visits:number,starts:number,bookings:number}[]
+ sources:{sourceType:string,sourceId:number,label:string,scans:number,visits:number,starts:number,bookings:number,conversion:number}[]
+}
+function QrAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from:string,to:string,branch:number,staff:string,refresh:number}){
+ const [data,setData]=useState<QrAnalyticsData>(),[error,fail]=useState('')
+ useEffect(()=>{
+  let live=true;setData(undefined);fail('')
+  if(!from||!to){fail('Выберите обе даты.');return}
+  const query=new URLSearchParams({from,to,branch:String(branch)})
+  if(staff)query.set('staff',staff)
+  request('private/qr-analytics?'+query.toString(),a.token).then(value=>{if(live)setData(value)}).catch(e=>{if(live)fail(message(e))})
+  return ()=>{live=false}
+ },[a.token,from,to,branch,staff,refresh])
+ function exportCsv(){
+  if(!data)return
+  const lines=[
+   ['Источник','Сканирования QR','Переходы','Начали запись','Создали запись','Конверсия в запись, %'],
+   ...data.sources.map(row=>[row.label,row.scans,row.visits,row.starts,row.bookings,row.conversion]),
+   ['Итого',data.totals.scans,data.totals.visits,data.totals.starts,data.totals.bookings,data.totals.visitToBookingRate],
+   ['По дням','Дата','Сканирования QR','Переходы','Начали запись','Создали запись'],
+   ...data.daily.map(row=>['День',row.day,row.scans,row.visits,row.starts,row.bookings])
+  ]
+  const csv='\uFEFF'+lines.map(row=>row.map(csvCell).join(';')).join('\r\n')
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))
+  const link=document.createElement('a');link.href=url;link.download='slotgo-qr-analytics-'+from+'-'+to+'.csv';link.click();URL.revokeObjectURL(url)
+ }
+ return <div className="qrAnalytics">
+  <div className="row"><h2>QR-коды и источники</h2><button className="primary" disabled={!data} onClick={exportCsv}>Скачать CSV</button></div>
+  {error?<p role="alert">{error}</p>:!data?<p>Загрузка QR-аналитики…</p>:<>
+   <div className="reportTotals">
+    {[
+     ['Сканирования QR',String(data.totals.scans)],
+     ['Переходы на запись',String(data.totals.visits)],
+     ['Начали оформление',String(data.totals.starts)],
+     ['Создали записи',String(data.totals.bookings)]
+    ].map(([label,value])=><div className="workCard" key={label}><small>{label}</small><b>{value}</b></div>)}
+   </div>
+   <div className="workCard"><h2>Конверсия</h2>
+    <div className="loadLine"><b>Переход → начало оформления</b><span>{data.totals.visitToStartRate}%</span></div>
+    <div className="loadLine"><b>Переход → созданная запись</b><span>{data.totals.visitToBookingRate}%</span></div>
+    <div className="loadLine"><b>Начало оформления → запись</b><span>{data.totals.startToBookingRate}%</span></div>
+   </div>
+   <div className="workCard"><h2>Источники переходов</h2>
+    {data.sources.length?data.sources.map(row=><div className="loadLine" key={row.sourceType+':'+row.sourceId}>
+     <div><b>{row.label}</b><small>{row.sourceType==='direct'?'Без QR-кода':row.sourceType==='organization'?'Основной QR-код':row.sourceType==='branch'?'QR филиала':'QR сотрудника'}</small></div>
+     <span>{row.scans} скан. · {row.visits} переходов</span><span>{row.starts} начали</span><b>{row.bookings} записей · {row.conversion}%</b>
+    </div>):<p>Пока нет переходов за выбранный период.</p>}
+   </div>
+   <div className="workCard"><h2>Динамика по дням</h2>
+    {data.daily.some(row=>row.visits)?data.daily.filter(row=>row.visits||row.bookings).map(row=><div className="loadLine" key={row.day}>
+     <b>{new Date(row.day+'T00:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'})}</b>
+     <span>{row.scans} QR · {row.visits} переходов</span><span>{row.starts} начали</span><b>{row.bookings} записей</b>
+    </div>):<p>За выбранный период переходов нет.</p>}
+   </div>
+  </>}
+  <p>Сканирование QR учитывается как открытие специальной QR-ссылки, а переходы и действия — как уникальные сессии браузера для каждого источника. SlotGo не использует IP-адрес для идентификации клиента и не записывает имя или телефон в аналитические события. Повторная отправка одной записи не увеличивает счётчик созданных записей.</p>
+ </div>
+}
 export function Report({a}:{a:Account}){
- const [from,F]=useState(today),[to,T]=useState(shift(today(),6)),[branch,B]=useState(-1),[staff,S]=useState(''),[service,V]=useState(''),[data,set]=useState<ReportData>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0)
+ const [from,F]=useState(today),[to,T]=useState(shift(today(),6)),[branch,B]=useState(-1),[staff,S]=useState(''),[service,V]=useState(''),[data,set]=useState<ReportData>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0),[tab,setTab]=useState<'bookings'|'qr'>('bookings')
  useEffect(()=>{
   let live=true;set(undefined);fail('')
   if(!from||!to){fail('Выберите обе даты.');return}
@@ -72,12 +133,14 @@ export function Report({a}:{a:Account}){
   const link=document.createElement('a');link.href=url;link.download='slotgo-report-'+from+'-'+to+'.csv';link.click();URL.revokeObjectURL(url)
  }
  const totals=data?.totals
- return <section className="workPanel"><div className="row"><h1>Статистика и отчёты</h1><div className="row"><button className="border" disabled={busy} onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button><button className="primary" disabled={!data} onClick={exportCsv}>Скачать CSV для Excel</button></div></div>
+ return <section className="workPanel"><div className="row"><h1>Статистика и отчёты</h1><div className="row"><button className="border" disabled={busy} onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button>{tab==='bookings'&&<button className="primary" disabled={!data} onClick={exportCsv}>Скачать CSV для Excel</button>}</div></div>
+ <div className="toggle"><button className={tab==='bookings'?'on':''} onClick={()=>setTab('bookings')}>Записи</button><button className={tab==='qr'?'on':''} onClick={()=>setTab('qr')}>QR-коды и источники</button></div>
  <div className="reportFilter"><label>С<input type="date" value={from} onChange={e=>F(e.target.value)}/></label><label>По<input type="date" value={to} onChange={e=>T(e.target.value)}/></label>
  <label>Филиал<select value={branch} onChange={e=>B(+e.target.value)}><option value={-1}>Все филиалы</option>{a.branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
  <label>Сотрудник<select value={staff} onChange={e=>S(e.target.value)}><option value="">Все сотрудники</option>{a.team.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
- <label>Услуга<select value={service} onChange={e=>V(e.target.value)}><option value="">Все услуги</option>{a.catalog.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label></div>
+ {tab==='bookings'&&<label>Услуга<select value={service} onChange={e=>V(e.target.value)}><option value="">Все услуги</option>{a.catalog.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}</div>
  <div className="quickRange">{[1,7,30,90].map(n=><button key={n} className="border" onClick={()=>{F(today());T(shift(today(),n-1))}}>{n===1?'Сегодня':n+' дней'}</button>)}</div>
+ {tab==='qr'?<QrAnalytics a={a} from={from} to={to} branch={branch} staff={staff} refresh={rev}/>:<>
  {error?<p role="alert">{error}</p>:!data?<p>Загрузка отчёта…</p>:<>
  <div className="reportTotals">{[['Записи',String(totals!.count)],['Занято',hours(totals!.minutes)],['Сумма услуг',rub(totals!.amount)],['Средняя сумма записи',rub(totals!.average)]].map(([k,v])=><div className="workCard" key={k}><small>{k}</small><b>{v}</b></div>)}</div>
  <div className="workCard"><h2>Динамика по дням</h2>{data.daily.some(r=>r.count)?data.daily.filter(r=>r.count).map(r=><div className="loadLine" key={r.day}><b>{new Date(r.day+'T00:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'})}</b><span>{r.count} записей</span><span>{hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>За выбранный период записей нет.</p>}</div>
@@ -87,6 +150,7 @@ export function Report({a}:{a:Account}){
  <div className="workCard"><h2>Список записей</h2>{data.records.length?data.records.slice(0,100).map(r=><div className="loadLine" key={r.id}><div><b>{r.day} · {time(r.start)}</b><small>{r.service} · {r.staff} · {r.branch}</small></div><span>{hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>Нет записей за выбранный период.</p>}{data.records.length>100&&<p>Показаны первые 100 записей. Полный список доступен в CSV.</p>}</div>
  </>}
  <p>Отчёт учитывает сохранённые записи за период, выбранные фильтры и сохранённые версии услуг. «Сумма услуг» — расчётная стоимость записей, а не подтверждённая оплата или бухгалтерская выручка. Удалённые/отменённые записи не входят в выборку. Даты и время — московские; период не более 366 дней.</p>
+ </>}
  </section>
 }
 type Entry={staff:number,email:string,ready:number,until:number}
