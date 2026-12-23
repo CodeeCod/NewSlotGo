@@ -536,8 +536,19 @@ export function createTelegramClientService(
       }
       if (shown >= 35) break
     }
-    const more = total > shown ? '\n\nПоказаны первые ' + shown + ' из ' + total + ' записей.' : ''
-    await trackedSendMessage(chatId, company + ' — расписание на 7 дней (' + total + ' записей)\n\n' + sections.join('\n') + more, 'team_week')
+    const more = total > shown ? '\nПоказаны первые ' + shown + ' из ' + total + ' записей.' : ''
+    const header = company + ' — расписание на 7 дней (' + total + ' записей)'
+    const messages: string[] = []
+    let current = header
+    for (const line of [...sections, more].filter(Boolean)) {
+      if (current.length + line.length + 1 > 3500 && current !== header) {
+        messages.push(current)
+        current = header + ' (продолжение)'
+      }
+      current += '\n' + line
+    }
+    if (current) messages.push(current)
+    for (const message of messages) await trackedSendMessage(chatId, message, 'team_week')
   }
 
   async function sendClientNext(chatId: number, now: number) {
