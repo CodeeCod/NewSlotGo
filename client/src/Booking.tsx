@@ -72,7 +72,11 @@ export function BookingSettings({a}:{a:Account}){
  <button disabled={!page.enabled} className="border" onClick={()=>view(true)}><Eye/>Предпросмотр</button></div>
  {!page.enabled&&<small>Включите запись, чтобы открыть клиентскую форму.</small>}
  {!a.team.some(e=>e.active)&&<p>Сначала добавьте сотрудника, чтобы появились доступные услуги.</p>}
- </div>{!sandbox&&<div className="qrbox"><h3>QR-код для записи</h3><QrDesigner url={url} slug={page.slug}/></div>}</div></>}
+ </div>{!sandbox&&<div className="qrbox"><h3>QR-код для записи</h3><QrDesigner url={url} slug={page.slug}/>
+ <details className="qrTargetDetails"><summary>Отдельные QR-коды филиалов и сотрудников</summary>
+ <div className="qrTargetGroup"><h4>Филиалы</h4>{a.branches.filter(b=>b.active).map(b=><div className="qrTargetItem" key={'branch-'+b.id}><h5>{b.name}</h5><QrDesigner url={url+'?branch='+b.id} slug={page.slug+'-branch-'+b.id} caption={'Запись · '+b.name.slice(0,32)}/></div>)}</div>
+ <div className="qrTargetGroup"><h4>Сотрудники</h4>{a.team.filter(e=>e.active).map(e=>{const branchId=e.branch??0;const branchName=a.branches.find(b=>b.id===branchId)?.name||'Филиал';return <div className="qrTargetItem" key={'staff-'+e.id}><h5>{e.name} · {branchName}</h5><QrDesigner url={url+'?branch='+branchId+'&staff='+e.id} slug={page.slug+'-staff-'+e.id} caption={'Запись · '+e.name.slice(0,32)}/></div>})}</div>
+ </details></div>}</div></>}
  </section>
 }
 export function Booking({slug}:{slug:string}){
@@ -83,6 +87,26 @@ export function Booking({slug}:{slug:string}){
  const services=info?.services.filter(s=>s.people.some(e=>e.branch===branch?.id))||[]
  const service=services[si],person=service?.people.filter(e=>e.branch===branch?.id)[pi]
  useEffect(()=>{request(api).then(set).catch(e=>E(e.status===404?e.message:'Не удалось открыть страницу. Повторите попытку.'))},[api])
+ useEffect(()=>{
+  if(!info)return
+  const params=new URLSearchParams(window.location.search)
+  const requestedBranch=params.get('branch')
+  const requestedStaff=Number(params.get('staff'))
+  let branchId=requestedBranch!==null&&/^\\d+$/.test(requestedBranch)?Number(requestedBranch):undefined
+  const staffMatches=Number.isSafeInteger(requestedStaff)&&requestedStaff>0
+   ?info.services.flatMap(s=>s.people).filter(p=>p.id===requestedStaff)
+   :[]
+  if(branchId===undefined&&staffMatches.length)branchId=staffMatches[0].branch
+  const branchIndex=branchId===undefined?-1:info.branches.findIndex(b=>b.id===branchId&&b.active)
+  if(branchIndex<0)return
+  pick(branchIndex)
+  if(!staffMatches.length)return
+  const target=info.services.map((service,index)=>({service,index})).find(({service})=>service.people.some(p=>p.id===requestedStaff&&p.branch===branchId))
+  if(!target)return
+  const people=target.service.people.filter(p=>p.branch===branchId)
+  const personIndex=people.findIndex(p=>p.id===requestedStaff)
+  if(personIndex>=0){S(target.index);P(personIndex)}
+ },[info])
  useEffect(()=>{
  if(!person||!service||done)return
  let current=true
