@@ -545,7 +545,8 @@ export function createTelegramClientService(
 
   function validateMove(account: number, appointment: Appointment, day: string, start: number, now: number) {
     const today = moscowDay(now)
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(day) || !Number.isFinite(Date.parse(day + 'T00:00:00Z')) || day <= today ||
+    const parsedDay = new Date(day + 'T00:00:00Z')
+    if (day.length !== 10 || day[4] !== '-' || day[7] !== '-' || !Number.isFinite(parsedDay.getTime()) || parsedDay.toISOString().slice(0, 10) !== day || day <= today ||
         day > new Date(Date.parse(today + 'T00:00:00Z') + 90 * 86400000).toISOString().slice(0, 10) ||
         !Number.isInteger(start) || start < 540 || start > 1170 || start % 15 !== 0) return false
     const catalogRow = db.prepare('SELECT items FROM catalogs WHERE account=?').get(account) as { items: string } | undefined
@@ -582,7 +583,7 @@ export function createTelegramClientService(
     db.prepare('INSERT INTO telegram_pending_actions(token_hash,chat_id,account,appointment_id,action,payload,expected_hash,expires,created) VALUES(?,?,?,?,?,?,?,?,?)')
       .run(hash(token), String(chatId), authorized.account, appointmentId, action, JSON.stringify(payload), hash(JSON.stringify(authorized.appointment)), expires, now)
     const description = action === 'cancel' ? 'отменить запись №' + appointmentId : 'перенести запись №' + appointmentId + ' на ' + payload.day + ' в ' + time(payload.start!)
-    await trackedSendMessage(chatId, 'Подтвердите действие: ' + description + '.\\nОтправьте /confirm ' + token + ' в течение 5 минут. Для отказа отправьте /no.', 'booking_action')
+    await trackedSendMessage(chatId, 'Подтвердите действие: ' + description + '.\nОтправьте /confirm ' + token + ' в течение 5 минут. Для отказа отправьте /no.', 'booking_action')
   }
 
   async function confirmBookingAction(chatId: number, token: string, now: number) {
@@ -670,16 +671,16 @@ export function createTelegramClientService(
     if (command === 'next') { await sendClientNext(chatId!, now); return }
 
     if (command === 'cancel' || command === 'move') {
-      const args = text.replace(/^\\/[a-z0-9_]+(?:@\\w+)?/i, '').trim().split(/\\s+/)
+      const args = text.trim().split(' ').filter(Boolean).slice(1)
       const appointmentId = Number(args[0])
       if (!Number.isSafeInteger(appointmentId) || appointmentId <= 0 || (command === 'cancel' && args.length !== 1) || (command === 'move' && args.length !== 3)) {
         await trackedSendMessage(chatId!, command === 'cancel' ? 'Формат: /cancel ID' : 'Формат: /move ID ГГГГ-ММ-ДД ЧЧ:ММ', 'booking_action'); return
       }
       if (command === 'cancel') await prepareBookingAction(chatId!, appointmentId, 'cancel', {}, now)
       else {
-        const match = /^(\\d{4}-\\d{2}-\\d{2})$/.exec(args[1])
-        const clock = /^(\\d{2}):(\\d{2})$/.exec(args[2])
-        if (!match || !clock || Number(clock[1]) > 23 || Number(clock[2]) > 59) {
+        const match = args[1] && args[1].length === 10 && args[1][4] === '-' && args[1][7] === '-' ? args[1] : ''
+        const clock = (args[2] || '').split(':')
+        if (!match || clock.length !== 2 || !/^\\d{2}$/.test(clock[0]) || !/^\\d{2}$/.test(clock[1]) || Number(clock[0]) > 23 || Number(clock[1]) > 59) {
           await trackedSendMessage(chatId!, 'Формат: /move ID ГГГГ-ММ-ДД ЧЧ:ММ', 'booking_action'); return
         }
         await prepareBookingAction(chatId!, appointmentId, 'move', { day: match[1], start: Number(clock[1]) * 60 + Number(clock[2]) }, now)
@@ -687,7 +688,8 @@ export function createTelegramClientService(
       return
     }
     if (command === 'confirm') {
-      const token = text.match(/^\\/confirm(?:@\\w+)?\\s+([A-Za-z0-9_-]{20,40})$/i)?.[1]
+      const commandArgs = text.trim().split(' ').filter(Boolean)
+      const token = commandArgs.length === 2 ? commandArgs[1] : ''
       if (!token) { await trackedSendMessage(chatId!, 'Формат: /confirm КОД', 'booking_action'); return }
       await confirmBookingAction(chatId!, token, now); return
     }
