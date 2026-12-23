@@ -848,17 +848,6 @@ export function telegramRoutes(
       allowed_updates: ['message'],
     })
     await registerBotCommands(token)
-    try {
-      await telegramApi(token, 'setMyCommands', { commands: [
-        { command: 'today', description: 'Записи на сегодня (владелец/сотрудник)' },
-        { command: 'tomorrow', description: 'Записи на завтра (владелец/сотрудник)' },
-        { command: 'next', description: 'Мои ближайшие записи (клиент)' },
-        { command: 'help', description: 'Справка и список команд' },
-        { command: 'stop', description: 'Отключить Telegram-уведомления' },
-      ] })
-    } catch {
-      // The command menu is optional; do not fail webhook registration if Telegram rejects it.
-    }
   }
 
   async function registerBotCommands(token: string) {
