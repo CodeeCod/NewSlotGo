@@ -142,11 +142,11 @@ function MailPanel({token}:{token:string}){
 
 
 function TelegramAdminPanel({token}:{token:string}){
- const [cfg,set]=useState<any>(),[username,U]=useState(''),[botToken,T]=useState(''),[secret,S]=useState(''),[enabled,E]=useState(false),[busy,B]=useState(false),[error,F]=useState(''),[notice,N]=useState(''),[confirm,C]=useState(false),[diagnostics,D]=useState<any>(null),[logs,L]=useState<any[]>([]),[logCategory,LC]=useState(''),[logStatus,LS]=useState(''),[logSearch,LQ]=useState(''),[logTotal,LT]=useState(0)
+ const [cfg,set]=useState<any>(),[username,U]=useState(''),[botToken,T]=useState(''),[secret,S]=useState(''),[enabled,E]=useState(false),[busy,B]=useState(false),[error,F]=useState(''),[notice,N]=useState(''),[confirm,C]=useState(false),[diagnostics,D]=useState<any>(null),[logs,L]=useState<any[]>([]),[logCategory,LC]=useState(''),[logStatus,LS]=useState(''),[logSearch,LQ]=useState(''),[logFrom,LF]=useState(''),[logTo,LTo]=useState(''),[logTotal,LT]=useState(0)
  async function load(){const r=await request('admin/telegram',token);set(r);U(r.username||'');E(!!r.enabled)}
- async function loadLogs(){const q=new URLSearchParams();if(logCategory)q.set('category',logCategory);if(logStatus)q.set('status',logStatus);if(logSearch.trim())q.set('search',logSearch.trim());q.set('limit','50');const r=await request('admin/telegram/logs?'+q.toString(),token);L(r.rows||[]);LT(r.total||0)}
+ async function loadLogs(){const q=new URLSearchParams();if(logCategory)q.set('category',logCategory);if(logStatus)q.set('status',logStatus);if(logSearch.trim())q.set('search',logSearch.trim());if(logFrom)q.set('from',logFrom);if(logTo)q.set('to',logTo);q.set('limit','50');const r=await request('admin/telegram/logs?'+q.toString(),token);L(r.rows||[]);LT(r.total||0)}
  useEffect(()=>{load().catch(e=>F(msg(e)));loadLogs().catch(e=>F(msg(e)))},[])
- useEffect(()=>{const timer=setInterval(()=>{loadLogs().catch(()=>{})},15000);return()=>clearInterval(timer)},[logCategory,logStatus,logSearch])
+ useEffect(()=>{const timer=setInterval(()=>{loadLogs().catch(()=>{})},15000);return()=>clearInterval(timer)},[logCategory,logStatus,logSearch,logFrom,logTo])
  async function action(path:string){
   B(true);F('');N('')
   try{
@@ -193,6 +193,8 @@ function TelegramAdminPanel({token}:{token:string}){
     <label>Тип события<select value={logCategory} onChange={e=>LC(e.target.value)}><option value="">Все</option><option value="incoming">Входящие</option><option value="outgoing">Исходящие</option><option value="webhook">Webhook</option><option value="link">Подключение</option></select></label>
     <label>Результат<select value={logStatus} onChange={e=>LS(e.target.value)}><option value="">Все</option><option value="received">Получено</option><option value="attempt">Попытка</option><option value="success">Успешно</option><option value="error">Ошибка</option><option value="expired">Истекло</option><option value="reused">Повтор</option></select></label>
     <label>Поиск по событию или ошибке<input value={logSearch} onChange={e=>LQ(e.target.value)} placeholder="Например, update_processing"/></label>
+    <label>С даты<input type="date" value={logFrom} onChange={e=>LF(e.target.value)}/></label>
+    <label>По дату<input type="date" value={logTo} onChange={e=>LTo(e.target.value)}/></label>
    </div>
    <button type="button" className="border" disabled={busy} onClick={()=>loadLogs().catch(e=>F(msg(e)))}>Обновить журнал</button>
    {logs.length===0?<p>Событий по выбранным фильтрам пока нет.</p>:<div className="tableWrap"><table><thead><tr><th>Время</th><th>Категория</th><th>Событие</th><th>Результат</th><th>Детали</th></tr></thead><tbody>{logs.map((item:any)=><tr key={item.id}><td>{new Date(item.createdAt).toLocaleString("ru-RU")}</td><td>{item.category}</td><td>{item.event}</td><td>{item.status}</td><td>{item.message||"—"}</td></tr>)}</tbody></table></div>}
