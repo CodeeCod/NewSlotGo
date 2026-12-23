@@ -1,4 +1,5 @@
 import {z} from 'zod'
+import {normalizePhone} from './phone'
 const field=z.string().trim().max(180).default('')
 export const legalDetailsSchema=z.object({
  legalType:z.enum(['ooo','ip','self_employed']),
@@ -13,7 +14,7 @@ export const legalDetailsSchema=z.object({
  bik:z.string().trim().regex(/^(|\d{9})$/,'БИК должен содержать 9 цифр.').default(''),
  bankAccount:z.string().trim().regex(/^(|\d{20})$/,'Расчётный счёт должен содержать 20 цифр.').default(''),
  correspondentAccount:z.string().trim().regex(/^(|\d{20})$/,'Корреспондентский счёт должен содержать 20 цифр.').default(''),
- contactPhone:z.string().trim().max(30).default(''),
+ contactPhone:z.string().trim().max(30).default('').transform(v=>{if(!v)return '';const normalized=normalizePhone(v);if(!normalized)throw new Error('Укажите корректный контактный телефон.');return normalized}),
  contactEmail:z.string().trim().max(200).default('').refine(v=>!v||z.string().email().safeParse(v).success,'Укажите корректную контактную почту.')
 }).superRefine((v,ctx)=>{
  for(const key of (v.legalType==='ooo'?['legalName','inn']:['fullName','inn']))if(!v[key as keyof typeof v])ctx.addIssue({code:'custom',path:[key],message:key==='inn'?'Укажите ИНН.':'Заполните обязательное поле.'})
