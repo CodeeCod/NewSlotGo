@@ -39,8 +39,10 @@ export function pushRoutes(app:Express){
  const auth=(req:Request)=>{const t=req.get('X-Slot')||'',k=hash(t),now=Date.now();if(!t||t.length>256)return null;const o=sql.prepare('SELECT account FROM sessions WHERE key=? AND expires>?').get(k,now) as any;if(o)return {account:o.account,role:'owner' as const,staff:null as number|null};const s=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(k,now) as any;return s?{account:s.account,role:'staff' as const,staff:s.staff}:null}
  app.post('/api/push/test',async(req,res)=>{
   const u=auth(req);if(!u){res.sendStatus(401);return}
-  const rows=sql.prepare('SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE account=? AND role=? AND staff IS ? ORDER BY id DESC LIMIT 20').all(u.account,u.role,u.staff) as any[]
-  if(!rows.length){res.status(409).json({sent:0,failed:0,message:'На этом устройстве нет активной Push-подписки.'});return}
+  const endpoint=req.body?.endpoint
+  if(typeof endpoint!=='string'||endpoint.length>2048||!endpoint.startsWith('https://')){res.status(400).json({sent:0,failed:0,message:'Не удалось определить Push-подписку этого устройства. Повторно включите уведомления.'});return}
+  const rows=sql.prepare('SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE account=? AND role=? AND staff IS ? AND endpoint=? LIMIT 1').all(u.account,u.role,u.staff,endpoint) as any[]
+  if(!rows.length){res.status(409).json({sent:0,failed:0,message:'Подписка этого устройства не найдена на сервере. Повторно включите уведомления.'});return}
   let sent=0,failed=0
   for(const row of rows){
    try{
