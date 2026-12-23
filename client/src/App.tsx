@@ -1,3 +1,4 @@
+import {normalizePhone} from '@shared/phone'
 import {Owner,initials,request} from './Owner'
 import {Brand} from './Site'
 import {Landing} from './Landing'
@@ -157,9 +158,9 @@ function Calendar({a,manage,home}:{a:Account|null,manage:(s?:boolean)=>void,home
  <strong>Свободное время · МСК</strong><div className="slots" role="group" aria-label="Выбор времени записи">{slots.map(t=><button type="button" key={t} aria-pressed={v.start===t} aria-label={'Начало записи '+time(t)} className={v.start===t?'active':'border'} onClick={()=>update({start:t})}>{time(t)}</button>)}</div>
  {slots.includes(v.start)&&<p className="booking-summary" aria-live="polite">Выбрано: {dateLabel(v.day)} · {time(v.start)} · {length(v)} мин · {items[v.service]?.price} ₽</p>}
  {!slots.length&&<p>{!specialists.includes(v.staff)?'Прежний исполнитель недоступен. Выберите другого специалиста или услугу.':'Нет свободного времени. Выберите другую дату или специалиста.'}</p>}
- <div className="pair"><label>Имя<input autoComplete="name" required maxLength={48} placeholder="Александр" value={v.name} onChange={e=>update({name:e.target.value})}/></label><label>Телефон<input type="tel" inputMode="tel" autoComplete="tel" required maxLength={22} placeholder="+7 000 000-00-00" value={v.phone} onChange={e=>update({phone:e.target.value})}/></label></div>
+ <div className="pair"><label>Имя<input autoComplete="name" required maxLength={48} placeholder="Александр" value={v.name} onChange={e=>update({name:e.target.value})}/></label><label>Телефон<input type="tel" inputMode="tel" autoComplete="tel" required maxLength={22} placeholder="+7 000 000-00-00" value={v.phone} onChange={e=>update({phone:e.target.value})} onBlur={e=>{const normalized=normalizePhone(e.currentTarget.value);if(normalized)update({phone:normalized})}}/></label></div>
  {a&&profiles[biz].detail&&<label>{profiles[biz].detail} (необязательно)<input maxLength={160} placeholder={profiles[biz].example} value={v.detail||''} onChange={e=>update({detail:e.target.value})}/></label>}
  {!a&&<small>Деморежим. Используйте вымышленные данные и номер из 10–15 цифр.</small>}
- <button className="primary wide" disabled={busy||!slots.includes(v.start)||!v.name.trim()||!/^\+?[0-9 ()-]+$/.test(v.phone)||!/^\d{10,15}$/.test(v.phone.replace(/\D/g,''))}>{busy?'Сохранение…':v.id?'Сохранить изменения':'Подтвердить запись'}</button></form>}
+ <button className="primary wide" disabled={busy||!slots.includes(v.start)||!v.name.trim()||!normalizePhone(v.phone)}>{busy?'Сохранение…':v.id?'Сохранить изменения':'Подтвердить запись'}</button></form>}
  {error&&<p role="alert">{error}</p>}</article></div>}</>
 }
