@@ -39,3 +39,8 @@
 .successBox h2{margin-top:10px}
 @media(max-width:1030px){.owner:not(.auth) header{gap:14px}.owner:not(.auth) nav{gap:10px}.shareGrid{flex-wrap:wrap}.shareGrid>div:first-child{flex-basis:310px}.publicStatus{flex-wrap:wrap}}
 @media(max-width:820px){.owner:not(.auth) header{gap:4px}.owner:not(.auth) nav{gap:2px}.owner:not(.auth) header nav button{font-size:12px;padding-inline:1px;display:flex;flex-direction:column;gap:3px}.owner:not(.auth) header nav svg{width:16px;height:16px}.owner:not(.auth) header nav{width:100%;justify-content:space-between}.publicStatus,.shareGrid>div,.paper{padding:17px}.sharing .qrbox{width:100%}.guest form{display:flex;flex-direction:column}.guest fieldset{width:100%}.guest .contact{position:static}.guest .slots{grid-template-columns:repeat(4,1fr)}.guest h1{margin:16px 0}.guestTop{padding-bottom:15px}.guest{padding-top:15px}}
+
+.telegramInvite{margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:12px;background:#f8f7ff}
+.telegramInvite p{font-size:14px;line-height:1.5;margin:0 0 12px}
+.telegramInvite a{display:block;text-align:center;text-decoration:none;padding:12px;border-radius:9px}
+.telegramInvite small{display:block;margin-top:9px;color:var(--gray);font-size:12px}
