@@ -39,7 +39,7 @@ type ReportData={
  totals:{count:number,minutes:number,amount:number,average:number}
  daily:{day:string,count:number,minutes:number,amount:number}[]
  services:{service:number,name:string,count:number,minutes:number,amount:number}[]
- staff:{staff:number,name:string,branch:number,count:number,minutes:number,amount:number}[]
+ staff:{staff:number,name:string,count:number,minutes:number,amount:number}[]
  branches:{branch:number,name:string,count:number,minutes:number,amount:number}[]
  records:{id:number,day:string,start:number,service:string,staff:string,branch:string,minutes:number,amount:number}[]
 }
@@ -83,7 +83,7 @@ export function Report({a}:{a:Account}){
  <div className="reportTotals">{[['Записи',String(totals!.count)],['Занято',hours(totals!.minutes)],['Сумма услуг',rub(totals!.amount)],['Средняя сумма записи',rub(totals!.average)]].map(([k,v])=><div className="workCard" key={k}><small>{k}</small><b>{v}</b></div>)}</div>
  <div className="workCard"><h2>Динамика по дням</h2>{data.daily.some(r=>r.count)?data.daily.filter(r=>r.count).map(r=><div className="loadLine" key={r.day}><b>{new Date(r.day+'T00:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'})}</b><span>{r.count} записей</span><span>{hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>За выбранный период записей нет.</p>}</div>
  <div className="workCard"><h2>Популярные услуги</h2>{data.services.length?data.services.map(r=><div className="loadLine" key={r.service}><b>{r.name}</b><span>{r.count} записей</span><span>{hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>Нет данных по услугам.</p>}</div>
- <div className="workCard"><h2>Сотрудники</h2>{data.staff.length?data.staff.map(r=><div className="loadLine" key={r.staff}><b>{r.name}</b><span>{a.branches.find(b=>b.id===r.branch)?.name||'Филиал'}</span><span>{r.count} записей · {hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>Нет данных по сотрудникам.</p>}</div>
+ <div className="workCard"><h2>Сотрудники</h2>{data.staff.length?data.staff.map(r=><div className="loadLine" key={r.staff}><b>{r.name}</b><span>{r.count} записей · {hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>Нет данных по сотрудникам.</p>}</div>
  <div className="workCard"><h2>Филиалы</h2>{data.branches.length?data.branches.map(r=><div className="loadLine" key={r.branch}><b>{r.name}</b><span>{r.count} записей</span><span>{hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>Нет данных по филиалам.</p>}</div>
  <div className="workCard"><h2>Список записей</h2>{data.records.length?data.records.slice(0,100).map(r=><div className="loadLine" key={r.id}><div><b>{r.day} · {time(r.start)}</b><small>{r.service} · {r.staff} · {r.branch}</small></div><span>{hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>Нет записей за выбранный период.</p>}{data.records.length>100&&<p>Показаны первые 100 записей. Полный список доступен в CSV.</p>}</div>
  </>}
