@@ -150,6 +150,55 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
    records
   })
  })
+ app.get('/api/private/qr-analytics',(req,res)=>{
+  const id=res.locals.id
+  if(!hasOption(id,'reports')){res.status(403).send('Аналитика источников не входит в тариф.');return}
+  const parsed=z.object({
+   from:z.string().date(),to:z.string().date(),
+   branch:z.coerce.number().int().min(-1).optional().default(-1),
+   staff:z.coerce.number().int().positive().optional()
+  }).safeParse(req.query)
+  if(!parsed.success){res.status(400).send('Проверьте параметры QR-аналитики.');return}
+  const {from,to,branch,staff}=parsed.data
+  if(to<from||Date.parse(to)-Date.parse(from)>365*86400000){res.status(400).send('Выберите период от 1 до 366 дней.');return}
+  // All booking-page reporting dates use the application's Moscow (UTC+3) calendar.
+  const fromAt=Date.parse(from+'T00:00:00+03:00'),toAt=Date.parse(to+'T23:59:59.999+03:00')
+  const rows=sql.prepare('SELECT event_type,source_type,source_id,branch,staff,occurred FROM qr_analytics_events WHERE account=? AND occurred BETWEEN ? AND ? ORDER BY occurred')
+   .all(id,fromAt,toAt) as {event_type:string,source_type:string,source_id:number,branch:number|null,staff:number|null,occurred:number}[]
+  const selected=rows.filter(row=>(branch<0||row.branch===branch)&&(staff===undefined||row.staff===staff))
+  const daily=new Map<string,{day:string,scans:number,visits:number,starts:number,bookings:number}>()
+  for(let day=from;day<=to;day=shift(day,1)){daily.set(day,{day,scans:0,visits:0,starts:0,bookings:0});if(day===to)break}
+  const people=team(id),locations=branches(id)
+  const sources=new Map<string,{sourceType:string,sourceId:number,label:string,scans:number,visits:number,starts:number,bookings:number}>()
+  const totals={scans:0,visits:0,starts:0,bookings:0}
+  for(const row of selected){
+   const day=new Date(row.occurred+3*3600000).toISOString().slice(0,10),dailyRow=daily.get(day)
+   if(row.event_type==='qr_open'){totals.scans++;if(dailyRow)dailyRow.scans++}
+   if(row.event_type==='page_view'){totals.visits++;if(dailyRow)dailyRow.visits++}
+   if(row.event_type==='booking_start'){totals.starts++;if(dailyRow)dailyRow.starts++}
+   if(row.event_type==='booking_created'){totals.bookings++;if(dailyRow)dailyRow.bookings++}
+   const key=row.source_type+':'+row.source_id
+   let item=sources.get(key)
+   if(!item){
+    const label=row.source_type==='organization'?'Общий QR организации':
+     row.source_type==='branch'?(locations.find(b=>b.id===row.source_id)?.name||'Филиал №'+row.source_id):
+     row.source_type==='staff'?(people.find(p=>p.id===row.source_id)?.name||'Сотрудник №'+row.source_id):
+     'Прямая ссылка'
+    item={sourceType:row.source_type,sourceId:row.source_id,label,scans:0,visits:0,starts:0,bookings:0};sources.set(key,item)
+   }
+   if(row.event_type==='qr_open')item.scans++
+   if(row.event_type==='page_view')item.visits++
+   if(row.event_type==='booking_start')item.starts++
+   if(row.event_type==='booking_created')item.bookings++
+  }
+  const rate=(value:number,total:number)=>total?Math.round(value/total*1000)/10:0
+  res.json({
+   period:{from,to},filters:{branch,staff:staff??null},
+   totals:{...totals,visitToStartRate:rate(totals.starts,totals.visits),visitToBookingRate:rate(totals.bookings,totals.visits),startToBookingRate:rate(totals.bookings,totals.starts)},
+   daily:Array.from(daily.values()),
+   sources:Array.from(sources.values()).sort((a,b)=>b.visits-a.visits||b.bookings-a.bookings||a.label.localeCompare(b.label,'ru')).map(item=>({...item,conversion:rate(item.bookings,item.visits)}))
+  })
+ })
  app.post('/api/private/access',async(req,res)=>{
   const {id}=res.locals
   const p=z.discriminatedUnion('action',[z.object({action:z.literal('invite'),staff:staffId,email}),z.object({action:z.literal('revoke'),staff:staffId})]).safeParse(req.body)
