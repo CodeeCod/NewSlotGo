@@ -477,7 +477,7 @@ export function createTelegramClientService(
       ...(appointment.branch !== undefined ? ['Филиал № ' + (appointment.branch + 1)] : [])].join('\n')
   }
 
-  async function sendTeamDay(chatId: number, role: 'owner' | 'staff', account: number, staffId: number, day: string) {
+  async function sendTeamDay(chatId: number, role: 'owner' | 'staff', account: number, staffId: number, day: string, now: number) {
     const rows = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(account) as { id: number; details: string }[]
     const appointments: Appointment[] = []
     for (const row of rows) {
@@ -487,7 +487,7 @@ export function createTelegramClientService(
       } catch {}
     }
     appointments.sort((a, b) => a.start - b.start || a.id - b.id)
-    const label = day === moscowDay(Date.now()) ? 'сегодня' : 'завтра'
+    const label = day === moscowDay(now) ? 'сегодня' : 'завтра'
     if (!appointments.length) { await trackedSendMessage(chatId, 'На ' + label + ' записей нет.', 'team_schedule'); return }
     const company = (db.prepare('SELECT company FROM owners WHERE id=?').get(account) as { company: string } | undefined)?.company || 'SlotGo'
     const lines = appointments.slice(0, 20).map((item, index) => (index + 1) + ') ' + commandAppointmentText(account, item, role))
@@ -505,7 +505,7 @@ export function createTelegramClientService(
       for (const row of rows) {
         try {
           const item = { ...JSON.parse(row.details), id: row.id } as Appointment
-          if (item.day >= today && digits(item.phone) === digits(link.phone)) results.push({ account: link.account, appointment: item })
+          if (item.day >= today && startTimestamp(item) > now && digits(item.phone) === digits(link.phone)) results.push({ account: link.account, appointment: item })
         } catch {}
       }
     }
@@ -555,7 +555,7 @@ export function createTelegramClientService(
       const target = command === 'tomorrow'
         ? new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)) + 1)).toISOString().slice(0, 10)
         : day
-      for (const link of teamLinks) await sendTeamDay(chatId!, link.role, link.account, link.staff_id, target)
+      for (const link of teamLinks) await sendTeamDay(chatId!, link.role, link.account, link.staff_id, target, now)
       return
     }
     if (command === 'next') { await sendClientNext(chatId!, now); return }
@@ -847,6 +847,7 @@ export function telegramRoutes(
       secret_token: secret,
       allowed_updates: ['message'],
     })
+    await registerBotCommands(token)
     try {
       await telegramApi(token, 'setMyCommands', { commands: [
         { command: 'today', description: 'Записи на сегодня (владелец/сотрудник)' },
@@ -859,6 +860,22 @@ export function telegramRoutes(
       // The command menu is optional; do not fail webhook registration if Telegram rejects it.
     }
   }
+
+  async function registerBotCommands(token: string) {
+    try {
+      await telegramApi(token, 'setMyCommands', { commands: [
+        { command: 'today', description: 'Записи на сегодня (владелец/сотрудник)' },
+        { command: 'tomorrow', description: 'Записи на завтра (владелец/сотрудник)' },
+        { command: 'next', description: 'Мои ближайшие записи (клиент)' },
+        { command: 'help', description: 'Справка и список команд' },
+        { command: 'stop', description: 'Отключить Telegram-уведомления' },
+      ] })
+    } catch {
+      // The command menu is optional; webhook and notifications must keep working.
+    }
+  }
+
+  if (config.enabled && config.token) void registerBotCommands(config.token)
 
   app.get('/api/admin/telegram', (_, res) => {
     const row = db.prepare('SELECT enabled,username,token_encrypted,webhook_secret_encrypted,updated_at FROM telegram_platform_settings WHERE id=1')
