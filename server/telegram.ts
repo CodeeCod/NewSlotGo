@@ -574,6 +574,7 @@ export function createTelegramClientService(
   async function prepareBookingAction(chatId: number, appointmentId: number, action: 'cancel' | 'move', payload: { day?: string; start?: number }, now: number) {
     const authorized = authorizedAppointment(chatId, appointmentId)
     if (!authorized) { await trackedSendMessage(chatId, 'Запись не найдена или у вас нет прав на это действие.', 'booking_action'); return }
+    if (startTimestamp(authorized.appointment) <= now) { await trackedSendMessage(chatId, 'Нельзя изменить запись, которая уже началась или завершилась.', 'booking_action'); return }
     if (action === 'move' && (!payload.day || payload.start === undefined || !validateMove(authorized.account, authorized.appointment, payload.day, payload.start, now))) {
       await trackedSendMessage(chatId, 'Это время недоступно. Проверьте дату, график специалиста и свободный интервал.', 'booking_action'); return
     }
