@@ -4,6 +4,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { publicSite } from './config'
+import { assigned } from '../shared/model'
+import { working } from '../shared/team'
 
 type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
 type TelegramUpdate = {
@@ -56,6 +58,7 @@ export function createTelegramClientService(
   db: InstanceType<typeof Database>,
   config: TelegramConfig,
   sendMessage: SendMessage,
+  auditAction?: (event: string, detail?: string) => void,
 ) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS telegram_client_link_tokens(
@@ -131,6 +134,12 @@ export function createTelegramClientService(
     );
     CREATE INDEX IF NOT EXISTS telegram_team_notification_due
       ON telegram_team_notification_outbox(due_at,next_attempt,id);
+    CREATE TABLE IF NOT EXISTS telegram_pending_actions(
+      token_hash TEXT PRIMARY KEY, chat_id TEXT NOT NULL, account INTEGER NOT NULL,
+      appointment_id INTEGER NOT NULL, action TEXT NOT NULL, payload TEXT NOT NULL,
+      expected_hash TEXT NOT NULL, expires INTEGER NOT NULL, created INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS telegram_pending_actions_expiry ON telegram_pending_actions(expires);
   `)
 
   db.exec(`
@@ -152,7 +161,7 @@ export function createTelegramClientService(
   `)
 
   function logEvent(category: string, event: string, status: string, message: string | null = null, now = Date.now()) {
-    const safeCategory = ['incoming','outgoing','webhook','link'].includes(category) ? category : 'system'
+    const safeCategory = ['incoming','outgoing','webhook','link','action'].includes(category) ? category : 'system'
     const safeStatus = ['received','success','error','expired','reused','attempt'].includes(status) ? status : 'received'
     const safeEvent = event.replace(/[^a-z0-9_:-]/gi, '').slice(0, 64) || 'event'
     const safeMessage = message ? message.replace(/[\r\n\t]/g, ' ').slice(0, 240) : null
@@ -490,7 +499,7 @@ export function createTelegramClientService(
     const label = day === moscowDay(now) ? 'сегодня' : 'завтра'
     if (!appointments.length) { await trackedSendMessage(chatId, 'На ' + label + ' записей нет.', 'team_schedule'); return }
     const company = (db.prepare('SELECT company FROM owners WHERE id=?').get(account) as { company: string } | undefined)?.company || 'SlotGo'
-    const lines = appointments.slice(0, 20).map((item, index) => (index + 1) + ') ' + commandAppointmentText(account, item, role))
+    const lines = appointments.slice(0, 20).map((item, index) => (index + 1) + ') №' + item.id + '\n' + commandAppointmentText(account, item, role))
     const more = appointments.length > 20 ? '\n\nПоказаны первые 20 из ' + appointments.length + ' записей.' : ''
     await trackedSendMessage(chatId, company + ' — ' + label + ' (' + dateLabel(day) + ')\n\n' + lines.join('\n\n') + more, 'team_schedule')
   }
@@ -516,7 +525,7 @@ export function createTelegramClientService(
       const catalog = db.prepare('SELECT items FROM catalogs WHERE account=?').get(account) as { items: string } | undefined
       let serviceName = 'Услуга'
       try { serviceName = JSON.parse(catalog?.items || '[]')[appointment.service]?.name || serviceName } catch {}
-      return company + '\n' + dateLabel(appointment.day) + ', ' + time(appointment.start) + ' (МСК)\n' + serviceName
+      return company + '\n№' + appointment.id + ' · ' + dateLabel(appointment.day) + ', ' + time(appointment.start) + ' (МСК)\n' + serviceName
     })
     await trackedSendMessage(chatId, 'Ваши ближайшие записи:\n\n' + lines.join('\n\n'), 'client_next')
   }
@@ -822,7 +831,7 @@ export function telegramRoutes(
     const payload = await response.json() as { ok?: boolean }
     if (!payload.ok) throw new Error('Telegram API rejected the message')
   }
-  const service = createTelegramClientService(db, config, sendMessage)
+  const service = createTelegramClientService(db, config, sendMessage, audit)
   service.start()
 
   async function telegramApi(token: string, method: string, body?: object) {
@@ -983,7 +992,7 @@ export function telegramRoutes(
   })
 
   app.get('/api/admin/telegram/logs', (req, res) => {
-    const category = typeof req.query.category === 'string' && ['incoming','outgoing','webhook','link'].includes(req.query.category) ? req.query.category : ''
+    const category = typeof req.query.category === 'string' && ['incoming','outgoing','webhook','link','action'].includes(req.query.category) ? req.query.category : ''
     const status = typeof req.query.status === 'string' && ['received','success','error','expired','reused','attempt'].includes(req.query.status) ? req.query.status : ''
     const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 80) : ''
     const from = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? Date.parse(req.query.from + 'T00:00:00.000Z') : null
