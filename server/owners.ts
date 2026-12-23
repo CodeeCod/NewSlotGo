@@ -272,6 +272,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!result.ok){
    if(result.reason==='insufficient_funds'&&'requiredKop' in result){res.status(409).json({error:'Недостаточно средств на балансе для оплаты тарифа.',requiredKop:result.requiredKop,balanceKop:result.balanceKop});return}
    if(result.reason==='same_plan'){res.status(409).send('Этот тариф уже подключён.');return}
+   if(result.reason==='employee_limit'&&'activeEmployees' in result){res.status(409).send('Нельзя перейти на этот тариф: активно сотрудников '+result.activeEmployees+', лимит нового тарифа — '+result.limit+'. Сначала отправьте лишних сотрудников в архив.');return}
    if(result.reason==='not_found'){res.sendStatus(404);return}
    res.status(400).send('Выбранный тариф недоступен.');return
   }
