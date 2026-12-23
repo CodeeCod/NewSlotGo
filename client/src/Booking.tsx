@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {CalendarCheck,Check,ChevronLeft,ChevronRight,Copy,Download,Eye,Link2,Store} from 'lucide-react'
+import {CalendarCheck,Check,ChevronLeft,ChevronRight,Copy,Eye,Link2,Store} from 'lucide-react'
 import {request} from './Owner'
 import {QrDesigner} from './QrDesigner'
 import {API_BASE} from './lib/queryClient'
