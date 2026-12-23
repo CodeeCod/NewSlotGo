@@ -5,7 +5,7 @@ import {Services} from './Services'
 import {profiles} from "@shared/model"
 import type {Service} from '@shared/model'
 import type {Branch,Employee} from '@shared/team'
-type Org={billing:{balanceKop:number,debtKop:number,nextChargeAt:number,overdue:boolean,currency:'RUB'},branches:Branch[],id:number,owner:string,email:string,company:string,biz:number,yandex_login?:string|null,yandex_first_name?:string|null,yandex_last_name?:string|null,yandex_sex?:string|null,yandex_phone?:string|null,yandex_avatar?:string|null,yandex_email?:string|null,blocked:number,paused:number,enabled:number,team:Employee[],catalog:Service[],visits:number}
+type Org={legalDetails:Record<string,string>|null,billing:{balanceKop:number,debtKop:number,nextChargeAt:number,overdue:boolean,currency:'RUB'},branches:Branch[],id:number,owner:string,email:string,company:string,biz:number,yandex_login?:string|null,yandex_first_name?:string|null,yandex_last_name?:string|null,yandex_sex?:string|null,yandex_phone?:string|null,yandex_avatar?:string|null,yandex_email?:string|null,blocked:number,paused:number,enabled:number,team:Employee[],catalog:Service[],visits:number}
 type Data={orgs:Org[],email:string,log:{stamp:number,id:number,event:string,detail:string}[]}
 import {Layers,Crown} from 'lucide-react'
 import {CeoPanel} from './Ceo'
@@ -17,6 +17,13 @@ import {Brand} from './Site'
 const brand=<Brand/>
 const msg=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
 const count=(o:Org)=>o.catalog.filter(s=>s.active).length
+function LegalDetailsView({details}:{details:Record<string,string>|null}){
+ if(!details)return <div className="rateAssign"><b>Юридические реквизиты</b><p>Владелец ещё не указал реквизиты.</p></div>
+ const types:any={ooo:'ООО',ip:'ИП',self_employed:'Самозанятый'}
+ const fields:[string,string][]=[['Полное наименование',details.legalName],['ФИО',details.fullName],['ИНН',details.inn],['КПП',details.kpp],['ОГРН',details.ogrn],['ОГРНИП',details.ogrnip],['Адрес',details.legalAddress],['Банк',details.bankName],['БИК',details.bik],['Расчётный счёт',details.bankAccount],['Корреспондентский счёт',details.correspondentAccount],['Телефон',details.contactPhone],['Почта',details.contactEmail]].filter(([,v])=>!!v)
+ return <div className="rateAssign"><b>Юридические реквизиты · {types[details.legalType]||'Тип не указан'}</b>{fields.length?fields.map(([k,v])=><p key={k}><strong>{k}:</strong> {v}</p>):<p>Реквизиты не заполнены.</p>}</div>
+}
+
 export function Admin({entry,initialReady,back}:{entry:string,initialReady:boolean,back:()=>void}){
  const [token,session]=useState(()=>{try{return sessionStorage.getItem('slotgo_admin_token')||''}catch{return ''}}),[ready,state]=useState(initialReady),[code,apply]=useState(''),[loading,wait]=useState(false),[error,fail]=useState('')
  const [tab,T]=useState(0),[data,set]=useState<Omit<Data,'orgs'>&{pricing:Pricing,orgs:(Org&{plan:string})[]}>(),[search,Q]=useState(''),[id,select]=useState(0),[modal,M]=useState(''),[employee,person]=useState<Employee>(),[filter,H]=useState('all')
@@ -88,6 +95,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  {tab===4&&<div className="registry log">{data.log.map(l=><div key={l.id}><small>{new Date(l.stamp).toLocaleString('ru',{timeZone:'Europe/Moscow'})} МСК</small><b>{l.event}</b><span>{l.detail}</span></div>)}</div>}
  </main></div>
  {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>
+ {modal==='Организация'&&<LegalDetailsView details={o.legalDetails}/ >}
  {['Владелец','Организация'].includes(modal)?<>
  {modal==='Организация'&&<><div className="rateAssign"><b>Виртуальный баланс</b><h3>{(o.billing.balanceKop/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</h3>{o.billing.debtKop>0&&<p role="alert">Задолженность: {(o.billing.debtKop/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</p>}<form onSubmit={e=>{e.preventDefault();const amount=Number(new FormData(e.currentTarget).get('amount'));run(async()=>{await api('billing/topup',{account:o.id,amount});await reload();M('')})}}><label>Пополнить баланс, ₽<input name="amount" type="number" min="0.01" max="10000000" step="0.01" required placeholder="Например, 1500.00"/></label><button className="primary wide" disabled={loading}>Пополнить вручную</button></form><small>Сначала погашается задолженность, остаток зачисляется на баланс.</small></div><form className="rateAssign" onSubmit={e=>{
  e.preventDefault();const plan=new FormData(e.currentTarget).get('plan')
