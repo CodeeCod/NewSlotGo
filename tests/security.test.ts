@@ -48,19 +48,26 @@ test('rate limit counters are isolated between middleware policies', () => {
   assert.equal(nextCalls, 4)
 })
 
-test('security headers use a unique nonce for trusted inline scripts without unsafe-inline in script-src', () => {
+test('security headers allow Yandex Metrica frame and secure websocket without weakening script-src', () => {
   const first = response()
   const second = response()
   securityHeaders()(request('198.51.100.42'), first as unknown as Response, () => {})
   securityHeaders()(request('198.51.100.44'), second as unknown as Response, () => {})
   const csp = first.headers.get('content-security-policy') || ''
-  const scriptSrc = csp.split(';').map((directive) => directive.trim()).find((directive) => directive.startsWith('script-src ')) || ''
+  const directives = new Map(csp.split(';').map((directive) => {
+    const [name, ...values] = directive.trim().split(/\s+/)
+    return [name, values.join(' ')]
+  }))
+  const scriptSrc = directives.get('script-src') || ''
+  const frameSrc = directives.get('frame-src') || ''
+  const connectSrc = directives.get('connect-src') || ''
   const nonce = String(first.locals.cspNonce || '')
   assert.match(nonce, /^[A-Za-z0-9+/]+=*$/)
   assert.ok(scriptSrc.includes(`'nonce-${nonce}'`))
   assert.ok(!scriptSrc.includes("'unsafe-inline'"))
-  assert.ok(csp.includes("script-src-attr 'none'"))
-  assert.ok(csp.includes('https://mc.yandex.ru'))
+  assert.equal(directives.get('script-src-attr'), "'none'")
+  assert.ok(frameSrc.includes('https://mc.yandex.ru'))
+  assert.ok(connectSrc.includes('wss://mc.yandex.ru'))
   assert.notEqual(nonce, second.locals.cspNonce)
   assert.equal(first.headers.get('x-frame-options'), 'DENY')
   assert.equal(first.headers.get('x-content-type-options'), 'nosniff')
