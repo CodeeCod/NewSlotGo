@@ -13,6 +13,30 @@ type Info={branches:Branch[],company:string,biz:number,services:{id:number,name:
 const money=(n:number)=>n.toLocaleString('ru')+' ₽'
 const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateString('ru',{...opts,timeZone:'UTC'})
 const pretty=(day:string)=>date(day,{day:'numeric',month:'long',weekday:'short'})
+type BookingAttribution={sourceType:'direct'|'organization'|'branch'|'staff',sourceId:number,branch:number|null,staff:number|null}
+function bookingAttribution():BookingAttribution{
+ const params=new URLSearchParams(window.location.search)
+ if(params.get('sg_source')!=='qr')return {sourceType:'direct',sourceId:0,branch:null,staff:null}
+ const type=params.get('sg_qr')
+ if(type==='organization')return {sourceType:'organization',sourceId:0,branch:null,staff:null}
+ if(type==='branch'){
+  const branch=Number(params.get('branch'))
+  if(Number.isSafeInteger(branch)&&branch>=0)return {sourceType:'branch',sourceId:branch,branch,staff:null}
+ }
+ if(type==='staff'){
+  const staff=Number(params.get('staff')),branch=Number(params.get('branch'))
+  if(Number.isSafeInteger(staff)&&staff>0&&Number.isSafeInteger(branch)&&branch>=0)return {sourceType:'staff',sourceId:staff,branch,staff}
+ }
+ return {sourceType:'direct',sourceId:0,branch:null,staff:null}
+}
+function bookingAnalyticsSession(){
+ try{
+  const key='slotgo-booking-analytics-session'
+  let value=sessionStorage.getItem(key)
+  if(!value){value=crypto.randomUUID();sessionStorage.setItem(key,value)}
+  return value
+ }catch{return crypto.randomUUID()}
+}
 export function BookingSettings({a}:{a:Account}){
  const [page,set]=useState<Page>(),[error,fail]=useState(''),[busy,wait]=useState(false),[preview,view]=useState(false),[copied,copy]=useState(false)
  const [editingSlug,editSlug]=useState(false),[slugDraft,setSlugDraft]=useState(''),[slugError,setSlugError]=useState(''),[slugAvailable,setSlugAvailable]=useState<boolean|null>(null),[slugChecking,setSlugChecking]=useState(false)
@@ -72,21 +96,32 @@ export function BookingSettings({a}:{a:Account}){
  <button disabled={!page.enabled} className="border" onClick={()=>view(true)}><Eye/>Предпросмотр</button></div>
  {!page.enabled&&<small>Включите запись, чтобы открыть клиентскую форму.</small>}
  {!a.team.some(e=>e.active)&&<p>Сначала добавьте сотрудника, чтобы появились доступные услуги.</p>}
- </div>{!sandbox&&<div className="qrbox"><h3>QR-код для записи</h3><QrDesigner url={url} slug={page.slug}/>
+ </div>{!sandbox&&<div className="qrbox"><h3>QR-код для записи</h3><QrDesigner url={url+'?sg_source=qr&sg_qr=organization'} slug={page.slug}/>
  <details className="qrTargetDetails"><summary>Отдельные QR-коды филиалов и сотрудников</summary>
- <div className="qrTargetGroup"><h4>Филиалы</h4>{a.branches.filter(b=>b.active).map(b=><div className="qrTargetItem" key={'branch-'+b.id}><h5>{b.name}</h5><QrDesigner url={url+'?branch='+b.id} slug={page.slug+'-branch-'+b.id} caption={'Запись · '+b.name.slice(0,32)} compact/></div>)}</div>
- <div className="qrTargetGroup"><h4>Сотрудники</h4>{a.team.filter(e=>e.active&&a.branches.some(b=>b.active&&b.id===(e.branch??0))&&a.catalog.some(s=>s.active&&(s.staffIds===undefined||s.staffIds.includes(e.id))&&(s.branchIds===undefined||s.branchIds.includes(e.branch??0)))).map(e=>{const branchId=e.branch??0;const branchName=a.branches.find(b=>b.id===branchId)?.name||'Филиал';return <div className="qrTargetItem" key={'staff-'+e.id}><h5>{e.name} · {branchName}</h5><QrDesigner url={url+'?branch='+branchId+'&staff='+e.id} slug={page.slug+'-staff-'+e.id} caption={'Запись · '+e.name.slice(0,32)} compact/></div>})}</div>
+ <div className="qrTargetGroup"><h4>Филиалы</h4>{a.branches.filter(b=>b.active).map(b=><div className="qrTargetItem" key={'branch-'+b.id}><h5>{b.name}</h5><QrDesigner url={url+'?sg_source=qr&sg_qr=branch&branch='+b.id} slug={page.slug+'-branch-'+b.id} caption={'Запись · '+b.name.slice(0,32)} compact/></div>)}</div>
+ <div className="qrTargetGroup"><h4>Сотрудники</h4>{a.team.filter(e=>e.active&&a.branches.some(b=>b.active&&b.id===(e.branch??0))&&a.catalog.some(s=>s.active&&(s.staffIds===undefined||s.staffIds.includes(e.id))&&(s.branchIds===undefined||s.branchIds.includes(e.branch??0)))).map(e=>{const branchId=e.branch??0;const branchName=a.branches.find(b=>b.id===branchId)?.name||'Филиал';return <div className="qrTargetItem" key={'staff-'+e.id}><h5>{e.name} · {branchName}</h5><QrDesigner url={url+'?sg_source=qr&sg_qr=staff&branch='+branchId+'&staff='+e.id} slug={page.slug+'-staff-'+e.id} caption={'Запись · '+e.name.slice(0,32)} compact/></div>})}</div>
  </details></div>}</div></>}
  </section>
 }
 export function Booking({slug}:{slug:string}){
  const api='book/'+encodeURIComponent(slug)
  const [info,set]=useState<Info>(),[si,S]=useState(0),[pi,P]=useState(0),[day,D]=useState(today),[start,T]=useState(-1),[times,L]=useState<number[]|null>(null),[error,E]=useState(''),[busy,B]=useState(false),[done,F]=useState(false),[rev,R]=useState(0),[telegramLink,setTelegramLink]=useState<TelegramLink|null>(null)
- const [location,pick]=useState(0),idempotency=useRef<string|null>(null)
+ const [location,pick]=useState(0),idempotency=useRef<string|null>(null),analyticsSession=useRef(''),bookingStarted=useRef(false)
  const branch=info?.branches[location]
  const services=info?.services.filter(s=>s.people.some(e=>e.branch===branch?.id))||[]
  const service=services[si],person=service?.people.filter(e=>e.branch===branch?.id)[pi]
- useEffect(()=>{request(api).then(set).catch(e=>E(e.status===404?e.message:'Не удалось открыть страницу. Повторите попытку.'))},[api])
+ function trackBookingStart(){
+  if(bookingStarted.current||!analyticsSession.current)return
+  bookingStarted.current=true
+  void fetch(API_BASE+'/api/'+api+'/analytics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'booking_start',sessionId:analyticsSession.current,attribution:bookingAttribution()})}).catch(()=>{})
+ }
+ useEffect(()=>{
+  const sessionId=bookingAnalyticsSession()
+  analyticsSession.current=sessionId
+  const query=new URLSearchParams(window.location.search)
+  query.set('sg_sid',sessionId)
+  request(api+'?'+query.toString()).then(set).catch(e=>E(e.status===404?e.message:'Не удалось открыть страницу. Повторите попытку.'))
+ },[api])
  useEffect(()=>{
   if(!info)return
   const params=new URLSearchParams(window.location.search)
@@ -124,14 +159,14 @@ export function Booking({slug}:{slug:string}){
  <h1><Store/>{info.company}</h1>
  {branch&&<div className="branchChoice">{!done&&info.branches.length>1?<label>Филиал<select value={location} onChange={e=>{pick(+e.target.value);S(0);P(0);reset()}}>{info.branches.map((b,i)=><option key={b.id} value={i}>{b.name}{b.address?' · '+b.address:''}</option>)}</select></label>:<b>{branch.name}</b>}{branch.address&&<p>{branch.address}</p>}</div>}
  {!service||!person?<div className="paper">Пока нет доступных услуг. Свяжитесь с организацией.</div>:done?<div className="paper successBox"><CalendarCheck/><h2>Вы записаны</h2>{summary}{telegramLink&&<div className="telegramInvite"><p>Хотите получать напоминания в Telegram? Это необязательно — запись уже оформлена.</p><a className="primary wide" href={telegramLink.url} target="_blank" rel="noreferrer">Подключить Telegram</a><small>Ссылка действует 15 минут. Подключение можно отменить командой /stop в боте.</small></div>}<button className="border wide" onClick={()=>{F(false);setTelegramLink(null);reset()}}>Записаться ещё</button></div>:
- <form onSubmit={async e=>{
+ <form onFocusCapture={trackBookingStart} onSubmit={async e=>{
  e.preventDefault();if(busy||!times?.includes(start))return
  const fields=Object.fromEntries(new FormData(e.currentTarget))
  B(true);E('')
  try{
   const key=idempotency.current||(idempotency.current=crypto.randomUUID())
   const response=await fetch(API_BASE+'/api/'+api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
-   body:JSON.stringify({...fields,phone:normalizePhone(String(fields.phone||'')),branch:branch?.id,service:service.id,staff:person.id,day,start})})
+   body:JSON.stringify({...fields,phone:normalizePhone(String(fields.phone||'')),branch:branch?.id,service:service.id,staff:person.id,day,start,analyticsSession:analyticsSession.current,attribution:bookingAttribution()})})
   if(!response.ok)throw Object.assign(new Error(await response.text()),{status:response.status})
   const result=await response.json() as {telegramLink?:TelegramLink};setTelegramLink(result.telegramLink||null);idempotency.current=null;F(true);window.scrollTo(0,0)
  }
