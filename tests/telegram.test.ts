@@ -16,9 +16,10 @@ function setup() {
     CREATE TABLE members(id INTEGER,account INTEGER,profile TEXT);
     INSERT INTO members(id,account,profile) VALUES(1,7,'{"name":"Мастер","active":true,"days":[0,1,2,3,4,5,6],"from":540,"to":1200,"branch":0}');
   `)
-  const sent: Array<{ chatId: number; text: string }> = []
-  const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', enabled: true }, async (chatId, text) => {
-    sent.push({ chatId, text })
+  db.exec(`CREATE TABLE booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE,enabled INTEGER); INSERT INTO booking_pages VALUES(7,'salon-name',1); CREATE TABLE booking_page_aliases(slug TEXT PRIMARY KEY,account INTEGER);`)
+  const sent: Array<{ chatId: number; text: string; replyMarkup?: { inline_keyboard: Array<Array<{ text: string; url: string }>> } }> = []
+  const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', publicUrl: 'https://slotgo.ru', enabled: true }, async (chatId, text, replyMarkup) => {
+    sent.push({ chatId, text, replyMarkup })
   })
   return { db, service, sent }
 }
@@ -409,5 +410,31 @@ test('Telegram /week shows seven-day schedule with owner and staff access bounda
   const staffMessage = sent[sent.length - 1].text
   assert.match(staffMessage, /№41/)
   assert.doesNotMatch(staffMessage, /№42|Другой клиент|Телефон:/)
+  db.close()
+})
+
+
+test("/book opens the selected organization's public booking page with a Telegram button", async () => {
+  const { db, service, sent } = setup()
+  await service.handleUpdate({
+    message: { text: '/book salon-name', chat: { id: 9001 }, from: { id: 9001 } },
+  }, 5_000)
+  assert.match(sent[0].text, /Тестовая организация/)
+  assert.deepEqual(sent[0].replyMarkup, {
+    inline_keyboard: [[{ text: 'Открыть онлайн-запись', url: 'https://slotgo.ru/book/salon-name' }]],
+  })
+  db.close()
+})
+
+test('/book rejects unknown or malformed organization addresses', async () => {
+  const { db, service, sent } = setup()
+  await service.handleUpdate({
+    message: { text: '/book unknown-salon', chat: { id: 9001 }, from: { id: 9001 } },
+  }, 5_000)
+  assert.match(sent[0].text, /не удалось открыть онлайн-запись/i)
+  await service.handleUpdate({
+    message: { text: '/book', chat: { id: 9001 }, from: { id: 9001 } },
+  }, 6_000)
+  assert.match(sent[1].text, /АДРЕС_ЗАПИСИ/)
   db.close()
 })

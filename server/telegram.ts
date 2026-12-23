@@ -16,7 +16,8 @@ type TelegramUpdate = {
     from?: { id?: number; username?: string; first_name?: string }
   }
 }
-type SendMessage = (chatId: number, text: string) => Promise<void>
+type TelegramReplyMarkup = { inline_keyboard: Array<Array<{ text: string; url: string }>> }
+type SendMessage = (chatId: number, text: string, replyMarkup?: TelegramReplyMarkup) => Promise<void>
 type Appointment = {
   id: number
   biz: number
@@ -169,9 +170,9 @@ export function createTelegramClientService(
     db.prepare('DELETE FROM telegram_event_logs WHERE created_at<? OR id NOT IN (SELECT id FROM telegram_event_logs ORDER BY id DESC LIMIT 5000)').run(now - 30 * 24 * 60 * 60_000)
   }
 
-  async function trackedSendMessage(chatId: number, messageText: string, event = 'bot_reply') {
+  async function trackedSendMessage(chatId: number, messageText: string, event = 'bot_reply', replyMarkup?: TelegramReplyMarkup) {
     logEvent('outgoing', event, 'attempt')
-    try { await sendMessage(chatId, messageText); logEvent('outgoing', event, 'success') }
+    try { await sendMessage(chatId, messageText, replyMarkup); logEvent('outgoing', event, 'success') }
     catch (error) { logEvent('outgoing', event, 'error', error instanceof Error ? error.message : 'Telegram send failed'); throw error }
   }
 
@@ -574,7 +575,7 @@ export function createTelegramClientService(
       try { serviceName = JSON.parse(catalog?.items || '[]')[appointment.service]?.name || serviceName } catch {}
       return company + '\n№' + appointment.id + ' · ' + dateLabel(appointment.day) + ', ' + time(appointment.start) + ' (МСК)\n' + serviceName
     })
-    await trackedSendMessage(chatId, 'Ваши ближайшие записи:\n\n' + lines.join('\n\n'), 'client_next')
+    await trackedSendMessage(chatId, 'Ваши ближайшие записи:\n\n' + lines.join('\n\n') + '\n\nУправление записью:\n/cancel ID — отменить запись после подтверждения.\n/move ID ГГГГ-ММ-ДД ЧЧ:ММ — перенести запись после проверки доступности.', 'client_next')
   }
 
   function authorizedAppointment(chatId: number, appointmentId: number) {
@@ -694,6 +695,7 @@ export function createTelegramClientService(
         '/tomorrow — записи на завтра (владелец/сотрудник)',
         '/week — расписание на 7 дней (владелец/сотрудник)',
         '/next — ваши ближайшие записи (клиент)',
+        '/book АДРЕС — открыть онлайн-запись организации',
         '/cancel ID — подготовить отмену записи',
         '/move ID ДАТА ЧЧ:ММ — подготовить перенос',
         '/confirm КОД — подтвердить действие',
@@ -724,6 +726,42 @@ export function createTelegramClientService(
       return
     }
     if (command === 'next') { await sendClientNext(chatId!, now); return }
+
+    if (command === 'book') {
+      const args = text.trim().split(/\s+/).slice(1)
+      const raw = args[0] || ''
+      let slug = raw
+      try {
+        if (/^https:\/\//i.test(raw)) {
+          const parsed = new URL(raw)
+          const match = parsed.pathname.match(/^\/book\/([a-z0-9-]{3,40})\/?$/i)
+          slug = match?.[1] || ''
+        }
+      } catch { slug = '' }
+      if (!/^[a-z0-9-]{3,40}$/i.test(slug)) {
+        await trackedSendMessage(chatId!, 'Чтобы записаться, отправьте команду /book АДРЕС_ЗАПИСИ. Например: /book salon-name. Адрес можно скопировать из ссылки организации SlotGo.', 'client_booking')
+        return
+      }
+      slug = slug.toLowerCase()
+      const page = db.prepare(`SELECT p.slug,o.company FROM booking_pages p JOIN owners o ON o.id=p.account
+        WHERE p.slug=? AND p.enabled=1
+        UNION ALL SELECT p.slug,o.company FROM booking_page_aliases a JOIN booking_pages p ON p.account=a.account
+        JOIN owners o ON o.id=p.account WHERE a.slug=? AND p.enabled=1 LIMIT 1`).get(slug, slug) as { slug: string; company: string } | undefined
+      if (!page || !config.publicUrl) {
+        await trackedSendMessage(chatId!, 'Не удалось открыть онлайн-запись. Проверьте адрес организации или свяжитесь с ней напрямую.', 'client_booking')
+        return
+      }
+      let bookingUrl = ''
+      try { bookingUrl = new URL('/book/' + encodeURIComponent(slug), config.publicUrl).toString() } catch {}
+      if (!bookingUrl || !/^https:\/\//i.test(bookingUrl)) {
+        await trackedSendMessage(chatId!, 'Онлайн-запись временно недоступна. Попробуйте позже.', 'client_booking')
+        return
+      }
+      await trackedSendMessage(chatId!, 'Онлайн-запись в организации «' + page.company + '». Нажмите кнопку ниже, чтобы выбрать филиал, услугу, специалиста и свободное время. После оформления записи вы сможете подключить Telegram для уведомлений и управления бронированием.', 'client_booking', {
+        inline_keyboard: [[{ text: 'Открыть онлайн-запись', url: bookingUrl }]],
+      })
+      return
+    }
 
     if (command === 'cancel' || command === 'move') {
       const args = text.trim().split(' ').filter(Boolean).slice(1)
@@ -1003,12 +1041,12 @@ export function telegramRoutes(
   }
   loadConfig()
 
-  const sendMessage: SendMessage = async (chatId, text) => {
+  const sendMessage: SendMessage = async (chatId, text, replyMarkup) => {
     if (!config.token) throw new Error('Telegram bot is not configured')
     const response = await fetch('https://api.telegram.org/bot' + config.token + '/sendMessage', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text }),
+      body: JSON.stringify({ chat_id: chatId, text, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) }),
       signal: AbortSignal.timeout(8_000),
     })
     if (!response.ok) throw new Error('Telegram API request failed')
@@ -1050,6 +1088,7 @@ export function telegramRoutes(
         { command: 'tomorrow', description: 'Записи на завтра (владелец/сотрудник)' },
         { command: 'week', description: 'Расписание на 7 дней (владелец/сотрудник)' },
         { command: 'next', description: 'Мои ближайшие записи (клиент)' },
+        { command: 'book', description: 'Открыть онлайн-запись организации' },
         { command: 'cancel', description: 'Подготовить отмену записи' },
         { command: 'move', description: 'Подготовить перенос записи' },
         { command: 'confirm', description: 'Подтвердить действие' },
