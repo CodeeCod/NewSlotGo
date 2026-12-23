@@ -16,9 +16,10 @@ test("PWA manifest exposes SlotGo as an installable standalone app", () => {
   assert.ok(manifest.icons.some((icon: { src: string; purpose?: string }) => icon.src === "/favicon.svg" && icon.purpose?.includes("maskable")));
 });
 
-test("HTML declares the manifest and iOS standalone metadata without changing brand assets", () => {
+test("HTML declares modern and iOS standalone metadata without changing brand assets", () => {
   const html = read("client/index.html");
   assert.match(html, /rel="manifest" href="\/site\.webmanifest"/);
+  assert.match(html, /name="mobile-web-app-capable" content="yes"/);
   assert.match(html, /apple-mobile-web-app-capable/);
   assert.match(html, /apple-touch-icon/);
   assert.match(html, /theme-color/);
@@ -46,4 +47,12 @@ test("service worker handles push messages and notification clicks", () => {
  assert.match(worker,/showNotification/);
  assert.match(worker,/addEventListener\("notificationclick"/);
  assert.match(worker,/clients\.openWindow/);
+});
+
+test("server-rendered Yandex Metrika inline bootstrap carries the request CSP nonce", () => {
+  const source = read("server/static.ts");
+  assert.match(source, /function renderSeoHtml\(distPath:string,pathname:string,nonce:string/);
+  assert.match(source, /<script nonce="'\+escape\(nonce\)\+'/);
+  assert.match(source, /https:\/\/mc\.yandex\.ru\/metrika\/tag\.js/);
+  assert.match(source, /res\.locals\.cspNonce/);
 });
