@@ -437,25 +437,29 @@ app.post('/api/private/password',async(req,res)=>{
  app.post(['/api/private/team','/api/admin/org/:account/team'],(req,res)=>{
  const id=res.locals.id,p=member.safeParse(req.body)
  if(!p.success){res.status(400).send('Проверьте имя, должность и график.');return}
- const previous=team(id).find(e=>e.id===p.data.id)
- const branch=req.body.branch??previous?.branch??0
- if(!branches(id).some(b=>b.id===branch&&(!p.data.active||b.active))){res.status(400).send('Выберите действующий филиал.');return}
- const u={...p.data,branch}
- if(!hasOption(id,'branches')&&branch!==0&&branch!==previous?.branch){res.status(403).send('Несколько филиалов не входят в тариф.');return}
- const {limit}=assignedPlan(id)
- if(limit&&u.active){
- const active=team(id).filter(e=>e.active)
- if(!active.some(e=>e.id===u.id)&&active.length>=limit){res.status(409).send('Достигнут лимит активных сотрудников по тарифу: '+limit+'.');return}
- }
- if(u.id){
- if(!team(id).some(e=>e.id===u.id)){res.sendStatus(404);return}
- const items=catalog(id,res.locals.biz)
- if(previous?.branch!==branch&&visits(id).some(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute()))){res.status(409).send('Перед переводом в другой филиал перенесите предстоящие записи.');return}
- if(visits(id).some(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute())&&!working(u,r.day,r.start,items[r.service].minutes))){res.status(409).send('Есть записи вне нового графика. Сначала перенесите или отмените их в календаре.');return}
- sql.prepare('UPDATE members SET profile=? WHERE account=? AND id=?').run(JSON.stringify(u),id,u.id)
- if(!u.active)revoke(u.id)
- }else sql.prepare('INSERT INTO members(account,profile) VALUES(?,?)').run(id,JSON.stringify(u))
- if(res.locals.adminKey)audit('Изменена команда организации','№ '+id+' · '+u.name+' · '+u.role+' · Филиал '+branch+' · '+(u.active?'Активен':'В архиве'))
+ const result=sql.transaction(()=>{
+  const previous=team(id).find(e=>e.id===p.data.id)
+  const branch=req.body.branch??previous?.branch??0
+  if(!branches(id).some(b=>b.id===branch&&(!p.data.active||b.active)))return {status:400 as const,message:'Выберите действующий филиал.'}
+  const u={...p.data,branch}
+  if(!hasOption(id,'branches')&&branch!==0&&branch!==previous?.branch)return {status:403 as const,message:'Несколько филиалов не входят в тариф.'}
+  const {limit}=assignedPlan(id)
+  if(limit&&u.active){
+   const active=team(id).filter(e=>e.active)
+   if(!active.some(e=>e.id===u.id)&&active.length>=limit)return {status:409 as const,message:'Достигнут лимит активных сотрудников по тарифу: '+limit+'.'}
+  }
+  if(u.id){
+   if(!previous)return {status:404 as const,message:'Сотрудник не найден.'}
+   const items=catalog(id,res.locals.biz)
+   if(previous.branch!==branch&&visits(id).some(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute())))return {status:409 as const,message:'Перед переводом в другой филиал перенесите предстоящие записи.'}
+   if(visits(id).some(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute())&&!working(u,r.day,r.start,items[r.service].minutes)))return {status:409 as const,message:'Есть записи вне нового графика. Сначала перенесите или отмените их в календаре.'}
+   sql.prepare('UPDATE members SET profile=? WHERE account=? AND id=?').run(JSON.stringify(u),id,u.id)
+   if(!u.active)revoke(u.id)
+  }else sql.prepare('INSERT INTO members(account,profile) VALUES(?,?)').run(id,JSON.stringify(u))
+  return {status:200 as const,u}
+ }).immediate()
+ if(result.status!==200){res.status(result.status).send(result.message);return}
+ if(res.locals.adminKey)audit('Изменена команда организации','№ '+id+' · '+result.u.name+' · '+result.u.role+' · Филиал '+result.u.branch+' · '+(result.u.active?'Активен':'В архиве'))
  res.json(team(id))
  })
  app.post('/api/private/visits',(req,res)=>{
