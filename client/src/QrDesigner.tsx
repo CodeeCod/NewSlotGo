@@ -33,7 +33,7 @@ function addLogoToSvg(svg:string,size:number,light:string){
  const overlay='<rect x="'+x+'" y="'+y+'" width="'+plate+'" height="'+plate+'" rx="'+r+'" fill="'+light+'"/><image href="'+logoData+'" x="'+((width-logo)/2)+'" y="'+((height-logo)/2)+'" width="'+logo+'" height="'+logo+'"/>'
  return svg.replace(/(<svg\b[^>]*>)/, '$1'+overlay)
 }
-export function QrDesigner({url,slug,caption:initialCaption='Запишитесь онлайн'}:{url:string,slug:string,caption?:string}){
+export function QrDesigner({url,slug,caption:initialCaption='Запишитесь онлайн',compact=false}:{url:string,slug:string,caption?:string,compact?:boolean}){
  const [preset,setPreset]=useState('purple')
  const [dark,setDark]=useState('#6D4AFF')
  const [light,setLight]=useState('#FFFFFF')
@@ -75,17 +75,17 @@ export function QrDesigner({url,slug,caption:initialCaption='Запишитес�
  return <div className="qrDesigner">
   <div className="qrDesignerPreview"><div className="qrPaper"><img src={data} alt="Предпросмотр QR-кода для записи"/>{showCaption&&caption.trim()&&<strong>{caption}</strong>}<small>SlotGo · Онлайн-запись</small></div></div>
   <div className="qrDesignerControls">
-   <h3>Настройка дизайна</h3>
+   {!compact&&<><h3>Настройка дизайна</h3>
    <label>Шаблон<select value={preset} onChange={e=>choose(e.target.value)}>{presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
    <div className="qrColorRow"><label>Цвет QR<input type="color" value={dark} onChange={e=>{setDark(e.target.value);setPreset('custom')}}/></label><label>Цвет фона<input type="color" value={light} onChange={e=>{setLight(e.target.value);setPreset('custom')}}/></label></div>
    <label>Разрешение<select value={size} onChange={e=>setSize(Number(e.target.value))}>{sizes.map(n=><option key={n} value={n}>{n} × {n} px</option>)}</select></label>
    <label className="qrCaptionToggle"><input type="checkbox" checked={showCaption} onChange={e=>setShowCaption(e.target.checked)}/> Показывать подпись</label>
    {showCaption&&<label>Подпись<input value={caption} maxLength={48} onChange={e=>setCaption(e.target.value)} placeholder="Запишитесь онлайн"/></label>}
    <label className="qrCaptionToggle"><input type="checkbox" checked={showLogo} onChange={e=>setShowLogo(e.target.checked)}/> Логотип SlotGo в центре QR-кода</label>
-   <small className={contrast<4.5?'qrContrastWarning':'qrContrastOk'}>{contrast<4.5?'Низкий контраст может мешать сканированию. Выберите более контрастные цвета.':'Контраст цветов подходит для надёжного сканирования.'}</small>
+   <small className={contrast<4.5?'qrContrastWarning':'qrContrastOk'}>{contrast<4.5?'Низкий контраст может мешать сканированию. Выберите более контрастные цвета.':'Контраст цветов подходит для надёжного сканирования.'}</small></>}
    {error&&<p role="alert">{error}</p>}
-   <div className="qrDownloadActions"><a className="primary" href={data||undefined} download={'SlotGo-'+slug+'.png'} aria-disabled={!data}><Download/>PNG</a><button type="button" className="border" disabled={busy||!data} onClick={downloadSvg}><Download/>SVG</button><button type="button" className="border" disabled={!data} onClick={print}><Printer/>Печать A5</button><button type="button" className="border" onClick={reset}><RotateCcw/>Сбросить</button></div>
-   <p className="qrHint">Ссылка внутри QR-кода не меняется при смене оформления. Логотип расположен в центре на светлой подложке; перед массовой печатью обязательно проверьте сканирование телефоном.</p>
+   <div className="qrDownloadActions"><a className="primary" href={data||undefined} download={'SlotGo-'+slug+'.png'} aria-disabled={!data}><Download/>PNG</a><button type="button" className="border" disabled={busy||!data} onClick={downloadSvg}><Download/>SVG</button><button type="button" className="border" disabled={!data} onClick={print}><Printer/>Печать A5</button>{!compact&&<button type="button" className="border" onClick={reset}><RotateCcw/>Сбросить</button>}</div>
+   {!compact&&<p className="qrHint">Ссылка внутри QR-кода не меняется при смене оформления. Логотип расположен в центре на светлой подложке; перед массовой печатью обязательно проверьте сканирование телефоном.</p>}
   </div>
  </div>
 }
