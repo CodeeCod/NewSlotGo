@@ -3,9 +3,14 @@ import {drizzle} from 'drizzle-orm/better-sqlite3'
 import {eq} from 'drizzle-orm'
 import {visits,type Visit} from '../shared/schema'
 import {today,shift,end,minute,profiles} from '../shared/model'
+import {normalizePhone} from '../shared/phone'
 export const sql=new Database(process.env.SLOTGO_DB||'data.db')
 const db=drizzle(sql)
 sql.exec('CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY AUTOINCREMENT,biz INTEGER, day TEXT, staff INTEGER, service INTEGER,start INTEGER,name TEXT,phone TEXT); CREATE TABLE IF NOT EXISTS demo(day TEXT PRIMARY KEY)')
+for (const row of sql.prepare('SELECT id,phone FROM visits').all() as {id:number,phone:string}[]) {
+ const normalized=normalizePhone(row.phone)
+ if(normalized&&normalized!==row.phone)sql.prepare('UPDATE visits SET phone=? WHERE id=?').run(normalized,row.id)
+}
 const clients=['Михаил Ершов','Игорь Петров','Андрей Белов','Сергей Новиков','Павел Зайцев','Денис Лебедев','Артём Васильев','Роман Кузнецов','Олег Попов','Максим Фролов','Никита Морозов','Даниил Смирнов','Антон Крылов','Дмитрий Лукин','Егор Соловьёв','Виктор Ковалёв','Илья Павлов','Ян Котов','Лев Титов','Константин Зуев']
 export const all=()=>db.select().from(visits).all()
 const seed=sql.transaction(()=>{
