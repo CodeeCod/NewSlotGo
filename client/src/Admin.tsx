@@ -163,7 +163,7 @@ function TelegramAdminPanel({token}:{token:string}){
    {input('Секрет webhook',secret,S,cfg.secretSaved?'Сохранён — оставьте пустым без изменений':'Случайная строка: латиница, цифры, _ и -','password')}
    <label className="switch"><input type="checkbox" checked={enabled} onChange={e=>E(e.target.checked)}/> Включить Telegram-интеграцию на платформе</label>
    <button className="border wide" disabled={busy||!username||(!botToken&&!cfg.tokenSaved)||(!secret&&!cfg.secretSaved)} onClick={()=>action('verify')}>Проверить токен и имя бота</button>
-   <button className="primary wide" disabled={busy||!username}>{busy?'Сохранение…':'Сохранить настройки'}</button>
+   <button type="button" className="primary wide" disabled={busy||!username} onClick={()=>action('save')}>{busy?'Сохранение…':'Сохранить настройки'}</button>
    {cfg.configured&&<button className="danger wide" disabled={busy} onClick={()=>C(true)}>Отключить и удалить настройки</button>}
    <p role="status">{notice}</p>{error&&<p role="alert">{error}</p>}
   </div>
