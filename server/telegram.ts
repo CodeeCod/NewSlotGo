@@ -2,7 +2,7 @@ import type { Express, Request, Response } from 'express'
 import type Database from 'better-sqlite3'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
-import { encryptPlatformSecret, decryptPlatformSecret } from './mail'
+import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { publicSite } from './config'
 
 type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
