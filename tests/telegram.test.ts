@@ -202,7 +202,7 @@ test('incoming Telegram update failures remain queued for retry', async () => {
   const { db, service } = setup()
   const update = { update_id: 812346, message: { text: '/start ' + 'x'.repeat(50), chat: { id: 9002 }, from: { id: 9002 } } }
   service.enqueueIncoming(update, 20_000)
-  const original = service.handleUpdate
+  const original = service.handleUpdate;
   (service as any).handleUpdate = async () => { throw new Error('temporary send failure') }
   assert.equal(await service.processIncoming(20_001), 'retry')
   const row = db.prepare('SELECT attempts,next_attempt,last_error FROM telegram_incoming_updates WHERE update_id=?').get(812346) as any
