@@ -438,3 +438,30 @@ test('/book rejects unknown or malformed organization addresses', async () => {
   assert.match(sent[1].text, /АДРЕС_ЗАПИСИ/)
   db.close()
 })
+
+test('/stats returns organization-wide monthly aggregates to owners and only assigned bookings to staff', async () => {
+  const { db, service, sent } = setup()
+  db.prepare('UPDATE catalogs SET items=? WHERE account=?').run(JSON.stringify([
+    { name: 'Консультация', minutes: 60, price: 2500, active: true },
+  ]), 7)
+  db.prepare('INSERT INTO members(id,account,profile) VALUES(2,7,?)').run(JSON.stringify({
+    name: 'Второй мастер', active: true, days: [0,1,2,3,4,5,6], from: 540, to: 1200, branch: 0,
+  }))
+  db.prepare('INSERT INTO appointments(id,account,details) VALUES(42,7,?)').run(JSON.stringify({
+    phone: '+7 999 222-33-44', name: 'Другой клиент', biz: 0, branch: 0,
+    service: 0, staff: 2, day: '2027-01-10', start: 960,
+  }))
+  const now = Date.parse('2027-01-15T12:00:00.000Z')
+  db.prepare('INSERT INTO telegram_team_links(account,role,staff_id,chat_id,username,first_name,consent_at,created,updated) VALUES(7,?,?,?,?,?,?,?,?)')
+    .run('owner', 0, '9001', 'owner', 'Owner', now, now, now)
+  await service.handleUpdate({ message: { text: '/stats', chat: { id: 9001 }, from: { id: 9001 } } }, now)
+  assert.match(sent[sent.length - 1].text, /Записей: 2/)
+  assert.match(sent[sent.length - 1].text, /5[\s\u00a0\u202f]?000 ₽/)
+  db.prepare('DELETE FROM telegram_team_links WHERE chat_id=?').run('9001')
+  db.prepare('INSERT INTO telegram_team_links(account,role,staff_id,chat_id,username,first_name,consent_at,created,updated) VALUES(7,?,?,?,?,?,?,?,?)')
+    .run('staff', 1, '9001', 'staff', 'Staff', now, now, now)
+  await service.handleUpdate({ message: { text: '/stats', chat: { id: 9001 }, from: { id: 9001 } } }, now)
+  assert.match(sent[sent.length - 1].text, /Записей: 1/)
+  assert.match(sent[sent.length - 1].text, /2[\s\u00a0\u202f]?500 ₽/)
+  db.close()
+})
