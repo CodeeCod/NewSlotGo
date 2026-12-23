@@ -95,7 +95,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  {tab===4&&<div className="registry log">{data.log.map(l=><div key={l.id}><small>{new Date(l.stamp).toLocaleString('ru',{timeZone:'Europe/Moscow'})} МСК</small><b>{l.event}</b><span>{l.detail}</span></div>)}</div>}
  </main></div>
  {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>
- {modal==='Организация'&&<LegalDetailsView details={o.legalDetails}/ >}
+ {modal==='Организация'&&<LegalDetailsView details={o.legalDetails} />}
  {['Владелец','Организация'].includes(modal)?<>
  {modal==='Организация'&&<><div className="rateAssign"><b>Виртуальный баланс</b><h3>{(o.billing.balanceKop/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</h3>{o.billing.debtKop>0&&<p role="alert">Задолженность: {(o.billing.debtKop/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</p>}<form onSubmit={e=>{e.preventDefault();const amount=Number(new FormData(e.currentTarget).get('amount'));run(async()=>{await api('billing/topup',{account:o.id,amount});await reload();M('')})}}><label>Пополнить баланс, ₽<input name="amount" type="number" min="0.01" max="10000000" step="0.01" required placeholder="Например, 1500.00"/></label><button className="primary wide" disabled={loading}>Пополнить вручную</button></form><small>Сначала погашается задолженность, остаток зачисляется на баланс.</small></div><form className="rateAssign" onSubmit={e=>{
  e.preventDefault();const plan=new FormData(e.currentTarget).get('plan')
