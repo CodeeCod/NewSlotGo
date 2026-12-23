@@ -43,32 +43,35 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
  app.post('/api/admin/pricing',(req,res)=>{
   const result=schema.safeParse(req.body)
   if(!result.success){res.status(400).send('Проверьте поля, количество тарифов и опций.');return}
-  const c=result.data,old=pricing()
-  if(c.revision!==old.revision){res.status(409).send('Тарифы уже изменены. Обновите страницу и повторите правку.');return}
+  const c=result.data
   for(const list of [c.plans,c.options]){
    if(!unique(list.map(p=>p.id))||!unique(list.map(p=>p.name.toLowerCase()))){res.status(400).send('Названия не должны повторяться.');return}
   }
-  if(!c.plans.some(p=>p.status==='active')||old.plans.some(p=>!c.plans.some(q=>q.id===p.id))){
+  if(!c.plans.some(p=>p.status==='active')){
    res.status(400).send('Оставьте хотя бы один доступный тариф. Ненужные тарифы можно скрыть.');return
   }
   if(c.plans.some(p=>!unique(p.options)||p.options.some(k=>!c.options.some(o=>o.id===k)))){
    res.status(400).send('Проверьте набор опций.');return
   }
-  const organizations=sql.prepare("SELECT owners.id AS account,COALESCE(subscriptions.plan,'start') AS plan FROM owners LEFT JOIN subscriptions ON subscriptions.account=owners.id").all() as {account:number,plan:string}[]
-  for(const organization of organizations){
-   const target=c.plans.find(p=>p.id===organization.plan)
-   if(target?.limit){
-    const active=activeEmployeeCount(organization.account)
-    if(active>target.limit){
-     res.status(409).send('Нельзя уменьшить лимит тарифа «'+target.name+'»: у организации № '+organization.account+' активно сотрудников '+active+', новый лимит — '+target.limit+'. Сначала сократите активную команду.')
-     return
+  const saved=sql.transaction(()=>{
+   const old=pricing()
+   if(c.revision!==old.revision)return {status:409 as const,message:'Тарифы уже изменены. Обновите страницу и повторите правку.'}
+   if(old.plans.some(p=>!c.plans.some(q=>q.id===p.id)))return {status:400 as const,message:'Оставьте хотя бы один доступный тариф. Ненужные тарифы можно скрыть.'}
+   const organizations=sql.prepare("SELECT owners.id AS account,COALESCE(subscriptions.plan,'start') AS plan FROM owners LEFT JOIN subscriptions ON subscriptions.account=owners.id").all() as {account:number,plan:string}[]
+   for(const organization of organizations){
+    const target=c.plans.find(p=>p.id===organization.plan)
+    if(target?.limit){
+     const active=activeEmployeeCount(organization.account)
+     if(active>target.limit)return {status:409 as const,message:'Нельзя уменьшить лимит тарифа «'+target.name+'»: у организации № '+organization.account+' активно сотрудников '+active+', новый лимит — '+target.limit+'. Сначала сократите активную команду.'}
     }
    }
-  }
-  c.revision++
-  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(c))
-  audit('Обновлены тарифы и опции','Версия '+c.revision)
-  res.json(c)
+   c.revision++
+   sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(c))
+   return {status:200 as const,pricing:c}
+  }).immediate()
+  if(saved.status!==200){res.status(saved.status).send(saved.message);return}
+  audit('Обновлены тарифы и опции','Версия '+saved.pricing.revision)
+  res.json(saved.pricing)
  })
  app.post('/api/admin/subscription',(req,res)=>{
   const {account,plan}=req.body??{}
@@ -76,12 +79,16 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
   if(!p||!Number.isSafeInteger(account)||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)){
    res.status(400).send('Выберите доступный тариф и организацию.');return
   }
-  const active=activeEmployeeCount(account)
-  if(p.limit&&active>p.limit){
-   res.status(409).send('Нельзя назначить тариф «'+p.name+'»: у организации активно сотрудников '+active+', лимит тарифа — '+p.limit+'. Сначала сократите активную команду.')
+  const result=sql.transaction(()=>{
+   const active=activeEmployeeCount(account)
+   if(p.limit&&active>p.limit)return {ok:false as const,active}
+   assign(account,p.id)
+   return {ok:true as const}
+  }).immediate()
+  if(!result.ok){
+   res.status(409).send('Нельзя назначить тариф «'+p.name+'»: у организации активно сотрудников '+result.active+', лимит тарифа — '+p.limit+'. Сначала сократите активную команду.')
    return
   }
-  assign(account,p.id)
   audit('Изменён тариф','№ '+account+' · '+p.name)
   res.json(true)
  })
