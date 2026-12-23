@@ -445,7 +445,7 @@ export function telegramRoutes(
 
   app.get('/api/admin/telegram', (_, res) => {
     const row = db.prepare('SELECT enabled,username,token_encrypted,webhook_secret_encrypted,updated_at FROM telegram_platform_settings WHERE id=1')
-      .get() as { enabled: number; username: string; updated_at: number } | undefined
+      .get() as { enabled: number; username: string; token_encrypted: string; webhook_secret_encrypted: string; updated_at: number } | undefined
     const tokenSaved = !!row && !!decryptPlatformSecret(row.token_encrypted)
     const secretSaved = !!row && !!decryptPlatformSecret(row.webhook_secret_encrypted)
     res.json({
