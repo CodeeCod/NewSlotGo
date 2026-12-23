@@ -165,6 +165,37 @@ test('webhook diagnostics expose Telegram delivery state without URL credentials
   })
 })
 
+test('incoming Telegram updates are durable, deduplicated and retried after transient failures', async () => {
+  const db = new Database(':memory:')
+  db.exec(`
+    CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER NOT NULL,details TEXT NOT NULL);
+    CREATE TABLE owners(id INTEGER PRIMARY KEY,company TEXT);
+    CREATE TABLE catalogs(account INTEGER PRIMARY KEY,items TEXT);
+    CREATE TABLE members(id INTEGER,account INTEGER,profile TEXT);
+    CREATE TABLE booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE,enabled INTEGER);
+    CREATE TABLE booking_page_aliases(slug TEXT PRIMARY KEY,account INTEGER);
+  `)
+  const service = createTelegramClientService(db,
+    { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', enabled: true },
+    async () => { throw new Error('fetch failed') })
+  assert.equal(service.enqueueIncoming({ update_id: 101, message: { text: '/help', chat: { id: 9001 } } }, 1_000), true)
+  assert.equal(service.enqueueIncoming({ update_id: 101, message: { text: '/help', chat: { id: 9001 } } }, 1_001), false)
+  assert.equal(await service.processIncoming(1_000), 'retry')
+  const row = db.prepare('SELECT attempts,next_attempt,last_error FROM telegram_incoming_updates WHERE update_id=101').get() as {
+    attempts: number; next_attempt: number; last_error: string
+  }
+  assert.equal(row.attempts, 1)
+  assert.equal(row.next_attempt, 6_000)
+  assert.equal(row.last_error, 'fetch failed')
+  assert.deepEqual(service.getDiagnostics(2_000), {
+    incoming: { pending: 1, due: 0, oldestReceivedAt: 1_000, oldestAgeMs: 1_000 },
+    notifications: { pending: 0, due: 0, clientPending: 0, teamPending: 0 },
+    workers: { incomingBusy: false, clientBusy: false, teamBusy: false },
+  })
+  assert.equal(await service.processIncoming(6_000), 'retry')
+  db.close()
+})
+
 test('Telegram event log records safe operational events without client identifiers', () => {
   const { db, service } = setup()
   service.logEvent('incoming', 'start', 'received')
