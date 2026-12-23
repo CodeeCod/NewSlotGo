@@ -92,7 +92,7 @@ export function Booking({slug}:{slug:string}){
   const params=new URLSearchParams(window.location.search)
   const requestedBranch=params.get('branch')
   const requestedStaff=Number(params.get('staff'))
-  let branchId=requestedBranch!==null&&/^\\d+$/.test(requestedBranch)?Number(requestedBranch):undefined
+  let branchId=requestedBranch!==null&&/^\d+$/.test(requestedBranch)?Number(requestedBranch):undefined
   const staffMatches=Number.isSafeInteger(requestedStaff)&&requestedStaff>0
    ?info.services.flatMap(s=>s.people).filter(p=>p.id===requestedStaff)
    :[]
@@ -101,11 +101,12 @@ export function Booking({slug}:{slug:string}){
   if(branchIndex<0)return
   pick(branchIndex)
   if(!staffMatches.length)return
-  const target=info.services.map((service,index)=>({service,index})).find(({service})=>service.people.some(p=>p.id===requestedStaff&&p.branch===branchId))
-  if(!target)return
-  const people=target.service.people.filter(p=>p.branch===branchId)
+  const targetServices=info.services.filter(service=>service.people.some(p=>p.branch===branchId))
+  const targetIndex=targetServices.findIndex(service=>service.people.some(p=>p.id===requestedStaff&&p.branch===branchId))
+  if(targetIndex<0)return
+  const people=targetServices[targetIndex].people.filter(p=>p.branch===branchId)
   const personIndex=people.findIndex(p=>p.id===requestedStaff)
-  if(personIndex>=0){S(target.index);P(personIndex)}
+  if(personIndex>=0){S(targetIndex);P(personIndex)}
  },[info])
  useEffect(()=>{
  if(!person||!service||done)return
