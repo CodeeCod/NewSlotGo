@@ -20,7 +20,7 @@ const count=(o:Org)=>o.catalog.filter(s=>s.active).length
 function LegalDetailsView({details}:{details:Record<string,string>|null}){
  if(!details)return <div className="rateAssign"><b>Юридические реквизиты</b><p>Владелец ещё не указал реквизиты.</p></div>
  const types:any={ooo:'ООО',ip:'ИП',self_employed:'Самозанятый'}
- const fields:[string,string][]=[['Полное наименование',details.legalName],['ФИО',details.fullName],['ИНН',details.inn],['КПП',details.kpp],['ОГРН',details.ogrn],['ОГРНИП',details.ogrnip],['Адрес',details.legalAddress],['Банк',details.bankName],['БИК',details.bik],['Расчётный счёт',details.bankAccount],['Корреспондентский счёт',details.correspondentAccount],['Телефон',details.contactPhone],['Почта',details.contactEmail]].filter(([,v])=>!!v)
+ const fields=([['Полное наименование',details.legalName],['ФИО',details.fullName],['ИНН',details.inn],['КПП',details.kpp],['ОГРН',details.ogrn],['ОГРНИП',details.ogrnip],['Адрес',details.legalAddress],['Банк',details.bankName],['БИК',details.bik],['Расчётный счёт',details.bankAccount],['Корреспондентский счёт',details.correspondentAccount],['Телефон',details.contactPhone],['Почта',details.contactEmail]] as [string,string][]).filter(([,v])=>!!v)
  return <div className="rateAssign"><b>Юридические реквизиты · {types[details.legalType]||'Тип не указан'}</b>{fields.length?fields.map(([k,v])=><p key={k}><strong>{k}:</strong> {v}</p>):<p>Реквизиты не заполнены.</p>}</div>
 }
 
