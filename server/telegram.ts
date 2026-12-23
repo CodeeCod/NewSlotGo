@@ -680,10 +680,10 @@ export function createTelegramClientService(
       else {
         const match = args[1] && args[1].length === 10 && args[1][4] === '-' && args[1][7] === '-' ? args[1] : ''
         const clock = (args[2] || '').split(':')
-        if (!match || clock.length !== 2 || !/^\\d{2}$/.test(clock[0]) || !/^\\d{2}$/.test(clock[1]) || Number(clock[0]) > 23 || Number(clock[1]) > 59) {
+        if (!match || clock.length !== 2 || !/^[0-9]{2}$/.test(clock[0]) || !/^[0-9]{2}$/.test(clock[1]) || Number(clock[0]) > 23 || Number(clock[1]) > 59) {
           await trackedSendMessage(chatId!, 'Формат: /move ID ГГГГ-ММ-ДД ЧЧ:ММ', 'booking_action'); return
         }
-        await prepareBookingAction(chatId!, appointmentId, 'move', { day: match[1], start: Number(clock[1]) * 60 + Number(clock[2]) }, now)
+        await prepareBookingAction(chatId!, appointmentId, 'move', { day: match, start: Number(clock[0]) * 60 + Number(clock[1]) }, now)
       }
       return
     }
