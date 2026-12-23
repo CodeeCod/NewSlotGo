@@ -14,6 +14,7 @@ import {publicSite} from './config'
 import {assign,assignedPlan,hasOption,pricing} from './plans'
 import {ensureWallet,billingSummary,ledger,changeOwnerPlan} from './billing'
 import {time} from '../shared/model'
+import {legalDetailsSchema} from '../shared/legal'
 import {notifyNewAppointment} from './push'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
@@ -27,7 +28,8 @@ sql.exec(`CREATE TABLE IF NOT EXISTS owners(id INTEGER PRIMARY KEY,email TEXT UN
 CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,account INTEGER,expires INTEGER);
 CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY,account INTEGER,profile TEXT);
 CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER,details TEXT);
-CREATE TABLE IF NOT EXISTS booking_idempotency(account INTEGER NOT NULL,key TEXT NOT NULL,request_hash TEXT NOT NULL,response TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(account,key));`)
+CREATE TABLE IF NOT EXISTS booking_idempotency(account INTEGER NOT NULL,key TEXT NOT NULL,request_hash TEXT NOT NULL,response TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(account,key));
+CREATE TABLE IF NOT EXISTS organization_legal_details(account INTEGER PRIMARY KEY,details TEXT NOT NULL,updated INTEGER NOT NULL);`)
 const ownerProfileColumns=[['yandex_login','TEXT'],['yandex_first_name','TEXT'],['yandex_last_name','TEXT'],['yandex_sex','TEXT'],['yandex_phone','TEXT'],['yandex_avatar','TEXT'],['yandex_email','TEXT']] as const
 const existingOwnerColumns=sql.prepare('PRAGMA table_info(owners)').all() as {name:string}[]
 for(const [column,type] of ownerProfileColumns)if(!existingOwnerColumns.some(c=>c.name===column))sql.exec('ALTER TABLE owners ADD COLUMN '+column+' '+type)
@@ -278,7 +280,19 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!owner){res.sendStatus(401);return}
  res.json({...owner,plan:assignedPlan(id),billing:billingSummary(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
  })
- app.post('/api/private/password',async(req,res)=>{
+ app.get('/api/private/legal-details',(_,res)=>{
+ const row=sql.prepare('SELECT details FROM organization_legal_details WHERE account=?').get(res.locals.id) as {details:string}|undefined
+ res.json(row?JSON.parse(row.details):null)
+})
+app.post('/api/private/legal-details',(req,res)=>{
+ const parsed=legalDetailsSchema.safeParse(req.body)
+ if(!parsed.success){res.status(400).send(parsed.error.issues[0]?.message||'Проверьте юридические реквизиты.');return}
+ const id=res.locals.id,details=parsed.data
+ sql.prepare('INSERT INTO organization_legal_details(account,details,updated) VALUES(?,?,?) ON CONFLICT(account) DO UPDATE SET details=excluded.details,updated=excluded.updated').run(id,JSON.stringify(details),Date.now())
+ audit('Обновлены юридические реквизиты организации','Организация № '+id+' · '+({ooo:'ООО',ip:'ИП',self_employed:'Самозанятый'}[details.legalType]))
+ res.json(details)
+})
+app.post('/api/private/password',async(req,res)=>{
  const parsed=z.object({currentPassword:z.string().min(1).max(128),password:z.string().min(8).max(128)}).safeParse(req.body)
  if(!parsed.success){res.status(400).send('Новый пароль должен содержать от 8 до 128 символов.');return}
  const id=res.locals.id
