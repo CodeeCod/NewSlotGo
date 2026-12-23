@@ -124,3 +124,19 @@ test('organization can disable Telegram and then no connection link is issued', 
   assert.equal(service.issueLink(7, '+7 999 123-45-67', 41), null)
   db.close()
 })
+
+test('cancelling a linked appointment removes reminders and sends cancellation', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({
+    message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } },
+  }, 2_000)
+  const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as {details:string}).details)
+  db.prepare('DELETE FROM appointments WHERE id=41').run()
+  service.notifyAppointment(7, { ...appointment, id: 41 }, 'cancelled', 3_000)
+  assert.equal((db.prepare("SELECT count(*) AS n FROM telegram_notification_outbox WHERE event LIKE 'reminder_%'").get() as {n:number}).n, 0)
+  assert.equal(await service.processPending(3_000), 'sent')
+  assert.match(sent[sent.length - 1].text, /Запись отменена/)
+  db.close()
+})
