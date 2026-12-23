@@ -77,6 +77,23 @@ export function Access({a,close}:{a:Account,close:()=>void}){
  {current&&<button className="danger wide" type="button" disabled={busy} onClick={()=>apply('revoke')}>Отозвать доступ</button>}</form>}
  {error&&<p role="alert">{error}</p>}</article></div>
 }
+function StaffTelegramSettings({token}:{token:string}){
+ const [settings,setSettings]=useState<{enabled:boolean,linked:boolean,configured:boolean}|null>(null)
+ const [link,setLink]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
+ useEffect(()=>{let active=true;request('staff/telegram',token).then(value=>{if(active)setSettings(value)}).catch(()=>{if(active)setNotice('Не удалось загрузить настройки Telegram.')});return()=>{active=false}},[token])
+ async function toggle(enabled:boolean){setBusy(true);setNotice('');try{setSettings(await request('staff/telegram',token,{enabled}));setNotice('Настройки сохранены.')}catch(e){setNotice(message(e))}finally{setBusy(false)}}
+ async function connect(){setBusy(true);setNotice('');setLink('');try{const value=await request('staff/telegram/link',token,{});setLink(value.url);setNotice('Ссылка действует 15 минут. Откройте её и нажмите Start в Telegram.')}catch(e){setNotice(message(e))}finally{setBusy(false)}}
+ return <div className="staffTelegramSettings"><h3>Уведомления в Telegram</h3>
+ {!settings?<p>{notice||'Загрузка настроек…'}</p>:<>
+ {!settings.configured&&<p>Telegram-бот ещё не настроен суперадминистратором.</p>}
+ <label><input type="checkbox" checked={settings.enabled} disabled={busy} onChange={e=>toggle(e.target.checked)}/> Получать уведомления о моих записях</label>
+ <p>{settings.linked?'Telegram подключён.':'Telegram ещё не подключён.'}</p>
+ <button type="button" className="border" disabled={busy||!settings.configured} onClick={connect}>{busy?'Подождите…':settings.linked?'Создать новую ссылку':'Подключить Telegram'}</button>
+ {link&&<p><a href={link} target="_blank" rel="noreferrer">Открыть ссылку подключения в Telegram</a></p>}
+ {notice&&<p role="status">{notice}</p>}
+ </>}
+ </div>
+}
 type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,phone:string,price:number,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
 export function StaffPortal({back}:{back:()=>void}){
  const recoveryToken=new URLSearchParams(window.location.search).get('token')||''
@@ -111,7 +128,7 @@ export function StaffPortal({back}:{back:()=>void}){
  <div className="myAgenda"><div className="row"><h1>Мои записи</h1><button onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button></div>
  <div className="daySelect"><button aria-label="Вчера" disabled={!day} onClick={()=>go(shift(day,-1))}><ChevronLeft/></button><input type="date" aria-label="День" value={day} onChange={e=>go(e.target.value)}/><button aria-label="Завтра" disabled={!day} onClick={()=>go(shift(day,1))}><ChevronRight/></button><button className="border" onClick={()=>{D(today());R(rev+1)}}>Сегодня</button></div>
  {error?<p role="alert">{error}</p>:!data?<p>{day?'Загрузка…':'Выберите дату'}</p>:<>
- <div className="workCard staffProfile"><PushSettings token={token}/><div className="staffProfileHeading">{data.person.avatar?<img className="staffPortalAvatar" src={data.person.avatar} alt="Аватар"/>:<span className="staffPortalAvatar staffPortalPlaceholder">{data.person.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()}</span>}<div><h2>{data.person.name}</h2><label className="avatarUpload">Изменить фото<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event=>{const file=event.target.files?.[0];if(file)uploadMyAvatar(file);event.target.value=''}}/></label></div></div><p>{data.company} · {data.location.name} · {data.location.address}</p><b>{week.filter((_,i)=>data.person.days.includes(i)).join(', ')} · {time(data.person.from)} – {time(data.person.to)} МСК</b></div>
+ <div className="workCard staffProfile"><PushSettings token={token}/><StaffTelegramSettings token={token}/><div className="staffProfileHeading">{data.person.avatar?<img className="staffPortalAvatar" src={data.person.avatar} alt="Аватар"/>:<span className="staffPortalAvatar staffPortalPlaceholder">{data.person.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()}</span>}<div><h2>{data.person.name}</h2><label className="avatarUpload">Изменить фото<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event=>{const file=event.target.files?.[0];if(file)uploadMyAvatar(file);event.target.value=''}}/></label></div></div><p>{data.company} · {data.location.name} · {data.location.address}</p><b>{week.filter((_,i)=>data.person.days.includes(i)).join(', ')} · {time(data.person.from)} – {time(data.person.to)} МСК</b></div>
  <h3>Визитов: {data.rows.length} · {hours(data.rows.reduce((s,r)=>s+r.minutes,0))}</h3>
  {data.rows.map(v=><div key={v.id} className="workCard personalVisit"><b>{time(v.start)} – {time(v.start+v.minutes)}</b><h3>{v.service}</h3><p>{v.name} · {v.branch}</p><p className="visitContact"><a href={'tel:'+v.phone}>{v.phone}</a><b>{v.price.toLocaleString('ru-RU')} ₽</b></p>{v.detail&&<p>{v.detail}</p>}</div>)}
  {!data.rows.length&&<p>На этот день записей нет.</p>}</>}</div></div>
