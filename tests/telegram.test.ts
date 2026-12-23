@@ -115,3 +115,11 @@ test('new booking notification is queued and sent only to a linked client', asyn
   assert.match(sent[sent.length - 1].text, /Консультация/)
   db.close()
 })
+
+test('organization can disable Telegram and then no connection link is issued', () => {
+  const { db, service } = setup()
+  const saved = service.saveSettings(7, { enabled: false, confirmations: true, reminders24h: true, reminders2h: true })
+  assert.equal(saved.enabled, false)
+  assert.equal(service.issueLink(7, '+7 999 123-45-67', 41), null)
+  db.close()
+})
