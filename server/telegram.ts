@@ -597,6 +597,7 @@ export function createTelegramClientService(
       let appointment: Appointment
       try { appointment = { ...JSON.parse(row.details), id: pending.appointment_id } as Appointment } catch { return 'stale' as const }
       if (hash(JSON.stringify(appointment)) !== pending.expected_hash || !authorizedAppointment(chatId, pending.appointment_id)) return 'stale' as const
+      if (startTimestamp(appointment) <= now) return 'past' as const
       let payload: { day?: string; start?: number }
       try { payload = JSON.parse(pending.payload) } catch { return 'stale' as const }
       if (pending.action === 'cancel') {
@@ -612,7 +613,7 @@ export function createTelegramClientService(
     }).immediate()
     db.prepare('DELETE FROM telegram_pending_actions WHERE token_hash=?').run(pending.token_hash)
     if (typeof result === 'string') {
-      await trackedSendMessage(chatId, result === 'unavailable' ? 'Не удалось перенести запись: выбранное время больше недоступно. Выберите другой интервал.' : 'Запись изменилась или больше недоступна. Запросите актуальное расписание и повторите действие.', 'booking_action'); return
+      await trackedSendMessage(chatId, result === 'unavailable' ? 'Не удалось перенести запись: выбранное время больше недоступно. Выберите другой интервал.' : result === 'past' ? 'Срок подтверждения истёк: запись уже началась или завершилась. Изменение не выполнено.' : 'Запись изменилась или больше недоступна. Запросите актуальное расписание и повторите действие.', 'booking_action'); return
     }
     if (result.action === 'cancel') {
       notifyAppointment(pending.account, result.appointment, 'cancelled', now)
