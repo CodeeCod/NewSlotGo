@@ -7,6 +7,7 @@ import { publicSite } from './config'
 
 type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
 type TelegramUpdate = {
+  update_id?: number
   message?: {
     text?: string
     chat?: { id?: number; type?: string }
@@ -108,6 +109,15 @@ export function createTelegramClientService(
     );
     CREATE INDEX IF NOT EXISTS telegram_event_logs_created ON telegram_event_logs(created_at DESC);
     CREATE INDEX IF NOT EXISTS telegram_event_logs_category ON telegram_event_logs(category,created_at DESC);
+    CREATE TABLE IF NOT EXISTS telegram_incoming_updates(
+      update_id INTEGER PRIMARY KEY,
+      payload TEXT NOT NULL,
+      received_at INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_attempt INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT
+    );
+    CREATE INDEX IF NOT EXISTS telegram_incoming_updates_due ON telegram_incoming_updates(next_attempt,received_at);
   `)
 
   function logEvent(category: string, event: string, status: string, message: string | null = null, now = Date.now()) {
@@ -126,6 +136,53 @@ export function createTelegramClientService(
   }
 
   let draining = false
+  let incomingDraining = false
+
+  function enqueueIncoming(update: TelegramUpdate, now = Date.now()) {
+    if (!Number.isSafeInteger(update.update_id) || update.update_id! < 0) {
+      throw new Error('Telegram update_id is missing or invalid')
+    }
+    const result = db.prepare(`INSERT OR IGNORE INTO telegram_incoming_updates
+      (update_id,payload,received_at,next_attempt) VALUES(?,?,?,?)`)
+      .run(update.update_id!, JSON.stringify(update), now, now)
+    if (result.changes > 0) logEvent('webhook', 'update_queued', 'success')
+    else logEvent('webhook', 'update_duplicate', 'reused')
+    return result.changes > 0
+  }
+
+  async function processIncoming(now = Date.now()): Promise<'processed' | 'retry' | 'empty' | 'busy'> {
+    if (incomingDraining) return 'busy'
+    incomingDraining = true
+    try {
+      const row = db.prepare(`SELECT update_id,payload,attempts FROM telegram_incoming_updates
+        WHERE next_attempt<=? ORDER BY received_at,update_id LIMIT 1`).get(now) as
+        { update_id: number; payload: string; attempts: number } | undefined
+      if (!row) return 'empty'
+      try {
+        await handleUpdate(JSON.parse(row.payload) as TelegramUpdate)
+        db.prepare('DELETE FROM telegram_incoming_updates WHERE update_id=?').run(row.update_id)
+        logEvent('webhook', 'update_processed', 'success')
+        return 'processed'
+      } catch (error) {
+        const attempts = row.attempts + 1
+        const delay = Math.min(6 * 60 * 60_000, 5_000 * 2 ** Math.min(attempts - 1, 10))
+        const message = error instanceof Error ? error.message : 'Telegram update processing failed'
+        db.prepare('UPDATE telegram_incoming_updates SET attempts=?,next_attempt=?,last_error=? WHERE update_id=?')
+          .run(attempts, now + delay, message.slice(0, 240), row.update_id)
+        logEvent('webhook', 'update_processing_retry', 'error', message)
+        return 'retry'
+      }
+    } finally {
+      incomingDraining = false
+    }
+  }
+
+  async function drainIncoming() {
+    for (;;) {
+      const result = await processIncoming()
+      if (result !== 'processed') return result
+    }
+  }
 
   function issueLink(account: number, phone: string, appointmentId: number, now = Date.now()) {
     if (!config.enabled || !config.token || !config.webhookSecret || !config.username || !/^[A-Za-z0-9_]{5,32}$/.test(config.username) || !readSettings(account).enabled) return null
@@ -402,12 +459,12 @@ export function createTelegramClientService(
   }
 
   function start(intervalMs = 15_000) {
-    const timer = setInterval(() => { void drain() }, intervalMs)
+    const timer = setInterval(() => { void drain(); void drainIncoming() }, intervalMs)
     timer.unref()
     return timer
   }
 
-  return { issueLink, handleUpdate, notifyAppointment, processPending, drain, start, getSettings: readSettings, saveSettings, logEvent }
+  return { issueLink, handleUpdate, enqueueIncoming, processIncoming, drainIncoming, notifyAppointment, processPending, drain, start, getSettings: readSettings, saveSettings, logEvent }
 }
 
 export type TelegramWebhookInfo = {
@@ -645,12 +702,19 @@ export function telegramRoutes(
       return
     }
     try {
-      await service.handleUpdate(req.body as TelegramUpdate)
-      service.logEvent('webhook', 'update_processed', 'success')
+      const update = req.body as TelegramUpdate
+      if (!update || typeof update !== 'object' || !Number.isSafeInteger(update.update_id) || update.update_id! < 0) {
+        service.logEvent('webhook', 'invalid_update', 'error', 'Telegram update_id is missing or invalid')
+        res.sendStatus(400)
+        return
+      }
+      // Persist before acknowledging Telegram. The worker processes the durable queue separately.
+      service.enqueueIncoming(update)
       res.sendStatus(200)
+      setImmediate(() => { void service.drainIncoming() })
     } catch {
-      audit('Ошибка обработки Telegram webhook')
-      service.logEvent('webhook', 'update_processing', 'error', 'Webhook update processing failed')
+      audit('Ошибка сохранения Telegram webhook')
+      service.logEvent('webhook', 'update_enqueue', 'error', 'Webhook update could not be persisted')
       res.sendStatus(503)
     }
   })
