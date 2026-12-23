@@ -288,6 +288,10 @@ test('owner registration, authentication, workspace and public booking flow', as
       event: 'booking_start', sessionId: analyticsSession, attribution,
     }));
     assert.equal(repeatedStart.status, 200);
+    // QR links printed before analytics tags were introduced must remain attributable.
+    const legacySession = 'analytics-session-legacy-0001';
+    const legacyQrPage = await api(`/api/book/${slug}?branch=${branchId}&staff=${staffId}&sg_sid=${legacySession}`);
+    assert.equal(legacyQrPage.status, 200);
 
     const payload = {
       day: appointmentDay, staff: staffId, service: service.id,
@@ -331,9 +335,9 @@ test('owner registration, authentication, workspace and public booking flow', as
     };
     assert.deepEqual(
       { scans: analytics.totals.scans, visits: analytics.totals.visits, starts: analytics.totals.starts, bookings: analytics.totals.bookings },
-      { scans: 1, visits: 1, starts: 1, bookings: 1 },
+      { scans: 2, visits: 2, starts: 1, bookings: 1 },
     );
-    assert.equal(analytics.totals.visitToBookingRate, 100);
+    assert.equal(analytics.totals.visitToBookingRate, 50);
     assert.ok(analytics.sources.some(source =>
       source.sourceType === 'staff' && source.sourceId === staffId && source.bookings === 1));
   });
