@@ -378,6 +378,32 @@ export function createTelegramClientService(
   return { issueLink, handleUpdate, notifyAppointment, processPending, drain, start, getSettings: readSettings, saveSettings }
 }
 
+export type TelegramWebhookInfo = {
+  url?: string
+  pending_update_count?: number
+  last_error_date?: number
+  last_error_message?: string
+  max_connections?: number
+  allowed_updates?: string[]
+}
+
+// Expose only safe, useful diagnostics; never echo query strings or credentials from a URL.
+export function sanitizeTelegramWebhookInfo(info: TelegramWebhookInfo) {
+  let url = ''
+  try {
+    const parsed = new URL(info.url || '')
+    if (parsed.protocol === 'https:') url = parsed.origin + parsed.pathname
+  } catch {}
+  return {
+    url,
+    pendingUpdateCount: Number.isSafeInteger(info.pending_update_count) ? info.pending_update_count! : 0,
+    lastErrorDate: Number.isSafeInteger(info.last_error_date) ? info.last_error_date! : null,
+    lastErrorMessage: info.last_error_message || null,
+    maxConnections: Number.isSafeInteger(info.max_connections) ? info.max_connections! : null,
+    allowedUpdates: Array.isArray(info.allowed_updates) ? info.allowed_updates.filter((item): item is string => typeof item === 'string') : [],
+  }
+}
+
 export function telegramRoutes(
   app: Express,
   db: InstanceType<typeof Database>,
@@ -426,7 +452,7 @@ export function telegramRoutes(
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(8_000),
     })
-    const result = await response.json() as { ok?: boolean; result?: { username?: string }; description?: string }
+    const result = await response.json() as { ok?: boolean; result?: { username?: string; url?: string; pending_update_count?: number; last_error_date?: number; last_error_message?: string; max_connections?: number; allowed_updates?: string[] }; description?: string }
     if (!response.ok || !result.ok) throw new Error(result.description || 'Telegram API request failed')
     return result
   }
@@ -526,6 +552,21 @@ export function telegramRoutes(
       res.status(422).send(error instanceof Error ? error.message : 'Не удалось подключиться к Telegram.')
     }
   })
+  app.get('/api/admin/telegram/webhook-info', async (_, res) => {
+    // Refresh encrypted settings from SQLite so diagnostics always use the persisted token.
+    loadConfig()
+    if (!config.token) {
+      res.status(409).json({ error: 'Сначала сохраните токен Telegram-бота.' })
+      return
+    }
+    try {
+      const result = await telegramApi(config.token, 'getWebhookInfo')
+      res.json(sanitizeTelegramWebhookInfo(result.result || {}))
+    } catch (error) {
+      res.status(502).json({ error: error instanceof Error ? error.message : 'Не удалось получить состояние webhook от Telegram.' })
+    }
+  })
+
   app.post('/api/admin/telegram/disconnect', async (_, res) => {
     if (config.token) {
       try { await telegramApi(config.token, 'deleteWebhook', { drop_pending_updates: false }) } catch {}
