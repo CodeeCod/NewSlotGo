@@ -12,7 +12,7 @@ type TelegramConfig = {
 type TelegramUpdate = {
   message?: {
     text?: string
-    chat?: { id?: number }
+    chat?: { id?: number; type?: string }
     from?: { id?: number; username?: string; first_name?: string }
   }
 }
@@ -85,7 +85,7 @@ export function createTelegramClientService(
     const chatId = message?.chat?.id
     const fromId = message?.from?.id
     const text = message?.text?.trim() || ''
-    if (!Number.isSafeInteger(chatId) || !Number.isSafeInteger(fromId) || !text.startsWith('/')) return
+    if (!Number.isSafeInteger(chatId) || !Number.isSafeInteger(fromId) || fromId !== chatId || message?.chat?.type && message.chat.type !== 'private' || !text.startsWith('/')) return
 
     if (/^\/(?:stop|unsubscribe)(?:@\w+)?(?:\s|$)/i.test(text)) {
       db.prepare('DELETE FROM telegram_client_links WHERE chat_id=?').run(String(chatId))
