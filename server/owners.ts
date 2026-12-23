@@ -141,7 +141,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(result.status===201)notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
  const appointment={...u,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0}
  const telegramLink=telegram.issueLink(id,u.phone,result.response.id)
- if(result.status===201){telegram.notifyAppointment(id,appointment,'created');void telegram.drain()}
+ if(result.status===201){telegram.notifyAppointment(id,appointment,'created');telegram.notifyTeamAppointment(id,appointment,'created');void telegram.drain()}
  res.status(result.status).json({...result.response,...(telegramLink?{telegramLink}:{})})
  })
  app.post('/api/account/password/request',async(req,res)=>{
@@ -245,6 +245,19 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   audit('Изменены настройки Telegram-уведомлений','Организация № '+res.locals.id)
   res.json(settings)
  })
+ app.get('/api/private/telegram-team',(_,res)=>res.json(telegram.getTeamSettings(res.locals.id,'owner')))
+ app.post('/api/private/telegram-team',(req,res)=>{
+  const parsed=z.object({enabled:z.boolean()}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Проверьте настройки уведомлений владельца.');return}
+  const settings=telegram.saveTeamSettings(res.locals.id,'owner',undefined,parsed.data.enabled)
+  audit('Изменены Telegram-уведомления владельца','Организация № '+res.locals.id)
+  res.json(settings)
+ })
+ app.post('/api/private/telegram-team/link',(_,res)=>{
+  const link=telegram.issueTeamLink(res.locals.id,'owner')
+  if(!link){res.status(503).send('Telegram-бот не настроен или отключён. Обратитесь к администратору SlotGo.');return}
+  res.json(link)
+ })
  app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id)})})
  app.post('/api/private/plan',(req,res)=>{
   const parsed=z.object({plan:z.string().regex(/^[a-z0-9-]{1,50}$/)}).safeParse(req.body)
@@ -311,7 +324,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }else sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key)
  res.json(true)
  })
- workspace(app,team,visits,catalog,id=>!!access(id).blocked)
+ workspace(app,team,visits,catalog,id=>!!access(id).blocked,telegram)
  app.get('/api/private/page',(_,res)=>res.json(page(res.locals.id)))
  app.get('/api/private/page/check',(req,res)=>{
  const slug=req.query.slug
@@ -456,6 +469,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
  if(result.event==='created')notifyNewAppointment(id,result.visit.staff,result.visit.id,result.visit.day,result.visit.start)
  telegram.notifyAppointment(id,result.visit,result.event)
+ telegram.notifyTeamAppointment(id,result.visit,result.event)
  void telegram.drain()
  res.json(result.visit)
  })

@@ -14,6 +14,7 @@ import {requestRecovery,resetPassword} from './recovery'
 import {audit} from './admin'
 import {hasOption} from './plans'
 import {sendStaffInvitationMail} from './mail'
+import type {TelegramTeamService} from './telegram'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS staff_avatars(account INTEGER NOT NULL,staff INTEGER NOT NULL,filename TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account,staff));
  CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
@@ -54,7 +55,7 @@ export function revoke(staff:number){
  sql.prepare('DELETE FROM staff_login WHERE staff=?').run(staff)
 }
 type StaffLogin={account:number,staff:number,email:string,invite:string,until:number,salt:string,pass:Buffer}
-export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:number)=>Visit[],catalog:(id:number,biz:number)=>Service[],blocked:(id:number)=>boolean){
+export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:number)=>Visit[],catalog:(id:number,biz:number)=>Service[],blocked:(id:number)=>boolean,telegram:TelegramTeamService){
  const directory=(id:number)=>sql.prepare('SELECT staff,email,pass IS NOT NULL AS ready,until FROM staff_login WHERE account=?').all(id)
  app.get('/api/private/directory',(_,res)=>res.json(directory(res.locals.id)))
  app.post('/api/private/team/:staff/avatar',async(req,res)=>{
@@ -148,6 +149,25 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   res.json({token})
  })
  app.post('/api/staff/logout',(req,res)=>{sql.prepare('DELETE FROM staff_session WHERE key=?').run(hash(req.get('X-Slot')||''));res.json(true)})
+ app.get('/api/staff/telegram',(req,res)=>{
+  const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
+  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
+  res.json(telegram.getTeamSettings(user.account,'staff',user.staff))
+ })
+ app.post('/api/staff/telegram',(req,res)=>{
+  const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
+  const parsed=z.object({enabled:z.boolean()}).safeParse(req.body)
+  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
+  if(!parsed.success){res.status(400).send('Проверьте настройки уведомлений.');return}
+  res.json(telegram.saveTeamSettings(user.account,'staff',user.staff,parsed.data.enabled))
+ })
+ app.post('/api/staff/telegram/link',(req,res)=>{
+  const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
+  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
+  const link=telegram.issueTeamLink(user.account,'staff',user.staff)
+  if(!link){res.status(503).send('Telegram-бот не настроен или отключён. Обратитесь к владельцу организации.');return}
+  res.json(link)
+ })
   app.post('/api/staff/avatar',async(req,res)=>{
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
   if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.sendStatus(401);return}

@@ -27,6 +27,12 @@ type Appointment = {
   phone: string
 }
 type TelegramEvent = 'created' | 'changed' | 'cancelled' | 'reminder_24h' | 'reminder_2h'
+export type TelegramTeamService = {
+  issueTeamLink(account: number, role: 'owner' | 'staff', staff?: number): { url: string; expiresAt: number } | null
+  getTeamSettings(account: number, role: 'owner' | 'staff', staff?: number): { enabled: boolean; linked: boolean; configured: boolean; role: 'owner' | 'staff' }
+  saveTeamSettings(account: number, role: 'owner' | 'staff', staff: number | undefined, enabled: boolean): ReturnType<TelegramTeamService['getTeamSettings']>
+  notifyTeamAppointment(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled'): void
+}
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const digits = (value: string) => value.replace(/\D/g, '')
 const safeEqual = (left: string, right: string) => {
@@ -100,6 +106,31 @@ export function createTelegramClientService(
       reminders_24h INTEGER NOT NULL DEFAULT 1,
       reminders_2h INTEGER NOT NULL DEFAULT 1
     );
+    CREATE TABLE IF NOT EXISTS telegram_team_link_tokens(
+      token_hash TEXT PRIMARY KEY, account INTEGER NOT NULL, role TEXT NOT NULL,
+      staff_id INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL, created INTEGER NOT NULL,
+      used_at INTEGER, used_chat_id TEXT
+    );
+    CREATE INDEX IF NOT EXISTS telegram_team_link_tokens_expiry ON telegram_team_link_tokens(expires);
+    CREATE TABLE IF NOT EXISTS telegram_team_links(
+      account INTEGER NOT NULL, role TEXT NOT NULL, staff_id INTEGER NOT NULL DEFAULT 0,
+      chat_id TEXT NOT NULL, username TEXT, first_name TEXT, consent_at INTEGER NOT NULL,
+      created INTEGER NOT NULL, updated INTEGER NOT NULL,
+      PRIMARY KEY(account,role,staff_id), UNIQUE(account,chat_id)
+    );
+    CREATE INDEX IF NOT EXISTS telegram_team_links_chat ON telegram_team_links(chat_id);
+    CREATE TABLE IF NOT EXISTS telegram_team_notification_settings(
+      account INTEGER NOT NULL, role TEXT NOT NULL, staff_id INTEGER NOT NULL DEFAULT 0,
+      enabled INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(account,role,staff_id)
+    );
+    CREATE TABLE IF NOT EXISTS telegram_team_notification_outbox(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, account INTEGER NOT NULL,
+      role TEXT NOT NULL, staff_id INTEGER NOT NULL DEFAULT 0, appointment_id INTEGER NOT NULL,
+      payload TEXT NOT NULL, due_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+      next_attempt INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, dedupe_key TEXT NOT NULL UNIQUE
+    );
+    CREATE INDEX IF NOT EXISTS telegram_team_notification_due
+      ON telegram_team_notification_outbox(due_at,next_attempt,id);
   `)
 
   db.exec(`
@@ -136,7 +167,131 @@ export function createTelegramClientService(
   }
 
   let draining = false
+  let teamDraining = false
   let incomingDraining = false
+
+  function teamIdentity(role: 'owner' | 'staff', staff?: number) {
+    return role === 'owner' ? 0 : Number(staff)
+  }
+
+  function issueTeamLink(account: number, role: 'owner' | 'staff', staff = 0, now = Date.now()) {
+    if (!config.enabled || !config.token || !config.webhookSecret || !config.username ||
+        !Number.isSafeInteger(account) || account <= 0 ||
+        (role === 'staff' && (!Number.isSafeInteger(staff) || staff <= 0))) return null
+    const staffId = teamIdentity(role, staff)
+    const token = randomBytes(32).toString('base64url')
+    const expiresAt = now + 15 * 60_000
+    db.transaction(() => {
+      db.prepare('DELETE FROM telegram_team_link_tokens WHERE account=? AND role=? AND staff_id=? AND used_at IS NULL')
+        .run(account, role, staffId)
+      db.prepare('INSERT INTO telegram_team_link_tokens(token_hash,account,role,staff_id,expires,created) VALUES(?,?,?,?,?,?)')
+        .run(hash(token), account, role, staffId, expiresAt, now)
+    }).immediate()
+    logEvent('link', 'team_link_issued', 'success')
+    return { url: 'https://t.me/' + config.username + '?start=' + token, expiresAt }
+  }
+
+  function getTeamSettings(account: number, role: 'owner' | 'staff', staff = 0) {
+    const staffId = teamIdentity(role, staff)
+    const row = db.prepare('SELECT enabled FROM telegram_team_notification_settings WHERE account=? AND role=? AND staff_id=?')
+      .get(account, role, staffId) as { enabled: number } | undefined
+    const linked = !!db.prepare('SELECT 1 FROM telegram_team_links WHERE account=? AND role=? AND staff_id=?')
+      .get(account, role, staffId)
+    return { enabled: row ? !!row.enabled : true, linked, configured: !!config.enabled && !!config.token && !!config.username && !!config.webhookSecret, role }
+  }
+
+  function saveTeamSettings(account: number, role: 'owner' | 'staff', staff: number | undefined, enabled: boolean) {
+    const staffId = teamIdentity(role, staff)
+    db.prepare(`INSERT INTO telegram_team_notification_settings(account,role,staff_id,enabled)
+      VALUES(?,?,?,?) ON CONFLICT(account,role,staff_id) DO UPDATE SET enabled=excluded.enabled`)
+      .run(account, role, staffId, +enabled)
+    if (!enabled) db.prepare('DELETE FROM telegram_team_notification_outbox WHERE account=? AND role=? AND staff_id=?')
+      .run(account, role, staffId)
+    return getTeamSettings(account, role, staff)
+  }
+
+  function teamAppointmentText(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled') {
+    const owner = db.prepare('SELECT company FROM owners WHERE id=?').get(account) as { company: string } | undefined
+    const catalog = db.prepare('SELECT items FROM catalogs WHERE account=?').get(account) as { items: string } | undefined
+    const member = db.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(account, appointment.staff) as { profile: string } | undefined
+    let serviceName = 'Услуга', staffName = 'Специалист'
+    try { serviceName = JSON.parse(catalog?.items || '[]')[appointment.service]?.name || serviceName } catch {}
+    try { staffName = JSON.parse(member?.profile || '{}').name || staffName } catch {}
+    const title = event === 'created' ? 'Новая запись' : event === 'changed' ? 'Запись изменена' : 'Запись отменена'
+    return [
+      title, 'Организация: ' + (owner?.company || 'SlotGo'),
+      'Клиент: ' + appointment.name, 'Телефон: ' + appointment.phone,
+      'Дата: ' + dateLabel(appointment.day), 'Время: ' + time(appointment.start) + ' (МСК)',
+      'Услуга: ' + serviceName, 'Сотрудник: ' + staffName,
+      ...(appointment.branch !== undefined ? ['Филиал № ' + (appointment.branch + 1)] : []),
+    ].join('\n')
+  }
+
+  function notifyTeamAppointment(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled', now = Date.now()) {
+    for (const [role, staffId] of [['owner', 0], ['staff', appointment.staff]] as const) {
+      const preference = db.prepare('SELECT enabled FROM telegram_team_notification_settings WHERE account=? AND role=? AND staff_id=?')
+        .get(account, role, staffId) as { enabled: number } | undefined
+      const enabled = preference ? !!preference.enabled : true
+      const linked = db.prepare('SELECT 1 FROM telegram_team_links WHERE account=? AND role=? AND staff_id=?')
+        .get(account, role, staffId)
+      if (!enabled || !linked) continue
+      const dedupeKey = [account, role, staffId, appointment.id, event, now].join(':')
+      db.prepare(`INSERT OR IGNORE INTO telegram_team_notification_outbox
+        (event,account,role,staff_id,appointment_id,payload,due_at,created,dedupe_key)
+        VALUES(?,?,?,?,?,?,?,?,?)`)
+        .run(event, account, role, staffId, appointment.id, JSON.stringify(appointment), now, now, dedupeKey)
+    }
+  }
+
+  async function processTeamPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy'> {
+    if (!config.enabled || !config.token) return 'empty'
+    if (teamDraining) return 'busy'
+    teamDraining = true
+    try {
+      const row = db.prepare(`SELECT * FROM telegram_team_notification_outbox
+        WHERE due_at<=? AND next_attempt<=? ORDER BY due_at,id LIMIT 1`).get(now, now) as {
+          id: number; event: 'created' | 'changed' | 'cancelled'; account: number; role: 'owner' | 'staff';
+          staff_id: number; appointment_id: number; payload: string; attempts: number
+        } | undefined
+      if (!row) return 'empty'
+      const link = db.prepare('SELECT chat_id FROM telegram_team_links WHERE account=? AND role=? AND staff_id=?')
+        .get(row.account, row.role, row.staff_id) as { chat_id: string } | undefined
+      const preference = db.prepare('SELECT enabled FROM telegram_team_notification_settings WHERE account=? AND role=? AND staff_id=?')
+        .get(row.account, row.role, row.staff_id) as { enabled: number } | undefined
+      if (!link || preference?.enabled === 0) {
+        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
+        return 'sent'
+      }
+      let appointment: Appointment
+      try { appointment = JSON.parse(row.payload) as Appointment } catch {
+        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
+        return 'sent'
+      }
+      if (row.event !== 'cancelled') {
+        const current = db.prepare('SELECT details FROM appointments WHERE id=? AND account=?').get(row.appointment_id, row.account) as { details: string } | undefined
+        let active: Appointment | null = null
+        try { if (current) active = { ...JSON.parse(current.details), id: row.appointment_id } as Appointment } catch {}
+        if (!active || active.day !== appointment.day || active.start !== appointment.start ||
+            active.service !== appointment.service || active.staff !== appointment.staff ||
+            active.branch !== appointment.branch || active.name !== appointment.name ||
+            digits(active.phone) !== digits(appointment.phone)) {
+          db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
+          return 'sent'
+        }
+      }
+      try {
+        await trackedSendMessage(Number(link.chat_id), teamAppointmentText(row.account, appointment, row.event), 'team_' + row.event)
+        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
+        return 'sent'
+      } catch {
+        const attempts = row.attempts + 1
+        const delay = Math.min(6 * 60 * 60_000, 30_000 * 2 ** Math.min(attempts - 1, 10))
+        db.prepare('UPDATE telegram_team_notification_outbox SET attempts=?,next_attempt=? WHERE id=?')
+          .run(attempts, now + delay, row.id)
+        return 'retry'
+      }
+    } finally { teamDraining = false }
+  }
 
   function enqueueIncoming(update: TelegramUpdate, now = Date.now()) {
     if (!Number.isSafeInteger(update.update_id) || update.update_id! < 0) {
@@ -320,6 +475,10 @@ export function createTelegramClientService(
       for (const item of linked) {
         db.prepare('DELETE FROM telegram_notification_outbox WHERE account=? AND phone=?').run(item.account, item.phone)
       }
+      const teamLinks = db.prepare('SELECT account,role,staff_id FROM telegram_team_links WHERE chat_id=?').all(String(chatId)) as {account:number;role:string;staff_id:number}[]
+      for (const item of teamLinks) db.prepare('DELETE FROM telegram_team_notification_outbox WHERE account=? AND role=? AND staff_id=?')
+        .run(item.account, item.role, item.staff_id)
+      db.prepare('DELETE FROM telegram_team_links WHERE chat_id=?').run(String(chatId))
       db.prepare('DELETE FROM telegram_client_links WHERE chat_id=?').run(String(chatId))
       logEvent('link', 'link_disconnected', 'success')
       await trackedSendMessage(chatId!, 'Уведомления SlotGo отключены. Вы можете подключить их снова по ссылке после записи.')
@@ -335,6 +494,44 @@ export function createTelegramClientService(
           expires: number; used_at: number | null; used_chat_id: string | null
         } | undefined
 
+      if (!token) {
+        const teamToken = db.prepare(`SELECT token_hash,account,role,staff_id,expires,used_at,used_chat_id
+          FROM telegram_team_link_tokens WHERE token_hash=?`).get(tokenHash) as {
+            token_hash: string; account: number; role: 'owner' | 'staff'; staff_id: number;
+            expires: number; used_at: number | null; used_chat_id: string | null
+          } | undefined
+        if (teamToken && teamToken.expires >= now && (teamToken.role === 'owner' || teamToken.role === 'staff' && teamToken.staff_id > 0)) {
+          if (teamToken.used_at !== null) {
+            await trackedSendMessage(chatId!, teamToken.used_chat_id === String(chatId)
+              ? 'Telegram уже подключён к вашему кабинету SlotGo. Для отключения отправьте /stop.'
+              : 'Ссылка уже использована. Создайте новую ссылку в кабинете SlotGo.')
+            return
+          }
+          const claimed = db.transaction(() => {
+            const current = db.prepare('SELECT used_at,expires FROM telegram_team_link_tokens WHERE token_hash=?').get(tokenHash) as {used_at:number|null;expires:number}|undefined
+            if (!current || current.expires < now || current.used_at !== null) return false
+            db.prepare('DELETE FROM telegram_team_links WHERE account=? AND chat_id=?').run(teamToken.account, String(chatId))
+            db.prepare(`INSERT INTO telegram_team_links
+              (account,role,staff_id,chat_id,username,first_name,consent_at,created,updated)
+              VALUES(?,?,?,?,?,?,?,?,?)
+              ON CONFLICT(account,role,staff_id) DO UPDATE SET
+                chat_id=excluded.chat_id,username=excluded.username,first_name=excluded.first_name,
+                consent_at=excluded.consent_at,updated=excluded.updated`)
+              .run(teamToken.account, teamToken.role, teamToken.staff_id, String(chatId),
+                message?.from?.username || null, message?.from?.first_name || null, now, now, now)
+            db.prepare('UPDATE telegram_team_link_tokens SET used_at=?,used_chat_id=? WHERE token_hash=?')
+              .run(now, String(chatId), tokenHash)
+            return true
+          }).immediate()
+          if (!claimed) {
+            await trackedSendMessage(chatId!, 'Ссылка уже использована или устарела. Создайте новую ссылку в кабинете SlotGo.')
+            return
+          }
+          logEvent('link', 'team_link_connected', 'success')
+          await trackedSendMessage(chatId!, 'Готово! Telegram подключён к вашему кабинету SlotGo. Вы будете получать уведомления о новых и изменённых записях. Для отключения отправьте /stop.')
+          return
+        }
+      }
       if (!token || token.expires < now) {
         logEvent('link', 'link_expired', 'expired')
         await trackedSendMessage(chatId!, 'Ссылка подключения устарела. Откройте страницу записи SlotGo и запросите новую ссылку.')
@@ -454,7 +651,10 @@ export function createTelegramClientService(
   async function drain() {
     for (;;) {
       const result = await processPending()
-      if (result !== 'sent') return result
+      if (result === 'sent') continue
+      const teamResult = await processTeamPending()
+      if (teamResult === 'sent') continue
+      return result === 'retry' || teamResult === 'retry' ? 'retry' : result === 'busy' || teamResult === 'busy' ? 'busy' : 'empty'
     }
   }
 
@@ -464,7 +664,8 @@ export function createTelegramClientService(
     return timer
   }
 
-  return { issueLink, handleUpdate, enqueueIncoming, processIncoming, drainIncoming, notifyAppointment, processPending, drain, start, getSettings: readSettings, saveSettings, logEvent }
+  return { issueLink, handleUpdate, enqueueIncoming, processIncoming, drainIncoming, notifyAppointment, processPending, drain, start, getSettings: readSettings, saveSettings, logEvent,
+    issueTeamLink, getTeamSettings, saveTeamSettings, notifyTeamAppointment, processTeamPending }
 }
 
 export type TelegramWebhookInfo = {
@@ -611,7 +812,10 @@ export function telegramRoutes(
     config.username = parsed.data.username
     config.token = token
     config.webhookSecret = secret
-    if (!parsed.data.enabled) db.prepare('DELETE FROM telegram_notification_outbox').run()
+    if (!parsed.data.enabled) {
+      db.prepare('DELETE FROM telegram_notification_outbox').run()
+      db.prepare('DELETE FROM telegram_team_notification_outbox').run()
+    }
     audit(parsed.data.enabled ? 'Настроена интеграция Telegram' : 'Интеграция Telegram отключена')
     res.json({ ok: true, enabled: config.enabled, username: config.username })
   })
@@ -662,6 +866,7 @@ export function telegramRoutes(
     }
     db.prepare('DELETE FROM telegram_platform_settings WHERE id=1').run()
     db.prepare('DELETE FROM telegram_notification_outbox').run()
+    db.prepare('DELETE FROM telegram_team_notification_outbox').run()
     config.enabled = false
     config.token = undefined
     config.username = undefined
