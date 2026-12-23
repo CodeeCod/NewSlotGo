@@ -224,7 +224,7 @@ export function createTelegramClientService(
       'Дата: ' + dateLabel(appointment.day), 'Время: ' + time(appointment.start) + ' (МСК)',
       'Услуга: ' + serviceName, 'Сотрудник: ' + staffName,
       ...(appointment.branch !== undefined ? ['Филиал № ' + (appointment.branch + 1)] : []),
-    ].join('\\n')
+    ].join('\n')
   }
 
   function notifyTeamAppointment(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled', now = Date.now()) {
@@ -500,7 +500,7 @@ export function createTelegramClientService(
             token_hash: string; account: number; role: 'owner' | 'staff'; staff_id: number;
             expires: number; used_at: number | null; used_chat_id: string | null
           } | undefined
-        if (teamToken && teamToken.expires >= now && teamToken.role === 'owner' || teamToken && teamToken.expires >= now && teamToken.role === 'staff' && teamToken.staff_id > 0) {
+        if (teamToken && teamToken.expires >= now && (teamToken.role === 'owner' || teamToken.role === 'staff' && teamToken.staff_id > 0)) {
           if (teamToken.used_at !== null) {
             await trackedSendMessage(chatId!, teamToken.used_chat_id === String(chatId)
               ? 'Telegram уже подключён к вашему кабинету SlotGo. Для отключения отправьте /stop.'
