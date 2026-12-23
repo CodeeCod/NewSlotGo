@@ -200,15 +200,14 @@ test('incoming Telegram updates are durably queued and deduplicated by update_id
 
 test('incoming Telegram update failures remain queued for retry', async () => {
   const { db, service } = setup()
-  const update = { update_id: 812346, message: { text: '/start ' + 'x'.repeat(50), chat: { id: 9002 }, from: { id: 9002 } } }
+  const update = { update_id: 812346, message: { text: '/stop', chat: { id: 9002 }, from: { id: 9002 } } }
   service.enqueueIncoming(update, 20_000)
-  const original = service.handleUpdate;
-  (service as any).handleUpdate = async () => { throw new Error('temporary send failure') }
+  // Force a real processing failure inside handleUpdate without replacing its closure.
+  db.exec('DROP TABLE telegram_client_links')
   assert.equal(await service.processIncoming(20_001), 'retry')
   const row = db.prepare('SELECT attempts,next_attempt,last_error FROM telegram_incoming_updates WHERE update_id=?').get(812346) as any
   assert.equal(row.attempts, 1)
-  assert.equal(row.last_error, 'temporary send failure')
+  assert.match(row.last_error, /telegram_client_links/)
   assert.ok(row.next_attempt > 20_001)
-  ;(service as any).handleUpdate = original
   db.close()
 })
