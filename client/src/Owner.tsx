@@ -4,7 +4,7 @@ import {MapPin,BarChart3,KeyRound,Settings} from 'lucide-react'
 import {Services} from './Services'
 import {Tags,Link2} from 'lucide-react'
 import {BookingSettings} from './Booking'
-import {useEffect,useState} from 'react'
+import {useEffect,useState,type FormEvent} from 'react'
 import {ArrowLeft,Plus,LogOut,CalendarDays,Check,Pencil,UsersRound,Archive,RotateCcw,Search,Clock3,X,Store,UserRound} from 'lucide-react'
 import {API_BASE} from './lib/queryClient'
 import type {Account,Employee} from '@shared/team'
@@ -18,7 +18,7 @@ type TelegramPreferences={enabled:boolean,confirmations:boolean,reminders24h:boo
 function TelegramSettings({token}:{token:string}){
  const [settings,setSettings]=useState<TelegramPreferences|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
  useEffect(()=>{let active=true;request('private/telegram-notifications',token).then(value=>{if(active)setSettings(value)}).catch(()=>{if(active)setNotice('Не удалось загрузить настройки Telegram.')});return()=>{active=false}},[token])
- async function save(event:React.FormEvent){event.preventDefault();if(!settings||busy)return;setBusy(true);setNotice('');try{setSettings(await request('private/telegram-notifications',token,settings));setNotice('Настройки сохранены.')}catch(error:any){setNotice(error.message||'Не удалось сохранить настройки.')}finally{setBusy(false)}}
+ async function save(event:FormEvent){event.preventDefault();if(!settings||busy)return;setBusy(true);setNotice('');try{setSettings(await request('private/telegram-notifications',token,settings));setNotice('Настройки сохранены.')}catch(error:any){setNotice(error.message||'Не удалось сохранить настройки.')}finally{setBusy(false)}}
  if(!settings)return <article className="settingsCard"><h2>Уведомления клиентам в Telegram</h2><p>{notice||'Загрузка настроек…'}</p></article>
  return <article className="settingsCard"><div className="settingsHeading"><div><h2>Уведомления клиентам в Telegram</h2><p>Единый бот SlotGo. Клиент подключает его самостоятельно после записи; Telegram не обязателен.</p></div></div>
  {!settings.configured&&<p role="status">Бот ещё не настроен на сервере. После добавления токена и имени бота клиентам станет доступна добровольная привязка.</p>}
