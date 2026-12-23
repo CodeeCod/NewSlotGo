@@ -22,7 +22,7 @@ const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
 type AnalyticsSource={sourceType:'direct'|'organization'|'branch'|'staff',sourceId:number,branch:number|null,staff:number|null}
 function analyticsSource(account:number,raw:any):AnalyticsSource{
- const type=raw?.sourceType??(raw?.sg_source==='qr'?raw?.sg_qr:'direct')
+ const type=raw?.sourceType??(raw?.sg_source==='qr'?raw?.sg_qr:raw?.staff!==undefined?'staff':raw?.branch!==undefined?'branch':'direct')
  if(type==='organization')return {sourceType:'organization',sourceId:0,branch:null,staff:null}
  if(type==='branch'){
   const id=Number(raw?.sourceId??raw?.branch)
