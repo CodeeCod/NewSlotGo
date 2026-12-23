@@ -62,7 +62,7 @@ test('CSP issues a per-response nonce and only whitelists the required Yandex Me
   const nonce = String(first.locals.cspNonce || '')
   const policy = first.headers.get('content-security-policy') || ''
   assert.match(nonce, /^[A-Za-z0-9+/]{20,}={0,2}$/)
-  assert.match(policy, new RegExp(`script-src 'self' 'nonce-${nonce.replace(/[.*+?^${}()|[\]\\\\]/g, '\\\\$&')}' https://mc\\.yandex\\.ru`))
+  assert.ok(policy.includes(`script-src 'self' 'nonce-${nonce}' https://mc.yandex.ru`))
   assert.match(policy, /script-src-attr 'none'/)
   assert.match(policy, /connect-src 'self' https:\/\/mc\.yandex\.ru https:\/\/mc\.yandex\.com/)
   assert.doesNotMatch(policy, /script-src[^;]*unsafe-inline/)
