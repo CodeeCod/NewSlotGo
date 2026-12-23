@@ -174,12 +174,15 @@ test('incoming Telegram updates are durable, deduplicated and retried after tran
     CREATE TABLE members(id INTEGER,account INTEGER,profile TEXT);
     CREATE TABLE booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE,enabled INTEGER);
     CREATE TABLE booking_page_aliases(slug TEXT PRIMARY KEY,account INTEGER);
+    INSERT INTO owners(id,company) VALUES(1,'Test company');
+    INSERT INTO booking_pages(account,slug,enabled) VALUES(1,'test-salon',1);
   `)
   const service = createTelegramClientService(db,
-    { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', enabled: true },
+    { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', enabled: true, publicUrl: 'https://slotgo.ru' },
     async () => { throw new Error('fetch failed') })
-  assert.equal(service.enqueueIncoming({ update_id: 101, message: { text: '/help', chat: { id: 9001 } } }, 1_000), true)
-  assert.equal(service.enqueueIncoming({ update_id: 101, message: { text: '/help', chat: { id: 9001 } } }, 1_001), false)
+  const update = { update_id: 101, message: { text: '/book test-salon', chat: { id: 9001 }, from: { id: 9001 } } }
+  assert.equal(service.enqueueIncoming(update, 1_000), true)
+  assert.equal(service.enqueueIncoming(update, 1_001), false)
   assert.equal(await service.processIncoming(1_000), 'retry')
   const row = db.prepare('SELECT attempts,next_attempt,last_error FROM telegram_incoming_updates WHERE update_id=101').get() as {
     attempts: number; next_attempt: number; last_error: string
