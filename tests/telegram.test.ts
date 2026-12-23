@@ -17,7 +17,7 @@ function setup() {
     INSERT INTO members(id,account,profile) VALUES(1,7,'{"name":"Мастер"}');
   `)
   const sent: Array<{ chatId: number; text: string }> = []
-  const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot' }, async (chatId, text) => {
+  const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret' }, async (chatId, text) => {
     sent.push({ chatId, text })
   })
   return { db, service, sent }
@@ -81,6 +81,7 @@ test('/stop revokes Telegram consent without affecting booking data', async () =
   }, 3_000)
   assert.equal((db.prepare('SELECT count(*) AS n FROM telegram_client_links').get() as { n: number }).n, 0)
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM telegram_notification_outbox').get() as { n: number }).n, 0)
   assert.match(sent[1].text, /отключены/)
   db.close()
 })
