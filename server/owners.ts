@@ -15,6 +15,7 @@ import {assign,assignedPlan,hasOption,pricing} from './plans'
 import {ensureWallet,billingSummary,ledger,changeOwnerPlan} from './billing'
 import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
+import {normalizePhone} from '../shared/phone'
 import {notifyNewAppointment} from './push'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
@@ -120,7 +121,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const {id,biz}=res.locals.org
  const key=req.get('Idempotency-Key')||''
  if(!/^[A-Za-z0-9._:-]{16,128}$/.test(key)){res.status(400).send('Для бронирования требуется корректный ключ идемпотентности.');return}
- const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(22).regex(/^\+?[0-9 ()-]+$/).refine(s=>/^\d{10,15}$/.test(s.replace(/\D/g,''))),start:z.number().int()}).safeParse(req.body)
+ const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(30),start:z.number().int()}).safeParse(req.body)
  if(!p.success){res.status(400).send('Проверьте имя и телефон.');return}
  const u=p.data,requestHash=digest(JSON.stringify(u))
  const result=sql.transaction(()=>{
@@ -459,6 +460,9 @@ app.post('/api/private/password',async(req,res)=>{
  const p=booking.safeParse(req.body)
  if(!p.success){res.sendStatus(400);return}
  const {cancel,...details}=p.data
+  const phone=normalizePhone(details.phone)
+  if(!cancel&&!phone){res.status(400).send('Укажите корректный номер телефона.');return}
+  if(phone)details.phone=phone
  const result=sql.transaction(()=>{
   const rows=visits(id)
   const employee=team(id).find(e=>e.id===details.staff)
@@ -473,7 +477,7 @@ app.post('/api/private/password',async(req,res)=>{
   if(!service||(!service.active&&!rows.some(r=>r.id===u.id&&r.service===u.service)))return {status:422 as const,message:'Услуга больше не доступна. Обновите прайс, войдя заново.'}
   if(!employee?.active||!assigned(service,u.staff,u.branch))return {status:422 as const,message:'Услуга недоступна у этого исполнителя или в его филиале.'}
   const end=(r:Visit)=>r.start+items[r.service].minutes
-  if(u.biz!==biz||!/^[0-9]{10,15}$/.test(u.phone.replace(/\D/g,''))||u.day<today()||u.day===today()&&u.start<=minute()||!working(employee,u.day,u.start,service.minutes)||rows.some(r=>r.id!==u.id&&r.staff===u.staff&&r.day===u.day&&r.start<end(u)&&end(r)>u.start))return {status:409 as const,message:undefined}
+  if(u.biz!==biz||!normalizePhone(u.phone)||u.day<today()||u.day===today()&&u.start<=minute()||!working(employee,u.day,u.start,service.minutes)||rows.some(r=>r.id!==u.id&&r.staff===u.staff&&r.day===u.day&&r.start<end(u)&&end(r)>u.start))return {status:409 as const,message:undefined}
   if(u.id)sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify(u),id,u.id)
   else u.id=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify(u)).lastInsertRowid)
   const event=p.data.id?'changed' as const:'created' as const
