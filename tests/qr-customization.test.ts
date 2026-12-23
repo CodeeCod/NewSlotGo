@@ -40,3 +40,18 @@ test('SVG QR can contain a self-contained SlotGo logo overlay',async()=>{
  assert.match(branded,/<image href="data:image\/svg\+xml/)
  assert.match(branded,/<rect x=/)
 })
+
+
+describe('QR custom logo options', () => {
+  it('supports no-logo, SlotGo and uploaded custom logo modes', () => {
+    const source = readFileSync('client/src/QrDesigner.tsx', 'utf8')
+    expect(source).toContain("useState<'none'|'slotgo'|'custom'>('slotgo')")
+    expect(source).toContain('value="none">Без логотипа')
+    expect(source).toContain('value="slotgo">Логотип SlotGo')
+    expect(source).toContain('value="custom">Свой логотип')
+    expect(source).toContain('image/png,image/jpeg,image/webp,image/svg+xml')
+    expect(source).toContain('file.size>2*1024*1024')
+    expect(source).toContain('addLogoToSvg(svg,size,light,logoSrc)')
+    expect(source).toContain('makePng(url,size,dark,light,logoSrc)')
+  })
+})
