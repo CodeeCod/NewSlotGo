@@ -376,6 +376,7 @@ npm run db:backup
 ## Полезные ссылки
 
 - [Репозиторий SlotGo](https://github.com/CodeeCod/NewSlotGo)
+- [Статистика и отчёты](docs/REPORTS.md)
 - [Яндекс OAuth](https://oauth.yandex.ru/)
 - [Документация Amvera: Node.js](https://amvera.ru/doc_nodejs)
 - [Документация Amvera: постоянное хранилище](https://docs.amvera.ru/applications/storage.html)
