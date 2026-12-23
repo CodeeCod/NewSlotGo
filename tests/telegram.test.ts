@@ -187,6 +187,50 @@ test('outgoing Telegram messages log attempts and success without storing messag
   db.close()
 })
 
+test('help command lists role-aware Telegram bot commands', async () => {
+  const { db, service, sent } = setup()
+  await service.handleUpdate({ message: { text: '/help', chat: { id: 9401 }, from: { id: 9401 } } }, 1_000)
+  assert.match(sent[0].text, /\/today/)
+  assert.match(sent[0].text, /\/tomorrow/)
+  assert.match(sent[0].text, /\/next/)
+  assert.match(sent[0].text, /\/stop/)
+  db.close()
+})
+
+test('owner /today command lists organization bookings including client phone', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueTeamLink(7, 'owner', undefined, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9402 }, from: { id: 9402 } } }, 2_000)
+  await service.handleUpdate({ message: { text: '/today', chat: { id: 9402 }, from: { id: 9402 } } }, Date.UTC(2027, 0, 1, 21))
+  assert.match(sent[sent.length - 1].text, /Клиент/)
+  assert.match(sent[sent.length - 1].text, /Телефон: \+7 999 123-45-67/)
+  assert.match(sent[sent.length - 1].text, /Консультация/)
+  db.close()
+})
+
+test('staff /today command hides client phone', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueTeamLink(7, 'staff', 1, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9403 }, from: { id: 9403 } } }, 2_000)
+  await service.handleUpdate({ message: { text: '/today', chat: { id: 9403 }, from: { id: 9403 } } }, Date.UTC(2027, 0, 1, 21))
+  assert.match(sent[sent.length - 1].text, /Клиент/)
+  assert.doesNotMatch(sent[sent.length - 1].text, /Телефон:/)
+  db.close()
+})
+
+test('client /next lists only the appointment linked to their phone', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9404 }, from: { id: 9404 } } }, 2_000)
+  await service.handleUpdate({ message: { text: '/next', chat: { id: 9404 }, from: { id: 9404 } } }, Date.UTC(2027, 0, 1, 21))
+  assert.match(sent[sent.length - 1].text, /Тестовая организация/)
+  assert.match(sent[sent.length - 1].text, /Консультация/)
+  db.close()
+})
+
 test('incoming Telegram updates are durably queued and deduplicated by update_id', async () => {
   const { db, service } = setup()
   const update = { update_id: 812345, message: { text: '/help', chat: { id: 9001 }, from: { id: 9001 } } }
