@@ -666,7 +666,7 @@ export function createTelegramClientService(
   }
 
   return { issueLink, handleUpdate, enqueueIncoming, processIncoming, drainIncoming, notifyAppointment, processPending, drain, start, getSettings: readSettings, saveSettings, logEvent,
-    issueTeamLink, getTeamSettings, saveTeamSettings, notifyTeamAppointment }
+    issueTeamLink, getTeamSettings, saveTeamSettings, notifyTeamAppointment, processTeamPending }
 }
 
 export type TelegramWebhookInfo = {
