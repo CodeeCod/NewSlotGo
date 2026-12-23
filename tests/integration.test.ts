@@ -278,10 +278,16 @@ test('owner registration, authentication, workspace and public booking flow', as
     const analyticsDay = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const trackedPage = await api(`/api/book/${slug}?sg_source=qr&sg_qr=staff&branch=${branchId}&staff=${staffId}&sg_sid=${analyticsSession}`);
     assert.equal(trackedPage.status, 200);
+    const repeatedPage = await api(`/api/book/${slug}?sg_source=qr&sg_qr=staff&branch=${branchId}&staff=${staffId}&sg_sid=${analyticsSession}`);
+    assert.equal(repeatedPage.status, 200);
     const started = await api(`/api/book/${slug}/analytics`, json({
       event: 'booking_start', sessionId: analyticsSession, attribution,
     }));
     assert.equal(started.status, 200);
+    const repeatedStart = await api(`/api/book/${slug}/analytics`, json({
+      event: 'booking_start', sessionId: analyticsSession, attribution,
+    }));
+    assert.equal(repeatedStart.status, 200);
 
     const payload = {
       day: appointmentDay, staff: staffId, service: service.id,
