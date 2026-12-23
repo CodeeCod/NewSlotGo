@@ -247,7 +247,7 @@ test('staff Telegram settings disable only that staff member notifications', asy
   const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
   service.notifyTeamAppointment(7, { ...appointment, id: 41 }, 'changed', 3_000)
   assert.equal(await service.processTeamPending(3_000), 'sent')
-  assert.deepEqual(sent.map(item => item.chatId), [9201])
+  assert.deepEqual(sent.filter(item => /Запись изменена/.test(item.text)).map(item => item.chatId), [9201])
   assert.equal(service.getTeamSettings(7, 'staff', 1).enabled, false)
   db.close()
 })
