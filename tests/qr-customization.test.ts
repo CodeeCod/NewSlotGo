@@ -30,13 +30,13 @@ test('branch and employee QR URLs retain their booking scope',()=>{
 
 test('SVG QR can contain a self-contained SlotGo logo overlay',async()=>{
  const svg=await QRCode.toString(url,{type:'svg',width:900,margin:4,errorCorrectionLevel:'H'})
- const viewBox=svg.match(/viewBox="0 0 ([\\d.]+) ([\\d.]+)"/)
+ const viewBox=svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/)
  assert.ok(viewBox,'QR SVG exposes a viewBox for a resolution-independent overlay')
  const width=Number(viewBox[1]),height=Number(viewBox[2]),base=Math.min(width,height)
  const plate=base*.25,logo=base*.18,x=(width-plate)/2,y=(height-plate)/2
  const mark='data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3C%2Fsvg%3E'
  const overlay='<rect x="'+x+'" y="'+y+'" width="'+plate+'" height="'+plate+'" fill="#FFFFFF"/><image href="'+mark+'" x="'+((width-logo)/2)+'" y="'+((height-logo)/2)+'" width="'+logo+'" height="'+logo+'"/>'
- const branded=svg.replace(/(<svg\\b[^>]*>)/,'$1'+overlay)
- assert.match(branded,/<image href="data:image\\/svg\\+xml/)
+ const branded=svg.replace(/(<svg\b[^>]*>)/,'$1'+overlay)
+ assert.match(branded,/<image href="data:image\/svg\+xml/)
  assert.match(branded,/<rect x=/)
 })
