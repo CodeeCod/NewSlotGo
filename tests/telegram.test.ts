@@ -224,7 +224,7 @@ test('owner and staff can connect separately and receive only their authorized b
   assert.deepEqual(service.getTeamSettings(7, 'owner'), { enabled: true, linked: true, configured: true, role: 'owner' })
   assert.deepEqual(service.getTeamSettings(7, 'staff', 1), { enabled: true, linked: true, configured: true, role: 'staff' })
   const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
-  service.notifyTeamAppointment(7, { ...appointment, id: 41 }, 'created')
+  service.notifyTeamAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
   assert.equal(await service.processTeamPending(3_000), 'sent')
   assert.equal(await service.processTeamPending(3_001), 'sent')
   assert.deepEqual(sent.slice(-2).map(item => item.chatId).sort(), [9101, 9102])
@@ -245,7 +245,7 @@ test('staff Telegram settings disable only that staff member notifications', asy
   }
   service.saveTeamSettings(7, 'staff', 1, false)
   const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
-  service.notifyTeamAppointment(7, { ...appointment, id: 41 }, 'changed')
+  service.notifyTeamAppointment(7, { ...appointment, id: 41 }, 'changed', 3_000)
   assert.equal(await service.processTeamPending(3_000), 'sent')
   assert.deepEqual(sent.map(item => item.chatId), [9201])
   assert.equal(service.getTeamSettings(7, 'staff', 1).enabled, false)
