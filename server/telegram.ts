@@ -579,6 +579,7 @@ export function createTelegramClientService(
     }
     const token = randomBytes(18).toString('base64url')
     const expires = now + 5 * 60_000
+    db.prepare('DELETE FROM telegram_pending_actions WHERE expires<=?').run(now)
     db.prepare('DELETE FROM telegram_pending_actions WHERE chat_id=?').run(String(chatId))
     db.prepare('INSERT INTO telegram_pending_actions(token_hash,chat_id,account,appointment_id,action,payload,expected_hash,expires,created) VALUES(?,?,?,?,?,?,?,?,?)')
       .run(hash(token), String(chatId), authorized.account, appointmentId, action, JSON.stringify(payload), hash(JSON.stringify(authorized.appointment)), expires, now)
