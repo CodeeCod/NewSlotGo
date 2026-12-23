@@ -10,6 +10,7 @@ function response() {
   let body: unknown
   const res = {
     headers,
+    locals: {} as Record<string, unknown>,
     setHeader(name: string, value: string) { headers.set(name.toLowerCase(), value); return this },
     removeHeader(name: string) { headers.delete(name.toLowerCase()); return this },
     status(code: number) { statusCode = code; return this },
@@ -51,20 +52,34 @@ test('rate limit counters are isolated between middleware policies', () => {
   assert.equal(nextCalls, 4)
 })
 
+test('CSP issues a per-response nonce and only whitelists the required Yandex Metrika origin', () => {
+  const first = response()
+  const second = response()
+  const next = () => {}
+  securityHeaders()(request('198.51.100.42'), first as unknown as Response, next)
+  securityHeaders()(request('198.51.100.43'), second as unknown as Response, next)
+
+  const nonce = String(first.locals.cspNonce || '')
+  const policy = first.headers.get('content-security-policy') || ''
+  assert.match(nonce, /^[A-Za-z0-9+/]{20,}={0,2}$/)
+  assert.match(policy, new RegExp(`script-src 'self' 'nonce-${nonce.replace(/[.*+?^${}()|[\]\\\\]/g, '\\\\$&')}' https://mc\\.yandex\\.ru`))
+  assert.match(policy, /script-src-attr 'none'/)
+  assert.match(policy, /connect-src 'self' https:\/\/mc\.yandex\.ru https:\/\/mc\.yandex\.com/)
+  assert.doesNotMatch(policy, /script-src[^;]*unsafe-inline/)
+  assert.notEqual(first.locals.cspNonce, second.locals.cspNonce)
+})
+
 test('security headers are applied and framework fingerprint is removed', () => {
-  const headers = new Map<string, string>([['x-powered-by', 'Express']])
-  const res = {
-    setHeader(name: string, value: string) { headers.set(name.toLowerCase(), value) },
-    removeHeader(name: string) { headers.delete(name.toLowerCase()) },
-  }
+  const res = response()
+  const headers = res.headers
+  headers.set('x-powered-by', 'Express')
   let continued = false
-  securityHeaders()(request('198.51.100.42'), res as unknown as Response, () => { continued = true })
+  securityHeaders()(request('198.51.100.44'), res as unknown as Response, () => { continued = true })
 
   assert.equal(continued, true)
   assert.equal(headers.get('x-frame-options'), 'DENY')
   assert.equal(headers.get('x-content-type-options'), 'nosniff')
   assert.equal(headers.get('referrer-policy'), 'strict-origin-when-cross-origin')
-  assert.match(headers.get('content-security-policy') || '', /script-src 'self'/)
   assert.match(headers.get('content-security-policy') || '', /frame-ancestors 'none'/)
   assert.match(headers.get('content-security-policy') || '', /object-src 'none'/)
   assert.equal(headers.get('cross-origin-opener-policy'), 'same-origin')
@@ -72,14 +87,9 @@ test('security headers are applied and framework fingerprint is removed', () => 
   assert.equal(headers.has('x-powered-by'), false)
 })
 
-
 test('HSTS is emitted only for requests Express identifies as HTTPS', () => {
-  const headers = new Map<string, string>()
-  const res = {
-    setHeader(name: string, value: string) { headers.set(name.toLowerCase(), value) },
-    removeHeader(name: string) { headers.delete(name.toLowerCase()) },
-  }
-  const req = { ip: '198.51.100.43', secure: true, socket: {} } as unknown as Request
+  const res = response()
+  const req = { ip: '198.51.100.45', secure: true, socket: {} } as unknown as Request
   securityHeaders()(req, res as unknown as Response, () => {})
-  assert.equal(headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains')
+  assert.equal(res.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains')
 })
