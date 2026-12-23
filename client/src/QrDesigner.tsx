@@ -27,7 +27,7 @@ async function makePng(url:string,size:number,dark:string,light:string,withLogo:
  return canvas.toDataURL('image/png')
 }
 function addLogoToSvg(svg:string,size:number,light:string){
- const viewBox=svg.match(/viewBox="0 0 ([\\d.]+) ([\\d.]+)"/)
+ const viewBox=svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/)
  const width=Number(viewBox?.[1]||size),height=Number(viewBox?.[2]||size),base=Math.min(width,height)
  const plate=base*.25,logo=base*.18,x=(width-plate)/2,y=(height-plate)/2,r=base*.035
  const overlay='<rect x="'+x+'" y="'+y+'" width="'+plate+'" height="'+plate+'" rx="'+r+'" fill="'+light+'"/><image href="'+logoData+'" x="'+((width-logo)/2)+'" y="'+((height-logo)/2)+'" width="'+logo+'" height="'+logo+'"/>'
