@@ -114,7 +114,7 @@ export function createTelegramClientService(
     const safeCategory = ['incoming','outgoing','webhook','link'].includes(category) ? category : 'system'
     const safeStatus = ['received','success','error','expired','reused','attempt'].includes(status) ? status : 'received'
     const safeEvent = event.replace(/[^a-z0-9_:-]/gi, '').slice(0, 64) || 'event'
-    const safeMessage = message ? message.replace(/[\\r\\n\\t]/g, ' ').slice(0, 240) : null
+    const safeMessage = message ? message.replace(/[\r\n\t]/g, ' ').slice(0, 240) : null
     db.prepare('INSERT INTO telegram_event_logs(category,event,status,message,created_at) VALUES(?,?,?,?,?)').run(safeCategory,safeEvent,safeStatus,safeMessage,now)
     db.prepare('DELETE FROM telegram_event_logs WHERE created_at<? OR id NOT IN (SELECT id FROM telegram_event_logs ORDER BY id DESC LIMIT 5000)').run(now - 30 * 24 * 60 * 60_000)
   }
@@ -254,7 +254,7 @@ export function createTelegramClientService(
     const text = message?.text?.trim() || ''
     if (!Number.isSafeInteger(chatId) || !Number.isSafeInteger(fromId) || fromId !== chatId ||
         (message?.chat?.type && message.chat.type !== 'private') || !text.startsWith('/')) return
-    const command = text.match(/^\\/([a-z0-9_]+)/i)?.[1]?.toLowerCase() || 'unknown'
+    const command = text.match(/^\/([a-z0-9_]+)/i)?.[1]?.toLowerCase() || 'unknown'
     logEvent('incoming', command, 'received')
 
     if (/^\/(?:stop|unsubscribe)(?:@\w+)?(?:\s|$)/i.test(text)) {
@@ -277,14 +277,14 @@ export function createTelegramClientService(
         } | undefined
 
       if (!token || token.expires < now) {
-        await sendMessage(chatId!, 'Ссылка подключения устарела. Откройте страницу записи SlotGo и запросите новую ссылку.')
+        await trackedSendMessage(chatId!, 'Ссылка подключения устарела. Откройте страницу записи SlotGo и запросите новую ссылку.')
         return
       }
       if (token.used_at !== null) {
         if (token.used_chat_id === String(chatId)) {
-          await sendMessage(chatId!, 'Telegram уже подключён. Вы будете получать уведомления о записях этой организации. Для отключения отправьте /stop.')
+          await trackedSendMessage(chatId!, 'Telegram уже подключён. Вы будете получать уведомления о записях этой организации. Для отключения отправьте /stop.')
         } else {
-          await sendMessage(chatId!, 'Эта ссылка уже использована. Запросите новую ссылку на странице записи.')
+          await trackedSendMessage(chatId!, 'Эта ссылка уже использована. Запросите новую ссылку на странице записи.')
         }
         return
       }
@@ -296,7 +296,7 @@ export function createTelegramClientService(
         if (appointmentRow) appointment = { ...JSON.parse(appointmentRow.details), id: token.appointment_id } as Appointment
       } catch {}
       if (!appointment || digits(appointment.phone) !== digits(token.phone)) {
-        await sendMessage(chatId!, 'Не удалось подтвердить запись. Запросите новую ссылку на странице записи.')
+        await trackedSendMessage(chatId!, 'Не удалось подтвердить запись. Запросите новую ссылку на странице записи.')
         return
       }
 
@@ -320,10 +320,10 @@ export function createTelegramClientService(
       }).immediate()
 
       if (!result) {
-        await sendMessage(chatId!, 'Ссылка уже использована или устарела. Запросите новую на странице записи.')
+        await trackedSendMessage(chatId!, 'Ссылка уже использована или устарела. Запросите новую на странице записи.')
         return
       }
-      await sendMessage(chatId!, 'Готово! Telegram подключён для уведомлений о записях этой организации. Подключение добровольное; отключить уведомления можно командой /stop.')
+      await trackedSendMessage(chatId!, 'Готово! Telegram подключён для уведомлений о записях этой организации. Подключение добровольное; отключить уведомления можно командой /stop.')
       const future = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(token.account) as { id: number; details: string }[]
       for (const row of future) {
         try {
@@ -334,7 +334,7 @@ export function createTelegramClientService(
       return
     }
 
-    await sendMessage(chatId!, 'Чтобы подключить уведомления SlotGo, откройте ссылку подключения на странице вашей записи. Команда /stop отключает уведомления.')
+    await trackedSendMessage(chatId!, 'Чтобы подключить уведомления SlotGo, откройте ссылку подключения на странице вашей записи. Команда /stop отключает уведомления.')
   }
 
   async function processPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy'> {
