@@ -20,6 +20,12 @@ export function hasOption(account:number,option:string,c=pricing()):boolean{
  const plan=assignedPlan(account,c)
  return Array.isArray(plan?.options)&&plan.options.includes(option)
 }
+export function activeEmployeeCount(account:number):number{
+ const rows=sql.prepare('SELECT profile FROM members WHERE account=?').all(account) as {profile:string}[]
+ let count=0
+ for(const row of rows){try{if(JSON.parse(row.profile)?.active===true)count++}catch{}}
+ return count
+}
 const id=z.string().regex(/^[a-z0-9-]{1,50}$/)
 const title=z.string().trim().min(1)
 const schema=z.object({
@@ -48,6 +54,17 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
   if(c.plans.some(p=>!unique(p.options)||p.options.some(k=>!c.options.some(o=>o.id===k)))){
    res.status(400).send('Проверьте набор опций.');return
   }
+  const organizations=sql.prepare("SELECT owners.id AS account,COALESCE(subscriptions.plan,'start') AS plan FROM owners LEFT JOIN subscriptions ON subscriptions.account=owners.id").all() as {account:number,plan:string}[]
+  for(const organization of organizations){
+   const target=c.plans.find(p=>p.id===organization.plan)
+   if(target?.limit){
+    const active=activeEmployeeCount(organization.account)
+    if(active>target.limit){
+     res.status(409).send('Нельзя уменьшить лимит тарифа «'+target.name+'»: у организации № '+organization.account+' активно сотрудников '+active+', новый лимит — '+target.limit+'. Сначала сократите активную команду.')
+     return
+    }
+   }
+  }
   c.revision++
   sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(c))
   audit('Обновлены тарифы и опции','Версия '+c.revision)
@@ -58,6 +75,11 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
   const p=pricing().plans.find(x=>x.id===plan&&x.status==='active')
   if(!p||!Number.isSafeInteger(account)||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)){
    res.status(400).send('Выберите доступный тариф и организацию.');return
+  }
+  const active=activeEmployeeCount(account)
+  if(p.limit&&active>p.limit){
+   res.status(409).send('Нельзя назначить тариф «'+p.name+'»: у организации активно сотрудников '+active+', лимит тарифа — '+p.limit+'. Сначала сократите активную команду.')
+   return
   }
   assign(account,p.id)
   audit('Изменён тариф','№ '+account+' · '+p.name)
