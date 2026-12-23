@@ -173,7 +173,6 @@ export function createTelegramClientService(
     }
     if (!linkedClient(account, appointment.phone)) return
     enqueue(event, account, appointment, now, appointment.id + ':' + event + ':' + now, now)
-    void drain()
   }
 
   async function handleUpdate(update: TelegramUpdate, now = Date.now()) {
@@ -247,7 +246,6 @@ export function createTelegramClientService(
         return
       }
       await sendMessage(chatId!, 'Готово! Telegram подключён для уведомлений о записях этой организации. Подключение добровольное; отключить уведомления можно командой /stop.')
-      notifyAppointment(token.account, appointment, 'created', now)
       const future = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(token.account) as { id: number; details: string }[]
       for (const row of future) {
         try {
@@ -255,7 +253,6 @@ export function createTelegramClientService(
           if (digits(item.phone) === digits(token.phone) && startTimestamp(item) > now) scheduleReminders(token.account, item, now)
         } catch {}
       }
-      void drain()
       return
     }
 
