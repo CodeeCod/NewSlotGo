@@ -21,6 +21,8 @@ export function hasOption(account:number,option:string,c=pricing()):boolean{
  return Array.isArray(plan?.options)&&plan.options.includes(option)
 }
 export function activeEmployeeCount(account:number):number{
+ const table=sql.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='members'").get()
+ if(!table)return 0
  const rows=sql.prepare('SELECT profile FROM members WHERE account=?').all(account) as {profile:string}[]
  let count=0
  for(const row of rows){try{if(JSON.parse(row.profile)?.active===true)count++}catch{}}
