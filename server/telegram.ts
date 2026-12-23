@@ -1034,13 +1034,38 @@ export function createTelegramClientService(
     }
   }
 
+  function getDiagnostics(now = Date.now()) {
+    const incoming = db.prepare('SELECT count(*) AS count, min(received_at) AS oldest FROM telegram_incoming_updates')
+      .get() as { count: number; oldest: number | null }
+    const incomingDue = (db.prepare('SELECT count(*) AS count FROM telegram_incoming_updates WHERE next_attempt<=?')
+      .get(now) as { count: number }).count
+    const clientOutbox = (db.prepare('SELECT count(*) AS count FROM telegram_notification_outbox')
+      .get() as { count: number }).count
+    const clientDue = (db.prepare('SELECT count(*) AS count FROM telegram_notification_outbox WHERE due_at<=? AND next_attempt<=?')
+      .get(now, now) as { count: number }).count
+    const teamOutbox = (db.prepare('SELECT count(*) AS count FROM telegram_team_notification_outbox')
+      .get() as { count: number }).count
+    const teamDue = (db.prepare('SELECT count(*) AS count FROM telegram_team_notification_outbox WHERE due_at<=? AND next_attempt<=?')
+      .get(now, now) as { count: number }).count
+    return {
+      incoming: { pending: incoming.count, due: incomingDue, oldestReceivedAt: incoming.oldest,
+        oldestAgeMs: incoming.oldest === null ? 0 : Math.max(0, now - incoming.oldest) },
+      notifications: { pending: clientOutbox + teamOutbox, due: clientDue + teamDue,
+        clientPending: clientOutbox, teamPending: teamOutbox },
+      workers: { incomingBusy: incomingDraining, clientBusy: draining, teamBusy: teamDraining },
+    }
+  }
+
   function start(intervalMs = 15_000) {
+    // Drain persisted work immediately after process startup, then keep polling.
+    void drain()
+    void drainIncoming()
     const timer = setInterval(() => { void drain(); void drainIncoming() }, intervalMs)
     timer.unref()
     return timer
   }
 
-  return { issueLink, handleUpdate, enqueueIncoming, processIncoming, drainIncoming, notifyAppointment, processPending, drain, start, getSettings: readSettings, saveSettings, logEvent,
+  return { issueLink, handleUpdate, enqueueIncoming, processIncoming, drainIncoming, notifyAppointment, processPending, drain, start, getDiagnostics, getSettings: readSettings, saveSettings, logEvent,
     issueTeamLink, getTeamSettings, saveTeamSettings, notifyTeamAppointment, processTeamPending }
 }
 
@@ -1131,6 +1156,8 @@ export function telegramRoutes(
     await telegramApi(token, 'setWebhook', {
       url: publicSite.url.replace(/\/$/, '') + '/api/telegram/webhook',
       secret_token: secret,
+      // Keep concurrent webhook deliveries conservative for a single Amvera instance.
+      max_connections: 10,
       allowed_updates: ['message'],
     })
     await registerBotCommands(token)
@@ -1273,6 +1300,10 @@ export function telegramRoutes(
     config.webhookSecret = undefined
     audit('Интеграция Telegram отключена и настройки удалены')
     res.json({ ok: true })
+  })
+
+  app.get('/api/admin/telegram/queue-status', (_req, res) => {
+    res.json(service.getDiagnostics())
   })
 
   app.get('/api/admin/telegram/logs', (req, res) => {
