@@ -21,7 +21,7 @@ function TelegramSettings({token}:{token:string}){
  async function save(event:FormEvent){event.preventDefault();if(!settings||busy)return;setBusy(true);setNotice('');try{setSettings(await request('private/telegram-notifications',token,settings));setNotice('Настройки сохранены.')}catch(error:any){setNotice(error.message||'Не удалось сохранить настройки.')}finally{setBusy(false)}}
  if(!settings)return <article className="settingsCard"><h2>Уведомления клиентам в Telegram</h2><p>{notice||'Загрузка настроек…'}</p></article>
  return <article className="settingsCard"><div className="settingsHeading"><div><h2>Уведомления клиентам в Telegram</h2><p>Единый бот SlotGo. Клиент подключает его самостоятельно после записи; Telegram не обязателен.</p></div></div>
- {!settings.configured&&<p role="status">Бот ещё не настроен на сервере. После добавления токена и имени бота клиентам станет доступна добровольная привязка.</p>}
+ {!settings.configured&&<p role="status">Бот ещё не настроен на сервере. После добавления токена, имени бота и секрета webhook клиентам станет доступна добровольная привязка.</p>}
  <form onSubmit={save}>
   <label><input type="checkbox" checked={settings.enabled} onChange={e=>setSettings({...settings,enabled:e.target.checked})}/> Включить Telegram-уведомления для организации</label>
   <label><input type="checkbox" checked={settings.confirmations} disabled={!settings.enabled} onChange={e=>setSettings({...settings,confirmations:e.target.checked})}/> Подтверждение записи, перенос и отмена</label>
