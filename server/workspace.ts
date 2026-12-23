@@ -100,6 +100,56 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   }
   res.json(rows)
  })
+ app.get('/api/private/report',(req,res)=>{
+  const id=res.locals.id
+  if(!hasOption(id,'reports')){res.status(403).send('Подробные отчёты не входят в тариф.');return}
+  const parsed=z.object({
+   from:z.string().date(),to:z.string().date(),
+   branch:z.coerce.number().int().min(-1).optional().default(-1),
+   staff:z.coerce.number().int().positive().optional(),
+   service:z.coerce.number().int().nonnegative().optional()
+  }).safeParse(req.query)
+  if(!parsed.success){res.status(400).send('Проверьте параметры отчёта.');return}
+  const {from,to,branch,staff,service}=parsed.data
+  if(to<from||Date.parse(to)-Date.parse(from)>365*86400000){res.status(400).send('Выберите период от 1 до 366 дней.');return}
+  const biz=res.locals.biz,items=catalog(id,biz),people=team(id),locations=branches(id)
+  const source=visits(id).filter(v=>v.day>=from&&v.day<=to&&
+   (branch<0||(v.branch??0)===branch)&&
+   (staff===undefined||v.staff===staff)&&
+   (service===undefined||v.service===service))
+  const daily=new Map<string,{day:string,count:number,minutes:number,amount:number}>()
+  for(let day=from;day<=to;day=shift(day,1)){daily.set(day,{day,count:0,minutes:0,amount:0});if(day===to)break}
+  const serviceMap=new Map<number,{service:number,name:string,count:number,minutes:number,amount:number}>()
+  const staffMap=new Map<number,{staff:number,name:string,branch:number,count:number,minutes:number,amount:number}>()
+  const branchMap=new Map<number,{branch:number,name:string,count:number,minutes:number,amount:number}>()
+  let totalMinutes=0,totalAmount=0
+  const records=source.flatMap(v=>{
+   const item=items[v.service],person=people.find(e=>e.id===v.staff)
+   if(!item||!person)return []
+   const minutes=item.minutes,amount=item.price,branchId=v.branch??person.branch??0
+   const day=daily.get(v.day)!
+   day.count++;day.minutes+=minutes;day.amount+=amount
+   totalMinutes+=minutes;totalAmount+=amount
+   const sv=serviceMap.get(v.service)||{service:v.service,name:item.name,count:0,minutes:0,amount:0}
+   sv.count++;sv.minutes+=minutes;sv.amount+=amount;serviceMap.set(v.service,sv)
+   const st=staffMap.get(v.staff)||{staff:v.staff,name:person.name,branch:branchId,count:0,minutes:0,amount:0}
+   st.count++;st.minutes+=minutes;st.amount+=amount;staffMap.set(v.staff,st)
+   const location=locations.find(b=>b.id===branchId)
+   const br=branchMap.get(branchId)||{branch:branchId,name:location?.name||'Филиал',count:0,minutes:0,amount:0}
+   br.count++;br.minutes+=minutes;br.amount+=amount;branchMap.set(branchId,br)
+   return [{id:v.id,day:v.day,start:v.start,service:item.name,staff:person.name,branch:location?.name||'Филиал',minutes,amount}]
+  }).sort((a,b)=>a.day.localeCompare(b.day)||a.start-b.start||a.id-b.id)
+  const totalCount=records.length
+  res.json({
+   period:{from,to},filters:{branch,staff:staff??null,service:service??null},
+   totals:{count:totalCount,minutes:totalMinutes,amount:totalAmount,average:totalCount?Math.round(totalAmount/totalCount):0},
+   daily:Array.from(daily.values()),
+   services:Array.from(serviceMap.values()).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'ru')),
+   staff:Array.from(staffMap.values()).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'ru')),
+   branches:Array.from(branchMap.values()).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'ru')),
+   records
+  })
+ })
  app.post('/api/private/access',async(req,res)=>{
   const {id}=res.locals
   const p=z.discriminatedUnion('action',[z.object({action:z.literal('invite'),staff:staffId,email}),z.object({action:z.literal('revoke'),staff:staffId})]).safeParse(req.body)
