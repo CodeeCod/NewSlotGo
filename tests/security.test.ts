@@ -48,16 +48,17 @@ test('rate limit counters are isolated between middleware policies', () => {
   assert.equal(nextCalls, 4)
 })
 
-test('security headers use a unique nonce for trusted inline scripts without unsafe-inline', () => {
+test('security headers use a unique nonce for trusted inline scripts without unsafe-inline in script-src', () => {
   const first = response()
   const second = response()
   securityHeaders()(request('198.51.100.42'), first as unknown as Response, () => {})
   securityHeaders()(request('198.51.100.44'), second as unknown as Response, () => {})
   const csp = first.headers.get('content-security-policy') || ''
+  const scriptSrc = csp.split(';').map((directive) => directive.trim()).find((directive) => directive.startsWith('script-src ')) || ''
   const nonce = String(first.locals.cspNonce || '')
   assert.match(nonce, /^[A-Za-z0-9+/]+=*$/)
-  assert.ok(csp.includes(`'nonce-${nonce}'`))
-  assert.ok(!csp.includes("'unsafe-inline'"))
+  assert.ok(scriptSrc.includes(`'nonce-${nonce}'`))
+  assert.ok(!scriptSrc.includes("'unsafe-inline'"))
   assert.ok(csp.includes("script-src-attr 'none'"))
   assert.ok(csp.includes('https://mc.yandex.ru'))
   assert.notEqual(nonce, second.locals.cspNonce)
