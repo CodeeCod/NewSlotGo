@@ -186,3 +186,28 @@ test('outgoing Telegram messages log attempts and success without storing messag
   assert.ok(rows.every(row => row.message === null))
   db.close()
 })
+
+test('incoming Telegram updates are durably queued and deduplicated by update_id', async () => {
+  const { db, service } = setup()
+  const update = { update_id: 812345, message: { text: '/help', chat: { id: 9001 }, from: { id: 9001 } } }
+  assert.equal(service.enqueueIncoming(update, 10_000), true)
+  assert.equal(service.enqueueIncoming(update, 10_001), false)
+  assert.equal((db.prepare('SELECT count(*) AS count FROM telegram_incoming_updates').get() as any).count, 1)
+  assert.equal(await service.processIncoming(10_002), 'processed')
+  assert.equal((db.prepare('SELECT count(*) AS count FROM telegram_incoming_updates').get() as any).count, 0)
+  db.close()
+})
+
+test('incoming Telegram update failures remain queued for retry', async () => {
+  const { db, service } = setup()
+  const update = { update_id: 812346, message: { text: '/stop', chat: { id: 9002 }, from: { id: 9002 } } }
+  service.enqueueIncoming(update, 20_000)
+  // Force a real processing failure inside handleUpdate without replacing its closure.
+  db.exec('DROP TABLE telegram_client_links')
+  assert.equal(await service.processIncoming(20_001), 'retry')
+  const row = db.prepare('SELECT attempts,next_attempt,last_error FROM telegram_incoming_updates WHERE update_id=?').get(812346) as any
+  assert.equal(row.attempts, 1)
+  assert.match(row.last_error, /telegram_client_links/)
+  assert.ok(row.next_attempt > 20_001)
+  db.close()
+})
