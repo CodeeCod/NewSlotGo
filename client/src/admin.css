@@ -97,3 +97,38 @@
 .haskimailRequest .row{align-items:center;gap:12px;flex-wrap:wrap}
 .haskimailRequest h3{margin:0;font-size:16px}
 .haskimailRequest pre{margin:12px 0 0;padding:16px;max-height:520px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f6fa;border:1px solid var(--line);border-radius:10px;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+
+
+.networkDiagnostics{display:grid;gap:18px;margin-top:22px;min-width:0}
+.diagnosticsIntro{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px;background:#fff;border:1px solid var(--line);border-radius:14px}
+.diagnosticsIntro h2,.diagnosticsTargets h2,.diagnosticsAdd h2,.diagnosticsHistory h2{margin:0;font-size:17px}
+.diagnosticsIntro p,.diagnosticsAdd>small,.diagnosticsNote{color:var(--gray);line-height:1.55}
+.diagnosticsIntro p{margin:8px 0 0;max-width:680px}
+.diagnosticsIntro button{flex:none}
+.diagnosticsLast{margin:0;color:var(--gray);font-size:13px}
+.diagnosticsTargets,.diagnosticsAdd,.diagnosticsHistory{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;min-width:0}
+.diagnosticsTargets>.row{justify-content:space-between;gap:10px;flex-wrap:wrap}
+.diagnosticItem{display:grid;grid-template-columns:minmax(180px,1.3fr) minmax(180px,1fr) minmax(140px,.8fr) auto;gap:16px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line)}
+.diagnosticItem:last-child{border-bottom:0}
+.diagnosticStatus{display:flex;align-items:center;gap:10px;min-width:0}
+.diagnosticStatus>div{min-width:0}
+.diagnosticStatus b,.diagnosticStatus small,.diagnosticOutcome small{display:block;overflow-wrap:anywhere}
+.diagnosticStatus small,.diagnosticOutcome small{font-size:12px;color:var(--gray);margin-top:4px}
+.diagnosticDot{width:10px;height:10px;flex:none;border-radius:50%;background:#a2a8b5}
+.diagnosticDot.online{background:#15966c}.diagnosticDot.degraded{background:#d58b23}.diagnosticDot.offline{background:#c44747}
+.diagnosticMetrics{display:flex;gap:20px}
+.diagnosticMetrics span{display:grid;gap:3px}
+.diagnosticMetrics b{font-size:14px;font-variant-numeric:tabular-nums}
+.diagnosticMetrics small{font-size:11px;color:var(--gray)}
+.diagnosticOutcome .good{color:#087653}.diagnosticOutcome .warn{color:#a46b10}.diagnosticOutcome .stopped{color:#b6382f}
+.diagnosticActions{display:flex;gap:6px}
+.diagnosticActions button{padding:8px;min-width:36px}
+.diagnosticsAdd form{display:grid;grid-template-columns:minmax(160px,.8fr) minmax(240px,1.4fr) auto;gap:12px;align-items:end;margin:16px 0 10px}
+.diagnosticsAdd form label{min-width:0}
+.diagnosticsAdd>small{font-size:12px}
+.diagnosticsHistory h2{margin-bottom:14px}
+.diagnosticsNote{display:flex;align-items:center;gap:8px;font-size:12px;margin:0}
+.diagnosticsNote svg{width:17px;flex:none;color:var(--blue)}
+.diagnosticsError{color:#b6382f}
+@media(max-width:900px){.diagnosticItem{grid-template-columns:minmax(0,1fr) auto}.diagnosticMetrics,.diagnosticOutcome{grid-column:1}.diagnosticActions{grid-column:2;grid-row:1}.diagnosticsAdd form{grid-template-columns:1fr 1fr}.diagnosticsAdd form button{grid-column:1/-1}}
+@media(max-width:600px){.diagnosticsIntro{align-items:flex-start;flex-direction:column;padding:16px}.diagnosticsIntro button{width:100%}.diagnosticsTargets,.diagnosticsAdd,.diagnosticsHistory{padding:14px}.diagnosticItem{gap:10px}.diagnosticMetrics{gap:16px}.diagnosticsAdd form{grid-template-columns:1fr}.diagnosticsAdd form button{grid-column:auto}}
