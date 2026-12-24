@@ -156,10 +156,13 @@ export function mailRoutes(app:Express,audit:Log){
    sql.transaction(()=>{
     sql.prepare('INSERT INTO haskimail_webhook_events(event_key,event,message_id,recipient,event_time,payload,created_at) VALUES(?,?,?,?,?,?,?)')
      .run(eventKey,event,messageId,recipient,eventTime,JSON.stringify({event,message_id:messageId,recipient,event_time_utc:eventTime,code:body.code||'',description:body.description||'',error:body.error||'',bounce_category:body.bounce_category||''}),Date.now())
+    const previous=sql.prepare('SELECT last_event_at FROM haskimail_messages WHERE message_id=? AND lower(recipient)=?').get(messageId,recipient) as {last_event_at:string|null}|undefined
+    const currentTime=Date.parse(eventTime)||0,previousTime=Date.parse(previous?.last_event_at||'')||0
+    const isNewer=!previous?.last_event_at||currentTime>=previousTime
     const status=statuses[event]
-    if(status)sql.prepare("UPDATE haskimail_messages SET status=?,delivered_at=CASE WHEN ?='delivered' THEN ? ELSE delivered_at END,last_event_at=? WHERE message_id=? AND lower(recipient)=?")
+    if(status&&isNewer)sql.prepare("UPDATE haskimail_messages SET status=?,delivered_at=CASE WHEN ?='delivered' THEN ? ELSE delivered_at END,last_event_at=? WHERE message_id=? AND lower(recipient)=?")
      .run(status,status,Date.parse(eventTime)||Date.now(),eventTime,messageId,recipient)
-    else sql.prepare('UPDATE haskimail_messages SET last_event_at=? WHERE message_id=? AND lower(recipient)=?').run(eventTime,messageId,recipient)
+    else if(isNewer)sql.prepare('UPDATE haskimail_messages SET last_event_at=? WHERE message_id=? AND lower(recipient)=?').run(eventTime,messageId,recipient)
    }).immediate()
   }catch(error:any){
    if(error?.code==='SQLITE_CONSTRAINT_UNIQUE'){res.status(200).json({ok:true,duplicate:true});return}
