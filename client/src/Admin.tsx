@@ -11,8 +11,8 @@ import {Layers,Crown} from 'lucide-react'
 import {CeoPanel} from './Ceo'
 import {Rates} from './Rates'
 import type {Pricing} from '@shared/plans'
-const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram']
-const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send]
+const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram','Haskimail API']
+const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send,Plug]
 import {Brand} from './Site'
 const brand=<Brand/>
 const msg=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
@@ -92,6 +92,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  {tab===6&&<CeoPanel token={token}/>}
  {tab===7&&<PushAdminPanel token={token}/>}
  {tab===8&&<TelegramAdminPanel token={token}/>}
+ {tab===9&&<HaskimailAdminPanel token={token}/>}
  {tab===4&&<div className="registry log">{data.log.map(l=><div key={l.id}><small>{new Date(l.stamp).toLocaleString('ru',{timeZone:'Europe/Moscow'})} МСК</small><b>{l.event}</b><span>{l.detail}</span></div>)}</div>}
  </main></div>
  {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>
@@ -114,9 +115,9 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  {alert}</article></div>}</div>
 }
 function MailPanel({token}:{token:string}){
- const [config,set]=useState<any>(),[message,tell]=useState(''),[busy,wait]=useState(false),[error,fail]=useState(''),[ask,confirm]=useState('')
+ const [config,set]=useState<any>(),[provider,setProvider]=useState<'smtp'|'haskimail'>('smtp'),[message,tell]=useState(''),[busy,wait]=useState(false),[error,fail]=useState(''),[ask,confirm]=useState('')
  const defaults={host:'',port:465,from:'',user:'',recipient:'',password:'',enabled:false,created:true,changed:true,cancelled:true,register:false}
- async function load(){set({...defaults,...await request('admin/mail',token)})}
+ async function load(){const [mail,p]=await Promise.all([request('admin/mail',token),request('admin/mail-provider',token)]);set({...defaults,...mail});setProvider(p.provider)}
  useEffect(()=>{load().catch(e=>fail(msg(e)))},[])
  function edit(k:string,v:any){set({...config,[k]:v});tell('');fail('')}
  async function action(op:string){
@@ -128,10 +129,12 @@ function MailPanel({token}:{token:string}){
  }catch(e){fail(msg(e))}finally{wait(false)}
  }
  if(!config)return <p>{error||'Загрузка…'}</p>
+ const chooseProvider=async(value:'smtp'|'haskimail')=>{wait(true);fail('');tell('');try{await request('admin/mail-provider',token,{provider:value});setProvider(value);tell('Активный почтовый провайдер изменён.')}catch(e){fail(msg(e))}finally{wait(false)}}
  const input=(k:string,label:string,type='text',placeholder='')=><label>{label}<input type={type} autoComplete={type==='password'?'new-password':'off'} placeholder={placeholder} value={config[k]} onChange={e=>edit(k,e.target.value)}/></label>
  const toggle=(k:string,title:string)=><label key={k} className="switch"><input type="checkbox" checked={config[k]} onChange={e=>edit(k,e.target.checked)}/>{title}</label>
  return <div className="mailSettings">
- <div><h2><Plug/>Почтовый сервер</h2><p>{config.saved?'Подключение сохранено. Оставьте пароль пустым, чтобы не менять его.':'Укажите параметры почтового провайдера. Сохранение проверит доступ без отправки письма.'}</p>
+ <div className="rateAssign"><h2>Активный почтовый провайдер</h2><p>Все системные письма SlotGo — уведомления, восстановление пароля и приглашения сотрудников — отправляются через выбранный канал. Автоматического переключения на другой канал при ошибке нет.</p><label>Использовать для отправки<select value={provider} disabled={busy} onChange={e=>chooseProvider(e.target.value as "smtp"|"haskimail")}><option value="smtp">SMTP</option><option value="haskimail">Haskimail API</option></select></label><p>Настройки SMTP и Haskimail хранятся независимо. Смена активного канала не удаляет параметры другого.</p></div>
+ <div><h2><Plug/>Почтовый сервер SMTP</h2><p>{config.saved?'Подключение сохранено. Оставьте пароль пустым, чтобы не менять его.':'Укажите параметры почтового провайдера. Сохранение проверит доступ без отправки письма.'}</p>
  {input('host','SMTP-сервер','text','smtp.example.com')}
  <label>Порт и шифрование<select value={config.port} onChange={e=>edit('port',+e.target.value)}><option value={465}>465 · TLS</option><option value={587}>587 · STARTTLS</option><option value={2525}>2525 · STARTTLS</option></select></label>
  {input('user','Логин')}{input('password','Пароль приложения','password',config.saved?'Сохранён':'')}{input('from','Адрес отправителя','email')}
