@@ -31,24 +31,31 @@ const allowlist = [
   "zod-validation-error",
 ];
 
+function getBuildVersion(packageVersion: string): string {
+  const commit = process.env.GITHUB_SHA
+    || process.env.AMVERA_GIT_COMMIT
+    || (() => {
+      try {
+        return execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { encoding: "utf8" }).trim();
+      } catch {
+        return "";
+      }
+    })();
+  const buildId = commit ? commit.slice(0, 12) : new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
+  return process.env.SLOTGO_BUILD_VERSION || `${packageVersion}+${buildId}`;
+}
+
 async function buildAll() {
   await rm("dist", { recursive: true, force: true });
+
+  const pkg = JSON.parse(await readFile("package.json", "utf-8"));
+  process.env.SLOTGO_BUILD_VERSION = getBuildVersion(pkg.version || "0.0.0");
+  console.log(`SlotGo build version: ${process.env.SLOTGO_BUILD_VERSION}`);
 
   console.log("building client...");
   await viteBuild();
 
   console.log("building server...");
-  const pkg = JSON.parse(await readFile("package.json", "utf-8"));
-  let revision = process.env.SLOTGO_BUILD_REVISION?.trim();
-  if (!revision) {
-    try {
-      revision = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], { encoding: "utf8" }).trim();
-    } catch {
-      revision = "local";
-    }
-  }
-  process.env.SLOTGO_BUILD_VERSION = `${pkg.version} · ${revision}`;
-  console.log(`SlotGo build: ${process.env.SLOTGO_BUILD_VERSION}`);
   const allDeps = [
     ...Object.keys(pkg.dependencies || {}),
     ...Object.keys(pkg.devDependencies || {}),
