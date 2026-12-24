@@ -1,3 +1,38 @@
+/* The shared application stylesheet gives every <main> a fixed-height
+   horizontal workspace layout. The help page is a normal document, not a
+   dashboard: explicitly opt out of those global main/article/section rules. */
+.helpPage{
+ display:block!important;
+ width:100%;
+ height:auto!important;
+ min-height:100dvh;
+ overflow-x:hidden;
+}
+.helpHeader{
+ height:auto;
+ min-height:68px;
+}
+.helpHeader nav{height:auto}
+.helpContent{
+ display:block;
+ width:min(1040px,100%);
+ min-width:0;
+}
+.helpArticle{
+ display:block;
+ width:100%;
+ max-height:none;
+ min-width:0;
+ overflow:visible;
+ margin:0;
+}
+.helpArticle section{
+ display:block;
+ min-width:0;
+ flex:none;
+}
+.helpArticle section p{padding:0}
+
 .helpPage{min-height:100vh;background:#f7f6fa;color:#24212b;overflow-x:hidden}
 .helpHeader{position:sticky;top:0;z-index:20;min-height:68px;padding:10px max(24px,calc((100% - 1160px)/2));display:flex;align-items:center;justify-content:space-between;gap:20px;background:#fff;border-bottom:1px solid #ece9f1}
 .helpHeader nav{display:flex;align-items:center;gap:22px}
