@@ -5,7 +5,9 @@ import {request as httpRequest} from 'node:http'
 import {request as httpsRequest} from 'node:https'
 import {z} from 'zod'
 import {sql} from './storage'
-import {isPublicDiagnosticAddress,validateDiagnosticUrl} from './diagnostics-security'
+import {createPinnedDiagnosticLookup,isPublicDiagnosticAddress,validateDiagnosticUrl} from './diagnostics-security'
+import {pingDiagnosticAddress} from './diagnostics-ping'
+import {traceDiagnosticAddress} from './diagnostics-traceroute'
 
 sql.exec(`
 CREATE TABLE IF NOT EXISTS diagnostics_targets(
@@ -29,6 +31,11 @@ CREATE TABLE IF NOT EXISTS diagnostics_history(
  stamp INTEGER NOT NULL
 );
 `)
+// Additive migrations keep existing monitoring history databases compatible.
+const diagnosticColumns=sql.prepare('PRAGMA table_info(diagnostics_history)').all() as {name:string}[]
+for(const [name,type] of [['ping_status','TEXT'],['ping_ms','REAL'],['ping_error','TEXT'],['trace_status','TEXT'],['trace_hops','TEXT'],['trace_error','TEXT']] as const){
+ if(!diagnosticColumns.some(column=>column.name===name))sql.exec(`ALTER TABLE diagnostics_history ADD COLUMN ${name} ${type}`)
+}
 
 const defaults = [
  ['SlotGo — основной сайт','https://slotgo.ru/'],
@@ -43,14 +50,20 @@ async function probe(url:URL){
  const hostname=(url.hostname.startsWith('[')&&url.hostname.endsWith(']')?url.hostname.slice(1,-1):url.hostname)
  let dnsMs:number|null=null
  let tlsValidTo:string|null=null
+ let pingResult={pingStatus:'unavailable' as 'online'|'no_response'|'unavailable',pingMs:null as number|null,pingError:'DNS ещё не выполнен.' as string|null}
+ let traceResult={traceStatus:'unavailable' as 'complete'|'partial'|'unavailable',traceHops:[] as {hop:number,address:string|null,latencyMs:number|null}[],traceError:'DNS ещё не выполнен.' as string|null}
  try{
   const dnsStart=Date.now()
   const records=isIP(hostname)?[{address:hostname,family:isIP(hostname)}]:await lookup(hostname,{all:true,verbatim:true})
   dnsMs=Date.now()-dnsStart
-  if(!records.length||records.some(r=>!isPublicDiagnosticAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
+  if(!Array.isArray(records)||!records.length)throw new Error('DNS не вернул IP-адрес для проверки.')
+  if(records.some(r=>typeof r?.address!=='string'||!isPublicDiagnosticAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
+  pingResult=await pingDiagnosticAddress(records[0].address)
+  traceResult=await traceDiagnosticAddress(records[0].address)
+  const pinnedLookup=createPinnedDiagnosticLookup(records.map(record=>({address:record.address,family:isIP(record.address) as 4|6})))
   const transport:any=url.protocol==='https:'?httpsRequest:httpRequest
   const result=await new Promise<{status:number,tlsValidTo:string|null}>((resolve,reject)=>{
-   const req=transport(url,{method:'GET',headers:{'user-agent':'SlotGo-Network-Diagnostics/1.0','range':'bytes=0-0'},timeout:8000,lookup:((_hostname:string,_options:any,callback:any)=>callback(null,records[0].address,records[0].family)) as any},(res:import('node:http').IncomingMessage)=>{
+   const req=transport(url,{method:'GET',headers:{'user-agent':'SlotGo-Network-Diagnostics/1.0','range':'bytes=0-0'},timeout:8000,lookup:pinnedLookup as any},(res:import('node:http').IncomingMessage)=>{
     const cert=url.protocol==='https:'?(res.socket as any).getPeerCertificate?.():null
     const validTo=cert?.valid_to||null
     res.destroy()
@@ -61,9 +74,9 @@ async function probe(url:URL){
    req.end()
   })
   tlsValidTo=result.tlsValidTo
-  return {status:result.status>=200&&result.status<500?'online':'degraded',httpStatus:result.status,latencyMs:Date.now()-started,dnsMs,tlsValidTo,error:null}
+  return {status:result.status>=200&&result.status<500?'online':'degraded',httpStatus:result.status,latencyMs:Date.now()-started,dnsMs,tlsValidTo,...pingResult,...traceResult,error:null}
  }catch(error:any){
-  return {status:'offline',httpStatus:null,latencyMs:Date.now()-started,dnsMs,tlsValidTo,error:String(error?.message||'Ошибка соединения').slice(0,240)}
+  return {status:'offline',httpStatus:null,latencyMs:Date.now()-started,dnsMs,tlsValidTo,...pingResult,...traceResult,error:String(error?.message||'Ошибка соединения').slice(0,240)}
  }
 }
 
@@ -108,8 +121,8 @@ export function diagnosticsRoutes(app:Express){
     return {target,result,stamp:Date.now()}
    }))
    for(const {target,result,stamp} of batch){
-    sql.prepare('INSERT INTO diagnostics_history(target_id,name,url,status,http_status,latency_ms,dns_ms,tls_valid_to,error,stamp) VALUES(?,?,?,?,?,?,?,?,?,?)')
-     .run(target.id,target.name,target.url,result.status,result.httpStatus,result.latencyMs,result.dnsMs,result.tlsValidTo,result.error,stamp)
+    sql.prepare('INSERT INTO diagnostics_history(target_id,name,url,status,http_status,latency_ms,dns_ms,tls_valid_to,ping_status,ping_ms,ping_error,trace_status,trace_hops,trace_error,error,stamp) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+     .run(target.id,target.name,target.url,result.status,result.httpStatus,result.latencyMs,result.dnsMs,result.tlsValidTo,result.pingStatus,result.pingMs,result.pingError,result.traceStatus,JSON.stringify(result.traceHops||[]),result.traceError,result.error,stamp)
     results.push({...target,...result,stamp})
    }
   }
@@ -117,6 +130,6 @@ export function diagnosticsRoutes(app:Express){
   res.json({results,checkedAt:Date.now()})
  })
  app.get('/api/admin/diagnostics/history',(_req,res)=>{
-  res.json(sql.prepare('SELECT id,target_id targetId,name,url,status,http_status httpStatus,latency_ms latencyMs,dns_ms dnsMs,tls_valid_to tlsValidTo,error,stamp FROM diagnostics_history ORDER BY id DESC LIMIT 150').all())
+  res.json(sql.prepare('SELECT id,target_id targetId,name,url,status,http_status httpStatus,latency_ms latencyMs,dns_ms dnsMs,tls_valid_to tlsValidTo,ping_status pingStatus,ping_ms pingMs,ping_error pingError,trace_status traceStatus,trace_hops traceHops,trace_error traceError,error,stamp FROM diagnostics_history ORDER BY id DESC LIMIT 150').all())
  })
 }
