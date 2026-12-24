@@ -150,11 +150,12 @@ function MailPanel({token}:{token:string}){
 
 
 function TelegramAdminPanel({token}:{token:string}){
- const [cfg,set]=useState<any>(),[username,U]=useState(''),[botToken,T]=useState(''),[secret,S]=useState(''),[enabled,E]=useState(false),[busy,B]=useState(false),[error,F]=useState(''),[notice,N]=useState(''),[confirm,C]=useState(false),[diagnostics,D]=useState<any>(null),[logs,L]=useState<any[]>([]),[logCategory,LC]=useState(''),[logStatus,LS]=useState(''),[logSearch,LQ]=useState(''),[logFrom,LF]=useState(''),[logTo,LTo]=useState(''),[logTotal,LT]=useState(0)
+ const [cfg,set]=useState<any>(),[username,U]=useState(''),[botToken,T]=useState(''),[secret,S]=useState(''),[enabled,E]=useState(false),[busy,B]=useState(false),[error,F]=useState(''),[notice,N]=useState(''),[confirm,C]=useState(false),[diagnostics,D]=useState<any>(null),[queue,Q]=useState<any>(null),[logs,L]=useState<any[]>([]),[logCategory,LC]=useState(''),[logStatus,LS]=useState(''),[logSearch,LQ]=useState(''),[logFrom,LF]=useState(''),[logTo,LTo]=useState(''),[logTotal,LT]=useState(0)
  async function load(){const r=await request('admin/telegram',token);set(r);U(r.username||'');E(!!r.enabled)}
+ async function loadQueue(){Q(await request('admin/telegram/queue-status',token))}
  async function loadLogs(){const q=new URLSearchParams();if(logCategory)q.set('category',logCategory);if(logStatus)q.set('status',logStatus);if(logSearch.trim())q.set('search',logSearch.trim());if(logFrom)q.set('from',logFrom);if(logTo)q.set('to',logTo);q.set('limit','50');const r=await request('admin/telegram/logs?'+q.toString(),token);L(r.rows||[]);LT(r.total||0)}
- useEffect(()=>{load().catch(e=>F(msg(e)));loadLogs().catch(e=>F(msg(e)))},[])
- useEffect(()=>{const timer=setInterval(()=>{loadLogs().catch(()=>{})},15000);return()=>clearInterval(timer)},[logCategory,logStatus,logSearch,logFrom,logTo])
+ useEffect(()=>{load().catch(e=>F(msg(e)));loadLogs().catch(e=>F(msg(e)));loadQueue().catch(()=>{})},[])
+ useEffect(()=>{const timer=setInterval(()=>{loadLogs().catch(()=>{});loadQueue().catch(()=>{})},15000);return()=>clearInterval(timer)},[logCategory,logStatus,logSearch,logFrom,logTo])
  async function action(path:string){
   B(true);F('');N('')
   try{
@@ -195,8 +196,17 @@ function TelegramAdminPanel({token}:{token:string}){
    </section>}
   </div>
   <div className="rateAssign" aria-live="polite">
+   <div className="row"><h2>Очереди и обработчики</h2><button type="button" className="border" onClick={()=>loadQueue().catch(e=>F(msg(e)))}>Обновить состояние</button></div>
+   {queue?<><div className="formGrid">
+    <div><b>Входящие обновления</b><p>В очереди: {queue.incoming?.pending??0} · готовы: {queue.incoming?.due??0}</p><small>Возраст старейшего: {Math.round((queue.incoming?.oldestAgeMs??0)/1000)} сек.</small></div>
+    <div><b>Уведомления</b><p>В очереди: {queue.notifications?.pending??0} · готовы: {queue.notifications?.due??0}</p><small>Клиентские: {queue.notifications?.clientPending??0} · команде: {queue.notifications?.teamPending??0}</small></div>
+    <div><b>Worker входящих</b><p>{queue.workers?.incomingBusy?'Обрабатывает обновление':'Свободен'}</p></div>
+    <div><b>Worker уведомлений</b><p>Клиенты: {queue.workers?.clientBusy?'Работает':'Свободен'} · команда: {queue.workers?.teamBusy?'Работает':'Свободен'}</p></div>
+   </div>{(queue.incoming?.pending>0||queue.notifications?.pending>0)&&<p role="status">Есть задачи в очереди. Если число не уменьшается, проверьте ошибки ниже и состояние Telegram webhook.</p>}</>:<p>Состояние очередей пока недоступно.</p>}
+  </div>
+  <div className="rateAssign" aria-live="polite">
    <h2>Журнал событий Telegram</h2>
-   <p>Всего записей: {logTotal}. Хранение — 30 дней, не более 5000 событий. Автообновление каждые 15 секунд.</p>
+   <p>Всего записей: {logTotal}. Хранение — 30 дней, не более 5000 событий. Автообновление каждые 15 секунд. В деталях не сохраняются токены, телефоны, имена и тексты переписки.</p>
    <div className="formGrid">
     <label>Тип события<select value={logCategory} onChange={e=>LC(e.target.value)}><option value="">Все</option><option value="incoming">Входящие</option><option value="outgoing">Исходящие</option><option value="webhook">Webhook</option><option value="link">Подключение</option></select></label>
     <label>Результат<select value={logStatus} onChange={e=>LS(e.target.value)}><option value="">Все</option><option value="received">Получено</option><option value="attempt">Попытка</option><option value="success">Успешно</option><option value="error">Ошибка</option><option value="expired">Истекло</option><option value="reused">Повтор</option></select></label>
