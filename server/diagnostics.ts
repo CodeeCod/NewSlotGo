@@ -60,7 +60,7 @@ async function probe(url:URL){
   if(records.some(r=>typeof r?.address!=='string'||!isPublicDiagnosticAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
   pingResult=await pingDiagnosticAddress(records[0].address)
   traceResult=await traceDiagnosticAddress(records[0].address)
-  const pinnedLookup=createPinnedDiagnosticLookup(records)
+  const pinnedLookup=createPinnedDiagnosticLookup(records.map(record=>({address:record.address,family:isIP(record.address) as 4|6})))
   const transport:any=url.protocol==='https:'?httpsRequest:httpRequest
   const result=await new Promise<{status:number,tlsValidTo:string|null}>((resolve,reject)=>{
    const req=transport(url,{method:'GET',headers:{'user-agent':'SlotGo-Network-Diagnostics/1.0','range':'bytes=0-0'},timeout:8000,lookup:pinnedLookup as any},(res:import('node:http').IncomingMessage)=>{
