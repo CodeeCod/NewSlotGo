@@ -5,12 +5,13 @@ import { readFile } from 'node:fs/promises';
 const read = (path: string) => readFile(new URL(path, import.meta.url), 'utf8');
 
 test('public help route and navigation are wired into both workspaces and landing', async () => {
-  const [main, landing, owner, workspace, help] = await Promise.all([
+  const [main, landing, owner, workspace, help, staticServer] = await Promise.all([
     read('../client/src/main.tsx'),
     read('../client/src/Landing.tsx'),
     read('../client/src/Owner.tsx'),
     read('../client/src/Workspace.tsx'),
     read('../client/src/Help.tsx'),
+    read('../server/static.ts'),
   ]);
   assert.match(main, /path===['"]\/help['"]/);
   assert.match(landing, /href=["']\/help["']/);
@@ -18,6 +19,7 @@ test('public help route and navigation are wired into both workspaces and landin
   assert.match(workspace, /staffHelpLink/);
   assert.match(help, /Кабинет владельца/);
   assert.match(help, /Кабинет сотрудника/);
+  assert.match(staticServer, /requestPath!=='\\/help'/);
 });
 
 test('both role guides and published illustration assets are present', async () => {
