@@ -92,3 +92,8 @@
 .yandexAdminProfile{display:flex;align-items:center;gap:12px;padding:12px;margin:12px 0;border:1px solid var(--line);border-radius:10px;background:#fafbfe}
 .yandexAdminProfile img{width:48px;height:48px;flex:none;border-radius:50%;object-fit:cover}
 .yandexAdminProfile small{display:block;margin-top:4px;overflow-wrap:anywhere}
+
+.haskimailRequest{grid-column:1/-1;min-width:0;overflow:hidden}
+.haskimailRequest .row{align-items:center;gap:12px;flex-wrap:wrap}
+.haskimailRequest h3{margin:0;font-size:16px}
+.haskimailRequest pre{margin:12px 0 0;padding:16px;max-height:520px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f6fa;border:1px solid var(--line);border-radius:10px;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
