@@ -12,6 +12,7 @@ import express from 'express'
 process.env.HOME=mkdtempSync(join(tmpdir(),'slotgo-mail-test-'))
 process.env.SLOTGO_DB=':memory:'
 const messages=[],password=randomUUID(),apiMessages=[]
+const waitFor=async(check,label)=>{const until=Date.now()+5000;while(!check()&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,20));assert(check(),label)}
 let verified=0
 const realFetch=globalThis.fetch.bind(globalThis)
 mock.method(globalThis,'fetch',async(input,init)=>{if(String(input).startsWith('https://api.haskimail.ru/')){apiMessages.push({url:String(input),init});return new Response(JSON.stringify({id:'test-message'}),{status:200,headers:{'Content-Type':'application/json'}})}return realFetch(input,init)})
@@ -43,8 +44,7 @@ try{
  assert(!('password' in saved)&&!('secret' in saved))
  assert((await api('/test',saved)).ok)
  for(const e of ['register','created','changed','cancelled'])notify(e,1)
- await new Promise(resolve=>setImmediate(resolve))
- assert.equal(messages.length,5)
+ await waitFor(()=>messages.length===5,'SMTP outbox must finish all four queued event emails')
  assert(messages.every(mail=>mail.to===config.recipient))
  assert((await api('/disable',{})).ok)
  notify('created',1)
@@ -61,7 +61,7 @@ try{
  assert.equal((await (await call('/api/admin/mail-provider')).json()).provider,'haskimail')
  assert((await call('/api/admin/haskimail/test',{...haskimail,token:''})).ok,'test email must use stored token')
  for(const e of ['register','created','changed','cancelled'])notify(e,1)
- await new Promise(resolve=>setImmediate(resolve))
+ await waitFor(()=>apiMessages.length===5,'Haskimail outbox must finish all four queued event emails')
  await sendRecoveryMail('user@example.com','https://slotgo.ru/reset/test')
  await sendStaffInvitationMail('staff@example.com','Тест','Сотрудник','123456')
  assert.equal(apiMessages.length,7,'Haskimail should receive test, four event notices, recovery and invitation')
@@ -72,8 +72,7 @@ try{
  assert(apiMessages.every(x=>x.url==='https://api.haskimail.ru/email'))
  assert((await call('/api/admin/haskimail/disable',{})).ok)
  notify('created',1)
- await new Promise(resolve=>setImmediate(resolve))
- assert.equal(apiMessages.length,7,'disabled Haskimail notifications must not enqueue')
+ await waitFor(()=>apiMessages.length===7,'Haskimail test, notifications, recovery and invitation must finish'),'disabled Haskimail notifications must not enqueue')
  assert((await call('/api/admin/mail-provider',{provider:'smtp'})).ok)
  assert.equal((await (await call('/api/admin/mail-provider')).json()).provider,'smtp')
  assert((await call('/api/admin/haskimail/disconnect',{})).ok)
