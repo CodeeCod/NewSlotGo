@@ -119,5 +119,10 @@
     "drizzle-kit": {
       "@esbuild-kit/esm-loader": "npm:tsx@^4.20.4"
     }
-  }
+  },
+  "engines": {
+    "node": ">=26.15.1 <27",
+    "npm": ">=11.21.3 <12"
+  },
+  "packageManager": "npm@11.21.3"
 }
