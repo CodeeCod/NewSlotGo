@@ -17,12 +17,54 @@ function setup() {
     INSERT INTO members(id,account,profile) VALUES(1,7,'{"name":"Мастер","active":true,"days":[0,1,2,3,4,5,6],"from":540,"to":1200,"branch":0}');
   `)
   db.exec(`CREATE TABLE booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE,enabled INTEGER); INSERT INTO booking_pages VALUES(7,'salon-name',1); CREATE TABLE booking_page_aliases(slug TEXT PRIMARY KEY,account INTEGER);`)
-  const sent: Array<{ chatId: number; text: string; replyMarkup?: { inline_keyboard: Array<Array<{ text: string; url: string }>> } }> = []
+  const sent: Array<{ chatId: number; text: string; replyMarkup?: { inline_keyboard: Array<Array<{ text: string; url?: string; callback_data?: string }>> } }> = []
   const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', publicUrl: 'https://slotgo.ru', enabled: true }, async (chatId, text, replyMarkup) => {
     sent.push({ chatId, text, replyMarkup })
   })
   return { db, service, sent }
 }
+
+
+test('/start opens a native inline menu instead of listing slash commands', async () => {
+  const { db, service, sent } = setup()
+  await service.handleUpdate({ message: { text: '/start', chat: { id: 9001, type: 'private' }, from: { id: 9001 } } }, 1_000)
+  assert.match(sent[0].text, /SLOTGO/)
+  assert.deepEqual(sent[0].replyMarkup?.inline_keyboard, [
+    [{ text: '✍️ Онлайн-запись', callback_data: 'menu:book' }],
+    [{ text: 'ℹ️ Помощь', callback_data: 'menu:help' }, { text: '⚙️ Отключить', callback_data: 'menu:stop' }],
+  ])
+  db.prepare('INSERT INTO telegram_team_links(account,role,staff_id,chat_id,username,first_name,consent_at,created,updated) VALUES(7,?,?,?,?,?,?,?,?)')
+    .run('owner', 0, '9001', 'owner', 'Owner', 1_000, 1_000, 1_000)
+  await service.handleUpdate({ message: { text: '/menu', chat: { id: 9001, type: 'private' }, from: { id: 9001 } } }, 1_000)
+  const menu = sent[1].replyMarkup?.inline_keyboard.flat().map(button => button.callback_data)
+  assert.ok(menu?.includes('menu:today'))
+  assert.ok(menu?.includes('menu:week'))
+  assert.ok(menu?.includes('menu:stats'))
+  db.close()
+})
+
+test('inline menu callbacks execute existing role-protected actions', async () => {
+  const { db, service, sent } = setup()
+  const now = Date.UTC(2027, 0, 1, 12)
+  db.prepare('INSERT INTO telegram_team_links(account,role,staff_id,chat_id,username,first_name,consent_at,created,updated) VALUES(7,?,?,?,?,?,?,?,?)')
+    .run('owner', 0, '9001', 'owner', 'Owner', now, now, now)
+  await service.handleUpdate({
+    callback_query: { id: 'callback-1', data: 'menu:today', from: { id: 9001 }, message: { chat: { id: 9001, type: 'private' } } },
+  }, now)
+  assert.match(sent[0].text, /Тестовая организация/)
+  assert.match(sent[0].text, /№41/)
+  await service.handleUpdate({
+    callback_query: { id: 'callback-2', data: 'cancel:41', from: { id: 9001 }, message: { chat: { id: 9001, type: 'private' } } },
+  }, now)
+  const confirmButton = sent[1].replyMarkup?.inline_keyboard.flat().find(button => button.callback_data?.startsWith('confirm:'))
+  assert.ok(confirmButton?.callback_data)
+  await service.handleUpdate({
+    callback_query: { id: 'callback-3', data: confirmButton.callback_data, from: { id: 9001 }, message: { chat: { id: 9001, type: 'private' } } },
+  }, now)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM appointments WHERE id=41').get() as { n: number }).n, 0)
+  assert.match(sent[2].text, /отменена/)
+  db.close()
+})
 
 test('Telegram link is optional when bot username is not configured', () => {
   const db = new Database(':memory:')
