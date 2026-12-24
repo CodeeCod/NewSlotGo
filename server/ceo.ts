@@ -53,7 +53,7 @@ function open(value:string){
  return Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString('utf8')
 }
 function webmasterRow(){
- return sql.prepare('SELECT settings,webmaster_secret FROM ceo_settings WHERE id=1').get() as {settings:string,webmaster_secret:string|null}|undefined
+ return sql.prepare('SELECT settings,webmaster_secret,webmaster_client_secret FROM ceo_settings WHERE id=1').get() as {settings:string,webmaster_secret:string|null,webmaster_client_secret:string|null}|undefined
 }
 function persist(settings:Settings,secret:string|null){
  sql.prepare('INSERT INTO ceo_settings(id,settings,webmaster_secret) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET settings=excluded.settings,webmaster_secret=excluded.webmaster_secret').run(JSON.stringify(settings),secret)
