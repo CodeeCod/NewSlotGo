@@ -107,7 +107,7 @@ export function ceoRoutes(app:Express,audit:Audit){
   const parsed=settingsSchema.safeParse(req.body)
   if(!parsed.success){res.status(400).send(parsed.error.issues[0]?.message||'Проверьте настройки SEO.');return}
   const old=webmasterRow(),stored=old?JSON.parse(old.settings):{}
-  persist({...parsed.data},old?.webmaster_secret||null)
+  persist({...stored,...parsed.data},old?.webmaster_secret||null)
   if(stored.webmasterUserId||stored.webmasterHostId){
    const next={...parsed.data,...stored}
    sql.prepare('UPDATE ceo_settings SET settings=? WHERE id=1').run(JSON.stringify(next))
