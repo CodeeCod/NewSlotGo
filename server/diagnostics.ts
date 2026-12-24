@@ -40,7 +40,7 @@ const defaults = [
 
 async function probe(url:URL){
  const started=Date.now()
- const hostname=url.hostname.replace(/^\\[|\\]$/g,'')
+ const hostname=(url.hostname.startsWith('[')&&url.hostname.endsWith(']')?url.hostname.slice(1,-1):url.hostname)
  let dnsMs:number|null=null
  let tlsValidTo:string|null=null
  try{
