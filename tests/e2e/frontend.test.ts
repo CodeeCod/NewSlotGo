@@ -217,11 +217,32 @@ test('public help is comfortable on a phone-sized viewport and uses the landing 
     await brand.waitFor();
     assert.equal(await brand.locator('img[src="/favicon.svg"]').count(), 1);
     assert.equal(await brand.innerText(), 'SlotGo');
-    const dimensions = await current.evaluate(() => ({
-      viewport: document.documentElement.clientWidth,
-      content: document.documentElement.scrollWidth,
-    }));
+    const dimensions = await current.evaluate(() => {
+      const page = document.querySelector('.helpPage') as HTMLElement;
+      const article = document.querySelector('.helpArticle') as HTMLElement;
+      const docSection = document.querySelector('.helpArticle section') as HTMLElement;
+      const pageStyle = getComputedStyle(page);
+      const articleStyle = getComputedStyle(article);
+      return {
+        viewport: document.documentElement.clientWidth,
+        content: document.documentElement.scrollWidth,
+        pageDisplay: pageStyle.display,
+        pageHeight: pageStyle.height,
+        articleWidth: article.getBoundingClientRect().width,
+        articleMaxHeight: articleStyle.maxHeight,
+        articleOverflow: articleStyle.overflow,
+        docSectionVisible: docSection.getBoundingClientRect().width > 0,
+        documentText: docSection.innerText,
+      };
+    });
     assert.ok(dimensions.content <= dimensions.viewport, 'mobile help must not scroll horizontally');
+    assert.equal(dimensions.pageDisplay, 'block', 'help must use a normal vertical document flow, not the dashboard flex layout');
+    assert.equal(dimensions.pageHeight, 'auto', 'help page height must grow with documentation');
+    assert.equal(dimensions.articleMaxHeight, 'none', 'documentation must not be clipped to viewport height');
+    assert.equal(dimensions.articleOverflow, 'visible', 'documentation must flow below the viewport');
+    assert.ok(dimensions.articleWidth >= 330, 'documentation must use the full phone width');
+    assert.equal(dimensions.docSectionVisible, true);
+    assert.match(dimensions.documentText, /Откройте сайт/);
     await current.getByRole('tab', { name: 'Кабинет сотрудника' }).click();
     await current.getByRole('heading', { name: 'Руководство сотрудника' }).waitFor();
     assert.equal(await current.getByRole('tab', { name: 'Кабинет сотрудника' }).isVisible(), true);
