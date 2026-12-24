@@ -12,9 +12,6 @@ process.env.SLOTGO_KEY_FILE=join(directory,'.key')
 process.env.SUPERADMIN_LOGIN='ceo-test@example.test'
 process.env.SUPERADMIN_PASSWORD='CEO-integration-password-2026'
 process.env.NODE_ENV='test'
-process.env.YANDEX_WEBMASTER_CLIENT_ID='oauth-test-client-id'
-process.env.YANDEX_WEBMASTER_CLIENT_SECRET='fixture-value-only'
-process.env.YANDEX_WEBMASTER_REDIRECT_URI='https://oauth.yandex.ru/verification_code'
 const originalFetch=globalThis.fetch
 const {registerRoutes}=await import('../server/routes')
 const {sql}=await import('../server/storage')
@@ -97,6 +94,18 @@ test('invalid Yandex OAuth is not persisted',async()=>{
  assert.equal(response.status,401)
  const data=await (await api('/api/admin/ceo',undefined,auth)).json() as any;assert.equal(data.webmaster.connected,false)
 })
+test('Webmaster OAuth credentials are managed in SEO settings and never exposed',async()=>{
+ const saved=await api('/api/admin/ceo/webmaster/settings',{clientId:'seo-ui-client-id',clientSecret:'seo-ui-client-secret',redirectUri:'https://oauth.yandex.ru/verification_code'},auth)
+ assert.equal(saved.status,200)
+ const panel=await (await api('/api/admin/ceo',undefined,auth)).json() as any
+ assert.equal(panel.webmaster.clientId,'seo-ui-client-id')
+ assert.equal(panel.webmaster.redirectUri,'https://oauth.yandex.ru/verification_code')
+ assert.equal(panel.webmaster.secretConfigured,true)
+ assert.equal(JSON.stringify(panel).includes('seo-ui-client-secret'),false)
+ const stored=sql.prepare('SELECT webmaster_client_secret FROM ceo_settings WHERE id=1').get() as any
+ assert.ok(stored.webmaster_client_secret)
+ assert.ok(!stored.webmaster_client_secret.includes('seo-ui-client-secret'))
+})
 test('Webmaster authorization-code OAuth is isolated from Yandex ID',async()=>{
  const authResponse=await api('/api/admin/ceo/webmaster/authorize',undefined,auth)
  assert.equal(authResponse.status,200)
@@ -105,7 +114,7 @@ test('Webmaster authorization-code OAuth is isolated from Yandex ID',async()=>{
  assert.equal(link.origin,'https://oauth.yandex.ru')
  assert.equal(link.pathname,'/authorize')
  assert.equal(link.searchParams.get('response_type'),'code')
- assert.equal(link.searchParams.get('client_id'),'oauth-test-client-id')
+ assert.equal(link.searchParams.get('client_id'),'seo-ui-client-id')
  assert.equal(link.searchParams.get('redirect_uri'),'https://oauth.yandex.ru/verification_code')
  assert.match(link.searchParams.get('scope')||'',/webmaster:hostinfo/)
  assert.match(link.searchParams.get('scope')||'',/webmaster:verify/)
@@ -129,8 +138,8 @@ test('Webmaster authorization-code OAuth is isolated from Yandex ID',async()=>{
  const params=new URLSearchParams(sent)
  assert.equal(params.get('grant_type'),'authorization_code')
  assert.equal(params.get('code'),'1234567')
- assert.equal(params.get('client_id'),'oauth-test-client-id')
- assert.equal(params.get('client_secret'),'fixture-value-only')
+ assert.equal(params.get('client_id'),'seo-ui-client-id')
+ assert.equal(params.get('client_secret'),'seo-ui-client-secret')
  const saved=sql.prepare('SELECT webmaster_secret FROM ceo_settings WHERE id=1').get() as any
  assert.ok(saved.webmaster_secret)
  assert.ok(!saved.webmaster_secret.includes('y0_oauth_fixture_access_token_123456'))

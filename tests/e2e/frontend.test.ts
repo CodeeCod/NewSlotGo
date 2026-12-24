@@ -189,12 +189,18 @@ test('public help is available without authentication and both guides load their
     await current.getByRole('heading', { name: 'Руководство пользователя' }).waitFor();
     await current.getByRole('tab', { name: 'Кабинет владельца' }).click();
     await current.getByRole('heading', { name: 'Руководство владельца' }).waitFor();
-    const ownerImage = current.locator('img.helpShot');
-    await ownerImage.waitFor();
-    assert.equal(await ownerImage.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), true);
+    const waitForGuideIllustration = async () => {
+      const illustration = current.locator('img.helpShot');
+      await illustration.waitFor();
+      await current.waitForFunction(() => {
+        const image = document.querySelector('img.helpShot') as HTMLImageElement | null;
+        return Boolean(image && image.complete && image.naturalWidth > 0);
+      }, undefined, { timeout: 10_000 });
+    };
+    await waitForGuideIllustration();
     await current.getByRole('tab', { name: 'Кабинет сотрудника' }).click();
     await current.getByRole('heading', { name: 'Руководство сотрудника' }).waitFor();
-    assert.equal(await current.locator('img.helpShot').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), true);
+    await waitForGuideIllustration();
     await current.getByRole('link', { name: 'Версия для чтения и печати' }).click();
     await current.waitForURL('**/docs/USER-GUIDE.md');
     const response = await current.request.get(baseUrl + '/docs/USER-GUIDE.md');

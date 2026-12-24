@@ -6,7 +6,8 @@ import {z} from 'zod'
 import {sql} from './storage'
 import {publicSite,adminEntry} from './config'
 
-sql.exec('CREATE TABLE IF NOT EXISTS ceo_settings(id INTEGER PRIMARY KEY, settings TEXT NOT NULL, webmaster_secret TEXT)')
+sql.exec('CREATE TABLE IF NOT EXISTS ceo_settings(id INTEGER PRIMARY KEY, settings TEXT NOT NULL, webmaster_secret TEXT, webmaster_client_secret TEXT)')
+try{sql.exec('ALTER TABLE ceo_settings ADD COLUMN webmaster_client_secret TEXT')}catch{}
 const defaults={siteUrl:publicSite.url||'https://slotgo.ru',siteTitle:publicSite.name||'SlotGo',siteDescription:'Онлайн-запись для бизнеса и удобное управление командой.',indexingEnabled:true,indexBookingPages:true,sitemapEnabled:true,metrikaEnabled:false,metrikaCounterId:'',metrikaWebvisor:true,metrikaClickmap:true,metrikaTrackLinks:true,metrikaAccurateTrackBounce:true}
 type Settings=typeof defaults
 type Audit=(event:string,detail?:string)=>void
@@ -52,16 +53,19 @@ function open(value:string){
  return Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString('utf8')
 }
 function webmasterRow(){
- return sql.prepare('SELECT settings,webmaster_secret FROM ceo_settings WHERE id=1').get() as {settings:string,webmaster_secret:string|null}|undefined
+ return sql.prepare('SELECT settings,webmaster_secret,webmaster_client_secret FROM ceo_settings WHERE id=1').get() as {settings:string,webmaster_secret:string|null,webmaster_client_secret:string|null}|undefined
 }
 function persist(settings:Settings,secret:string|null){
  sql.prepare('INSERT INTO ceo_settings(id,settings,webmaster_secret) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET settings=excluded.settings,webmaster_secret=excluded.webmaster_secret').run(JSON.stringify(settings),secret)
 }
 function webmasterOAuthConfig(){
- const clientId=process.env.YANDEX_WEBMASTER_CLIENT_ID?.trim()||''
- const clientSecret=process.env.YANDEX_WEBMASTER_CLIENT_SECRET?.trim()||''
- const redirectUri=process.env.YANDEX_WEBMASTER_REDIRECT_URI?.trim()||'https://oauth.yandex.ru/verification_code'
- return {clientId,clientSecret,redirectUri}
+ const row=webmasterRow()
+ let stored:any={}
+ try{stored=row?JSON.parse(row.settings):{}}catch{}
+ const clientId=String(stored.webmasterClientId||process.env.YANDEX_WEBMASTER_CLIENT_ID||'').trim()
+ const clientSecret=row?.webmaster_client_secret?open(row.webmaster_client_secret):(process.env.YANDEX_WEBMASTER_CLIENT_SECRET||'').trim()
+ const redirectUri=String(stored.webmasterRedirectUri||process.env.YANDEX_WEBMASTER_REDIRECT_URI||'https://oauth.yandex.ru/verification_code').trim()
+ return {clientId,clientSecret,redirectUri,secretConfigured:!!clientSecret}
 }
 async function exchangeWebmasterCode(code:string){
  const {clientId,clientSecret}=webmasterOAuthConfig()
@@ -95,19 +99,31 @@ export function ceoRoutes(app:Express,audit:Audit){
   const active=(sql.prepare('SELECT count(*) n FROM booking_pages b LEFT JOIN controls c ON c.account=b.account WHERE b.enabled=1 AND coalesce(c.paused,0)=0').get() as any).n
   const staff=(sql.prepare('SELECT count(*) n FROM members').get() as any).n
   const appointments=(sql.prepare('SELECT count(*) n FROM appointments').get() as any).n
-  res.json({settings:s,stats:{organizations:orgs,publicBookingPages:active,employees:staff,appointments},webmaster:{connected:secret,userId,hostId}})
+  const oauth=webmasterOAuthConfig()
+  res.json({settings:s,stats:{organizations:orgs,publicBookingPages:active,employees:staff,appointments},webmaster:{connected:secret,userId,hostId,clientId:oauth.clientId,redirectUri:oauth.redirectUri,secretConfigured:oauth.secretConfigured}})
  })
  app.post('/api/admin/ceo/settings',(req,res)=>{
   const parsed=settingsSchema.safeParse(req.body)
   if(!parsed.success){res.status(400).send(parsed.error.issues[0]?.message||'Проверьте настройки SEO.');return}
   const old=webmasterRow(),stored=old?JSON.parse(old.settings):{}
-  persist({...parsed.data},old?.webmaster_secret||null)
-  if(stored.webmasterUserId||stored.webmasterHostId){
-   const next={...parsed.data,...stored}
-   sql.prepare('UPDATE ceo_settings SET settings=? WHERE id=1').run(JSON.stringify(next))
-  }
+  const next={...parsed.data,...Object.fromEntries(['webmasterUserId','webmasterHostId','webmasterClientId','webmasterRedirectUri'].filter(k=>stored[k]!==undefined).map(k=>[k,stored[k]]))}
+  persist(next,old?.webmaster_secret||null)
   audit('Обновлены настройки CEO и SEO','Основной сайт: '+parsed.data.siteUrl)
   res.json(parsed.data)
+ })
+ app.post('/api/admin/ceo/webmaster/settings',(req,res)=>{
+  const parsed=z.object({clientId:z.string().trim().min(1).max(200),clientSecret:z.string().trim().max(500).optional().default(''),redirectUri:z.string().trim().url().max(500)}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send(parsed.error.issues[0]?.message||'Проверьте OAuth-настройки Яндекс Вебмастера.');return}
+  if(new URL(parsed.data.redirectUri).protocol!=='https:'){res.status(400).send('Redirect URI должен использовать HTTPS.');return}
+  const current=webmasterOAuthConfig(),secret=parsed.data.clientSecret||current.clientSecret
+  if(!secret){res.status(400).send('Укажите Client Secret приложения Яндекс OAuth.');return}
+  const row=webmasterRow(),stored=row?JSON.parse(row.settings):publicSeoSettings()
+  stored.webmasterClientId=parsed.data.clientId
+  stored.webmasterRedirectUri=parsed.data.redirectUri
+  if(!row)persist({...publicSeoSettings(),...stored},null)
+  sql.prepare('UPDATE ceo_settings SET settings=?,webmaster_client_secret=? WHERE id=1').run(JSON.stringify(stored),seal(secret))
+  audit('Обновлены OAuth-реквизиты Яндекс Вебмастера','Client ID: '+parsed.data.clientId)
+  res.json({clientId:parsed.data.clientId,redirectUri:parsed.data.redirectUri,secretConfigured:true})
  })
  app.get('/api/admin/ceo/webmaster/authorize',(_,res)=>{
   const {clientId,redirectUri}=webmasterOAuthConfig()
