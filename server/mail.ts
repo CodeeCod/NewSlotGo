@@ -141,7 +141,7 @@ export function mailRoutes(app:Express,audit:Log){
   const recipient=signedRecipient.trim().toLowerCase()
   const eventTime=String(body.event_time_utc||body.event_time||body.DeliveredAt||'').trim()
   const supplied=String(body.secret||'').toLowerCase()
-  if(!event||!messageId||!recipient||!eventTime||!/^[a-f0-9]{32}$/.test(supplied)){res.status(400).send('Invalid Haskimail webhook payload.');return}
+  if(!event||!recipient||!eventTime||!/^[a-f0-9]{32}$/.test(supplied)){res.status(400).send('Invalid Haskimail webhook payload.');return}
   // Haskimail signs the exact recipient + message_id + account webhook key string.
   const expected=createHash('md5').update(signedRecipient+messageId+open(setting.webhookSecret)).digest('hex')
   const a=Buffer.from(expected,'hex'),b=Buffer.from(supplied,'hex')
@@ -149,6 +149,7 @@ export function mailRoutes(app:Express,audit:Log){
   const statuses:Record<string,string>={delivered:'delivered',bounced:'bounced',complained:'complaint',subscriptionchange:'subscription_changed'}
   const known=new Set(['delivered','opened','clicked','bounced','complained','subscriptionchange'])
   if(!known.has(event)){res.status(200).json({ok:true,ignored:true});return}
+  if(!messageId){res.status(400).send('Haskimail message_id is required for this event.');return}
   const eventKey=createHash('sha256').update([event,messageId,recipient,eventTime].join('|')).digest('hex')
   // Persist the event and its resulting message status atomically. If anything fails,
   // Haskimail receives 500 and can retry without losing a partially processed event.
