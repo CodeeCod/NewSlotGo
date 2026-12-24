@@ -72,8 +72,9 @@ test('Yandex Webmaster validates OAuth, encrypts credentials and loads site metr
   assert.equal(init?.headers?.Authorization,'OAuth y0_test_webmaster_token_123456789')
   if(url.endsWith('/user'))return new Response(JSON.stringify({user_id:77}),{status:200})
   if(url.endsWith('/hosts'))return new Response(JSON.stringify({hosts:[{host_id:'https:slotgo.example:443',ascii_host_url:'https://slotgo.example/'},{host_id:'https:other.example:443',ascii_host_url:'https://other.example/'}]}),{status:200})
-  if(url.endsWith('/summary'))return new Response(JSON.stringify({indexed_pages:12}),{status:200})
-  if(url.includes('/search-queries/popular'))return new Response(JSON.stringify({queries:[{query_text:'онлайн запись',shows:20}]}),{status:200})
+  if(url.endsWith('/summary'))return new Response(JSON.stringify({sqi:1650,excluded_pages_count:11,searchable_pages_count:1128,site_problems:{FATAL:0,CRITICAL:0,POSSIBLE_PROBLEM:0,RECOMMENDATION:0}}),{status:200})
+  if(url.includes('/search-queries/popular')){assert.match(url,/date_from=2026-12-16/);assert.match(url,/date_to=2026-12-22/);assert.match(url,/query_indicator=TOTAL_CLICKS/);return new Response(JSON.stringify({count:1,date_from:'2026-12-16',date_to:'2026-12-22',queries:[{query_id:'q1',query_text:'онлайн запись',indicators:{TOTAL_SHOWS:20,TOTAL_CLICKS:3,AVG_SHOW_POSITION:4.5}}]}),{status:200})}
+  if(url.includes('/search-urls/events/samples'))return new Response(JSON.stringify({count:1,samples:[{url:'https://slotgo.example/old',event:'REMOVED_FROM_SEARCH',excluded_url_status:'HTTP_ERROR',bad_http_status:404,event_date:'2026-12-20T00:00:00+0300'}]}),{status:200})
   return new Response('{}',{status:404})
  }
  const connected=await api('/api/admin/ceo/webmaster/connect',{token:'y0_test_webmaster_token_123456789'},auth)
@@ -83,10 +84,13 @@ test('Yandex Webmaster validates OAuth, encrypts credentials and loads site metr
  const selected=await api('/api/admin/ceo/webmaster/select',{hostId:'https:slotgo.example:443'},auth);assert.equal(selected.status,200)
  const stored=sql.prepare('SELECT webmaster_secret FROM ceo_settings WHERE id=1').get() as any
  assert.ok(stored.webmaster_secret);assert.ok(!stored.webmaster_secret.includes('y0_test_webmaster_token_123456789'))
- const report=await api('/api/admin/ceo/webmaster/data',undefined,auth);assert.equal(report.status,200)
- const result=await report.json() as any;assert.equal(result.summary.indexed_pages,12);assert.equal(result.queries.queries[0].query_text,'онлайн запись')
+ const report=await api('/api/admin/ceo/webmaster/data?dateFrom=2026-12-16&dateTo=2026-12-22',undefined,auth);assert.equal(report.status,200)
+ const result=await report.json() as any;assert.equal(result.summary.sqi,1650);assert.equal(result.summary.excluded_pages_count,11);assert.equal(result.queries.queries[0].query_text,'онлайн запись');assert.equal(result.queries.queries[0].indicators.TOTAL_CLICKS,3);assert.equal(result.excludedSamples.samples[0].excluded_url_status,'HTTP_ERROR');assert.equal(result.dateFrom,'2026-12-16');assert.ok(result.fetchedAt)
+ assert.equal((await api('/api/admin/ceo/webmaster/data?dateFrom=bad&dateTo=2026-12-22',undefined,auth)).status,400)
+ assert.equal((await api('/api/admin/ceo/webmaster/data?dateFrom=2025-01-01&dateTo=2026-12-22',undefined,auth)).status,400)
+ assert.equal((await api('/api/admin/ceo/webmaster/data?dateFrom=2026-12-23&dateTo=2026-12-22',undefined,auth)).status,400)
  assert.equal((await api('/api/admin/ceo/webmaster/disconnect',{},auth)).status,200)
- assert.equal((await api('/api/admin/ceo/webmaster/data',undefined,auth)).status,409)
+ assert.equal((await api('/api/admin/ceo/webmaster/data?dateFrom=2026-12-16&dateTo=2026-12-22',undefined,auth)).status,409)
 })
 test('invalid Yandex OAuth is not persisted',async()=>{
  globalThis.fetch=async(input:any,init?:any)=>String(input).startsWith('https://api.webmaster.yandex.net/v4/')?new Response(JSON.stringify({error_code:'INVALID_OAUTH_TOKEN'}),{status:401}):originalFetch(input,init)

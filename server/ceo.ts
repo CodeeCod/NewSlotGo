@@ -189,14 +189,25 @@ export function ceoRoutes(app:Express,audit:Audit){
    res.json({hostId:parsed.data.hostId})
   }catch(error:any){res.status(error.status===401?401:422).send('Не удалось проверить сайт в Яндекс Вебмастере.')}
  })
- app.get('/api/admin/ceo/webmaster/data',async(_,res)=>{
+ app.get('/api/admin/ceo/webmaster/data',async(req,res)=>{
+  const datePattern=/^\d{4}-\d{2}-\d{2}$/
+  const dateFrom=String(req.query.dateFrom||''),dateTo=String(req.query.dateTo||'')
+  if(!datePattern.test(dateFrom)||!datePattern.test(dateTo)||!Number.isFinite(Date.parse(dateFrom+'T00:00:00Z'))||!Number.isFinite(Date.parse(dateTo+'T00:00:00Z'))||dateFrom>dateTo||Date.parse(dateTo+'T00:00:00Z')-Date.parse(dateFrom+'T00:00:00Z')>366*86400000){
+   res.status(400).send('Укажите корректный период не более 367 календарных дней.');return
+  }
   try{
    const row=webmasterRow(),token=getToken(),data=row?JSON.parse(row.settings):{},userId=String(data.webmasterUserId||''),hostId=String(data.webmasterHostId||'')
    if(!token||!userId){res.status(409).send('Яндекс Вебмастер не подключён.');return}
    if(!hostId){res.status(409).send('Выберите сайт для просмотра статистики.');return}
    const base='/user/'+encodeURIComponent(userId)+'/hosts/'+encodeURIComponent(hostId)
-   const [summary,queries]=await Promise.all([webmaster(base+'/summary',token),webmaster(base+'/search-queries/popular?order_by=TOTAL_SHOWS&limit=10',token)])
-   res.json({summary,queries})
+   const query=new URLSearchParams({order_by:'TOTAL_SHOWS',date_from:dateFrom,date_to:dateTo,limit:'100'})
+   query.append('query_indicator','TOTAL_SHOWS');query.append('query_indicator','TOTAL_CLICKS');query.append('query_indicator','AVG_SHOW_POSITION')
+   const [summary,queries,samplesResult]=await Promise.all([
+    webmaster(base+'/summary',token),
+    webmaster(base+'/search-queries/popular?'+query.toString(),token),
+    webmaster(base+'/search-urls/events/samples?offset=0&limit=100',token).then(value=>({value,error:false})).catch(()=>({value:null,error:true}))
+   ])
+   res.json({summary,queries,excludedSamples:samplesResult.value,excludedSamplesUnavailable:samplesResult.error,dateFrom:queries.date_from||dateFrom,dateTo:queries.date_to||dateTo,fetchedAt:new Date().toISOString()})
   }catch(error:any){res.status(error.status===401?401:422).send(error.status===401?'Токен Яндекс Вебмастера недействителен. Подключите его заново.':'Не удалось загрузить данные Яндекс Вебмастера.')}
  })
  app.post('/api/admin/ceo/webmaster/disconnect',(_,res)=>{
