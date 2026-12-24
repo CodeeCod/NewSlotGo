@@ -13,7 +13,7 @@ export function CeoPanel({token}:{token:string}){
  async function action(fn:()=>Promise<void>){setBusy(true);setError('');setMessage('');try{await fn()}catch(e:any){setError(errorText(e))}finally{setBusy(false)}}
  function edit(k:keyof Settings,v:any){if(data)setData({...data,settings:{...data.settings,[k]:v}})}
  async function save(){if(!data)return;await request('admin/ceo/settings',token,data.settings);await load();setMessage('Настройки SEO сохранены.')}
- async function saveOauth(){const result=await request('admin/ceo/webmaster/config',token,{clientId:oauthClientId,clientSecret:oauthClientSecret,redirectUri:oauthRedirectUri});setOauthClientSecret('');await load();setMessage('Реквизиты приложения Яндекс OAuth сохранены.');}
+ async function saveOauth(){await request('admin/ceo/webmaster/config',token,{clientId:oauthClientId,clientSecret:oauthClientSecret,redirectUri:oauthRedirectUri});setOauthClientSecret('');await load();setMessage('Реквизиты приложения Яндекс OAuth сохранены.');}
  async function authorize(){await saveOauth();const result=await request('admin/ceo/webmaster/authorize',token);window.location.assign(result.authorizeUrl)}
  async function connect(){const result=await request('admin/ceo/webmaster/connect-code',token,{code:oauthCode});setHosts(result.hosts||[]);setHostId(result.hostId||'');setOauthCode('');await load();setMessage('Яндекс Вебмастер подключён. Выберите сайт для получения статистики.')}
  async function selectHost(){await request('admin/ceo/webmaster/select',token,{hostId});await load();setMessage('Сайт Яндекс Вебмастера выбран.')}
