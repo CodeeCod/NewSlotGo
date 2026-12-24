@@ -220,9 +220,11 @@ test('public help is comfortable on a phone-sized viewport and uses the landing 
     const dimensions = await current.evaluate(() => {
       const page = document.querySelector('.helpPage') as HTMLElement;
       const article = document.querySelector('.helpArticle') as HTMLElement;
-      const docSection = document.querySelector('.helpArticle section') as HTMLElement;
+      const toc = document.querySelector('.helpArticle > .helpToc') as HTMLElement;
+      const docSection = document.querySelector('.helpArticle > .helpToc + section') as HTMLElement;
       const pageStyle = getComputedStyle(page);
       const articleStyle = getComputedStyle(article);
+      const tocStyle = getComputedStyle(toc);
       return {
         viewport: document.documentElement.clientWidth,
         content: document.documentElement.scrollWidth,
@@ -231,6 +233,10 @@ test('public help is comfortable on a phone-sized viewport and uses the landing 
         articleWidth: article.getBoundingClientRect().width,
         articleMaxHeight: articleStyle.maxHeight,
         articleOverflow: articleStyle.overflow,
+        tocBottom: toc.getBoundingClientRect().bottom,
+        tocHeight: toc.getBoundingClientRect().height,
+        tocPosition: tocStyle.position,
+        docSectionTop: docSection.getBoundingClientRect().top,
         docSectionVisible: docSection.getBoundingClientRect().width > 0,
         documentText: docSection.innerText,
       };
@@ -242,7 +248,17 @@ test('public help is comfortable on a phone-sized viewport and uses the landing 
     assert.equal(dimensions.articleOverflow, 'visible', 'documentation must flow below the viewport');
     assert.ok(dimensions.articleWidth >= 330, 'documentation must use the full phone width');
     assert.equal(dimensions.docSectionVisible, true);
+    assert.equal(dimensions.tocPosition, 'static', 'contents navigation must stay in normal document flow');
+    assert.ok(dimensions.tocHeight > 0, 'contents navigation must have its own layout height');
+    assert.ok(dimensions.tocBottom <= dimensions.docSectionTop, 'contents navigation must not overlap the first documentation section');
     assert.match(dimensions.documentText, /Откройте сайт/);
+    await current.setViewportSize({ width: 1280, height: 900 });
+    const desktopFlow = await current.evaluate(() => {
+      const toc = document.querySelector('.helpArticle > .helpToc')!.getBoundingClientRect();
+      const firstSection = document.querySelector('.helpArticle > .helpToc + section')!.getBoundingClientRect();
+      return { tocBottom: toc.bottom, sectionTop: firstSection.top };
+    });
+    assert.ok(desktopFlow.tocBottom <= desktopFlow.sectionTop, 'desktop contents navigation must not overlap the documentation text');
     await current.getByRole('tab', { name: 'Кабинет сотрудника' }).click();
     await current.getByRole('heading', { name: 'Руководство сотрудника' }).waitFor();
     assert.equal(await current.getByRole('tab', { name: 'Кабинет сотрудника' }).isVisible(), true);
