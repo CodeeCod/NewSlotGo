@@ -154,19 +154,24 @@ function MailPanel({token}:{token:string}){
 
 
 function HaskimailAdminPanel({token}:{token:string}){
- const [cfg,set]=useState<any>(),[from,F]=useState(''),[senderName,N]=useState(''),[recipient,R]=useState(''),[stream,S]=useState(''),[apiToken,T]=useState(''),[enabled,E]=useState(false),[flags,G]=useState({register:false,created:true,changed:true,cancelled:true}),[busy,B]=useState(false),[error,X]=useState(''),[notice,Q]=useState(''),[confirm,C]=useState(false)
- async function load(){const r=await request('admin/haskimail',token);set(r);F(r.from||'');N(r.senderName||'');R(r.recipient||'');S(r.messageStream||'');E(!!r.enabled);G({register:!!r.register,created:r.created!==false,changed:r.changed!==false,cancelled:r.cancelled!==false})}
+ const [cfg,set]=useState<any>(),[from,F]=useState(''),[senderName,N]=useState(''),[recipient,R]=useState(''),[stream,S]=useState(''),[apiToken,T]=useState(''),[webhookKey,WK]=useState(''),[enabled,E]=useState(false),[flags,G]=useState({register:false,created:true,changed:true,cancelled:true}),[busy,B]=useState(false),[error,X]=useState(''),[notice,Q]=useState(''),[confirm,C]=useState(false),[messages,SM]=useState<any[]>([])
+ async function load(){
+  const [r,activity]=await Promise.all([request('admin/haskimail',token),request('admin/haskimail/events?limit=30',token)])
+  set(r);F(r.from||'');N(r.senderName||'');R(r.recipient||'');S(r.messageStream||'');E(!!r.enabled);WK('')
+  G({register:!!r.register,created:r.created!==false,changed:r.changed!==false,cancelled:r.cancelled!==false});SM(activity.rows||[])
+ }
  useEffect(()=>{load().catch(e=>X(msg(e)))},[])
  async function action(path:string){
   B(true);X('');Q('');C(false)
   try{
-   if(path==='disconnect'){await request('admin/haskimail/disconnect',token,{});T('');await load();Q('Настройки Haskimail удалены.')}
+   if(path==='disconnect'){await request('admin/haskimail/disconnect',token,{});T('');WK('');await load();Q('Настройки Haskimail удалены.')}
    else if(path==='disable'){await request('admin/haskimail/disable',token,{});await load();Q('Уведомления Haskimail отключены.')}
-   else{await request('admin/haskimail/'+path,token,{from,senderName,recipient,messageStream:stream,enabled,...flags,token:apiToken});if(path==='save'){T('');await load();Q('Настройки сохранены.')}else Q('Haskimail принял тестовое письмо.')}
+   else{await request('admin/haskimail/'+path,token,{from,senderName,recipient,messageStream:stream,enabled,...flags,token:apiToken,webhookKey});if(path==='save'){T('');WK('');await load();Q('Настройки сохранены.')}else Q('Haskimail принял тестовое письмо.')}
   }catch(e){X(msg(e))}finally{B(false)}
  }
  if(!cfg)return <div className="mailSettings"><p>{error||'Загрузка настроек Haskimail…'}</p></div>
  const flag=(key:keyof typeof flags,label:string)=><label className="switch" key={key}><input type="checkbox" checked={flags[key]} onChange={e=>G({...flags,[key]:e.target.checked})}/>{label}</label>
+ const statusLabel=(status:string)=>({accepted:'Принято API',delivered:'Доставлено серверу получателя',bounced:'Возврат',complaint:'Жалоба на спам',subscription_changed:'Изменение подписки'} as Record<string,string>)[status]||status
  return <div className="mailSettings">
   <div><h2><Plug/>Haskimail API</h2>
    <p>Отправка через серверный API Token Haskimail. Токен шифруется на сервере и никогда не возвращается в браузер. Укажите подтверждённый адрес отправителя.</p>
@@ -185,7 +190,21 @@ function HaskimailAdminPanel({token}:{token:string}){
    <div className="divider">{flag('register','Регистрация организации')}{flag('created','Новая запись')}{flag('changed','Изменение записи')}{flag('cancelled','Отмена записи')}</div>
    <div className="rateAssign"><b>Состояние</b><p>{cfg.saved?'Настройки API сохранены.':'Haskimail ещё не настроен.'}</p><p>Активный провайдер выбирается во вкладке «Почта SMTP». Пока выбран SMTP, письма продолжают отправляться через SMTP.</p></div>
   </div>
-  {confirm&&<div className="veil"><article role="dialog"><h2>Удалить настройки Haskimail?</h2><p>API Token и параметры отправителя будут удалены. Настройки SMTP останутся без изменений.</p><button className="danger wide" disabled={busy} onClick={()=>action('disconnect')}>Подтвердить</button><button className="wide" onClick={()=>C(false)}>Отмена</button></article></div>}
+  <div className="rateAssign">
+   <h2>Webhook Haskimail · статусы доставки</h2>
+   <p>Укажите ключ подписи из раздела «Вебхуки» вашего канала Haskimail. Это отдельный ключ — не Server API Token. Ключ сохраняется зашифрованным.</p>
+   <label>Ключ подписи webhook<input type="password" autoComplete="new-password" value={webhookKey} onChange={e=>WK(e.target.value)} placeholder={cfg.webhookKeySaved?'Сохранён — оставьте пустым без изменений':'Вставьте ключ подписи Haskimail'}/></label>
+   <label>URL для настройки в Haskimail<input readOnly value={cfg.webhookUrl||''}/></label>
+   <small>{cfg.webhookKeySaved?'Ключ подписи сохранён.':'Ключ подписи ещё не задан — webhook будет отвечать 503 до сохранения ключа.'}</small>
+   <button className="primary wide" disabled={busy||!cfg.saved} onClick={()=>action('save')}>Сохранить ключ и настройки webhook</button>
+   <p>В Haskimail откройте настройки нужного канала → «Вебхуки», добавьте этот URL и включите события доставки, возврата, открытия, клика, изменения подписки и жалобы на спам. После сохранения отправьте тестовый webhook.</p>
+  </div>
+  <div className="rateAssign">
+   <div className="row"><h2>Последние письма</h2><button type="button" className="border" disabled={busy} onClick={()=>load().catch(e=>X(msg(e)))}>Обновить</button></div>
+   {messages.length===0?<p>Отправленные через Haskimail письма пока не зарегистрированы.</p>:<div className="tableWrap"><table><thead><tr><th>Принято</th><th>Получатель</th><th>Тема</th><th>Статус</th><th>Последнее событие</th></tr></thead><tbody>{messages.map((m:any)=><tr key={m.messageId}><td>{new Date(m.acceptedAt).toLocaleString('ru-RU')}</td><td>{m.recipient}</td><td>{m.subject}</td><td>{statusLabel(m.status)}</td><td>{m.lastEventAt||'—'}</td></tr>)}</tbody></table></div>}
+   <small>«Доставлено» означает, что письмо принял почтовый сервер получателя, а не гарантированно попало во «Входящие».</small>
+  </div>
+  {confirm&&<div className="veil"><article role="dialog"><h2>Удалить настройки Haskimail?</h2><p>API Token, ключ webhook и параметры отправителя будут удалены. Настройки SMTP останутся без изменений.</p><button className="danger wide" disabled={busy} onClick={()=>action('disconnect')}>Подтвердить</button><button className="wide" onClick={()=>C(false)}>Отмена</button></article></div>}
  </div>
 }
 
