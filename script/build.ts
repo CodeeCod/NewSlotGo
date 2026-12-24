@@ -1,6 +1,7 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
 import { rm, readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 
 // server deps to bundle to reduce openat(2) syscalls
 // which helps cold start times
@@ -38,6 +39,16 @@ async function buildAll() {
 
   console.log("building server...");
   const pkg = JSON.parse(await readFile("package.json", "utf-8"));
+  let revision = process.env.SLOTGO_BUILD_REVISION?.trim();
+  if (!revision) {
+    try {
+      revision = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], { encoding: "utf8" }).trim();
+    } catch {
+      revision = "local";
+    }
+  }
+  process.env.SLOTGO_BUILD_VERSION = `${pkg.version} · ${revision}`;
+  console.log(`SlotGo build: ${process.env.SLOTGO_BUILD_VERSION}`);
   const allDeps = [
     ...Object.keys(pkg.dependencies || {}),
     ...Object.keys(pkg.devDependencies || {}),
