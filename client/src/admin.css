@@ -138,3 +138,36 @@
 /* Let diagnostics use the full content width without overriding its responsive row layout. */
 .adminLayout main:has(.networkDiagnostics){max-width:none;margin:0}
 .networkDiagnostics{width:100%;max-width:none}
+
+
+/* Human-readable Yandex Webmaster report */
+.ceoReport{margin-top:22px;display:grid;gap:18px;min-width:0}
+.ceoReportHeading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.ceoReportHeading h3{margin:0 0 5px}
+.ceoReportHeading p,.ceoReportSection>p{margin:4px 0;color:var(--muted-foreground,#64748b)}
+.ceoReportHeading>small,.ceoMuted{color:var(--muted-foreground,#64748b);font-size:12px}
+.ceoReport h4{margin:0 0 12px;font-size:16px}
+.ceoMetricGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ceoMetric{min-width:0;padding:16px;border:1px solid var(--border,#e2e8f0);border-radius:12px;background:var(--card,#fff);display:flex;flex-direction:column;gap:7px}
+.ceoMetric small,.ceoMetric span{color:var(--muted-foreground,#64748b);font-size:12px}
+.ceoMetric b{font-size:28px;line-height:1.15;font-variant-numeric:tabular-nums}
+.ceoMetric span{line-height:1.4}
+.ceoReportSection{border-top:1px solid var(--border,#e2e8f0);padding-top:16px;min-width:0}
+.ceoProblem{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:11px 0;border-bottom:1px solid var(--border,#e2e8f0)}
+.ceoProblem>div{display:grid;gap:3px;min-width:0}
+.ceoProblem small{font-size:12px;color:var(--muted-foreground,#64748b);line-height:1.4}
+.ceoProblem strong{font-size:20px;font-variant-numeric:tabular-nums}
+.ceoProblem .isOk{color:#16803c}.ceoProblem .hasWarning{color:#b7791f}.ceoProblem .isCritical{color:#c53030}
+.ceoInfo,.ceoEmpty{padding:13px 15px;border-radius:10px;background:var(--muted,#f1f5f9);color:var(--muted-foreground,#475569);font-size:13px;line-height:1.5}
+.ceoInfo{display:flex;align-items:center;gap:8px}.ceoInfo svg{flex:none;color:#16803c}
+.ceoReportControls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.ceoReportControls label{display:grid;gap:6px}
+.ceoTableWrap{width:100%;overflow-x:auto;border:1px solid var(--border,#e2e8f0);border-radius:10px}
+.ceoSeoTable{width:100%;border-collapse:collapse;min-width:620px;font-size:13px}
+.ceoSeoTable th,.ceoSeoTable td{padding:11px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border,#e2e8f0)}
+.ceoSeoTable th{font-size:12px;color:var(--muted-foreground,#64748b);background:var(--muted,#f8fafc);white-space:nowrap}
+.ceoSeoTable tr:last-child td{border-bottom:0}
+.ceoSeoTable td:first-child{max-width:320px;overflow-wrap:anywhere}
+.ceoSeoTable td a{display:inline-flex;align-items:center;gap:5px;overflow-wrap:anywhere}
+.ceoSeoTable td small{display:block;margin-top:5px;color:var(--muted-foreground,#64748b);font-size:11px;overflow-wrap:anywhere}
+@media(max-width:700px){.ceoMetricGrid{grid-template-columns:1fr}.ceoReportControls{grid-template-columns:1fr}.ceoReportHeading{display:block}.ceoReportHeading>small{display:block;margin-top:8px}}
