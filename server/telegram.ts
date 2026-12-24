@@ -1233,7 +1233,11 @@ export function telegramRoutes(
     }
   }
 
-  if (config.enabled && config.token) void registerBotCommands(config.token)
+  if (config.enabled && config.token && config.username && config.webhookSecret) {
+    void registerWebhook(config.token, config.username, config.webhookSecret).catch(() => {
+      // Keep the running bot available even if Telegram temporarily rejects webhook refresh.
+    })
+  }
 
   app.get('/api/admin/telegram', (_, res) => {
     const row = db.prepare('SELECT enabled,username,token_encrypted,webhook_secret_encrypted,updated_at FROM telegram_platform_settings WHERE id=1')
