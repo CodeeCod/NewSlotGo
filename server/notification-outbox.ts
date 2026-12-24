@@ -30,6 +30,8 @@ export function createNotificationOutbox(
   )`)
 
   let draining = false
+  let drainPromise: Promise<'sent' | 'retry' | 'empty' | 'busy'> | null = null
+  let drainRequested = false
 
   function enqueue(event: NotificationEvent, account: number, detail = '', now = Date.now()) {
     db.prepare('INSERT INTO notification_outbox(event,account,detail,created) VALUES(?,?,?,?)')
@@ -70,10 +72,30 @@ export function createNotificationOutbox(
     }
   }
 
-  async function drain() {
-    for (;;) {
-      const result = await processPending()
-      if (result !== 'sent') return result
+  async function drain(): Promise<'sent' | 'retry' | 'empty' | 'busy'> {
+    if (drainPromise) {
+      drainRequested = true
+      return drainPromise
+    }
+    drainPromise = (async () => {
+      let finalResult: 'sent' | 'retry' | 'empty' | 'busy' = 'empty'
+      do {
+        drainRequested = false
+        for (;;) {
+          finalResult = await processPending()
+          if (finalResult !== 'sent') break
+        }
+      } while (drainRequested)
+      return finalResult
+    })()
+    try {
+      return await drainPromise
+    } finally {
+      drainPromise = null
+      if (drainRequested) {
+        drainRequested = false
+        queueMicrotask(() => { void drain() })
+      }
     }
   }
 
