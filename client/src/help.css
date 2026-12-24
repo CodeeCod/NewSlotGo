@@ -91,3 +91,24 @@
  .helpBrand .brand{font-size:21px}
  .helpRole button{font-size:12px}
 }
+
+/* Keep the contents navigation in normal document flow. The global nav rule
+   assigns height:100%, which is inappropriate for this in-article navigation. */
+.helpArticle > .helpToc{
+ position:static;
+ inset:auto;
+ display:grid;
+ width:100%;
+ height:auto;
+ min-height:0;
+ margin:0 0 26px;
+ align-self:stretch;
+ box-sizing:border-box;
+}
+.helpArticle > .helpToc + section{
+ position:relative;
+ clear:both;
+}
+@media(max-width:650px){
+ .helpArticle > .helpToc{margin-bottom:22px}
+}
