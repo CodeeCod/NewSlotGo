@@ -169,19 +169,34 @@ export function mailRoutes(app:Express,audit:Log){
  })
  app.post('/api/webhooks/haskimail',(req,res)=>{
   const setting=readHaskimail()
-  if(!setting?.webhookSecret){res.status(503).send('Haskimail webhook signing key is not configured.');return}
-  const body=req.body||{}
+  if(!setting?.webhookSecret){
+   record('Отклонён Haskimail webhook','Причина: ключ подписи не настроен')
+   res.status(503).send('Haskimail webhook signing key is not configured.')
+   return
+  }
+  const body=req.body&&typeof req.body==='object'&&!Array.isArray(req.body)?req.body:{}
   const event=String(body.event||'').trim().toLowerCase()
+  // Keep the exact recipient string for signature verification. Only normalize a
+  // separate copy for database matching; trimming before hashing breaks valid signatures.
+  const signedRecipient=typeof body.recipient==='string'?body.recipient:(typeof body.Recipient==='string'?body.Recipient:'')
   const messageId=String(body.message_id??body.MessageID??'').trim()
-  const signedRecipient=String(body.recipient??body.Recipient??'')
   const recipient=signedRecipient.trim().toLowerCase()
   const eventTime=String(body.event_time_utc||body.event_time||body.DeliveredAt||'').trim()
-  const supplied=String(body.secret||'').toLowerCase()
-  if(!event||!recipient||!eventTime||!/^[a-f0-9]{32}$/.test(supplied)){res.status(400).send('Invalid Haskimail webhook payload.');return}
+  const supplied=typeof body.secret==='string'?body.secret.toLowerCase():''
+  if(!event||!recipient||!eventTime||!/^[a-f0-9]{32}$/.test(supplied)){
+   record('Отклонён Haskimail webhook','Причина: некорректный формат события')
+   res.status(400).send('Invalid Haskimail webhook payload.')
+   return
+  }
   // Haskimail signs the exact recipient + message_id + account webhook key string.
   const expected=createHash('md5').update(signedRecipient+messageId+open(setting.webhookSecret)).digest('hex')
   const a=Buffer.from(expected,'hex'),b=Buffer.from(supplied,'hex')
-  if(a.length!==b.length||!timingSafeEqual(a,b)){res.status(401).send('Invalid Haskimail webhook signature.');return}
+  if(a.length!==b.length||!timingSafeEqual(a,b)){
+   // Never write the signing key, expected/supplied hashes, recipient or raw payload to logs.
+   record('Отклонён Haskimail webhook','Причина: подпись не совпала · событие: '+event)
+   res.status(403).send('Invalid Haskimail webhook signature.')
+   return
+  }
   const statuses:Record<string,string>={delivered:'delivered',bounced:'bounced',complained:'complaint',subscriptionchange:'subscription_changed'}
   const known=new Set(['delivered','opened','clicked','bounced','complained','subscriptionchange'])
   if(!known.has(event)){res.status(200).json({ok:true,ignored:true});return}
