@@ -12,7 +12,7 @@ import {profiles,time} from '@shared/model'
 import {normalizePhone} from '@shared/phone'
 export async function request(path:string,token='',body?:unknown){
  const r=await fetch(API_BASE+'/api/'+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{'X-Slot':token}:{})},body:JSON.stringify(body)})
- if(!r.ok){const raw=await r.text();let message=raw;try{const parsed=JSON.parse(raw);message=parsed.error||parsed.message||raw}catch{}throw Object.assign(new Error(message),{status:r.status})}
+ if(!r.ok){const raw=await r.text();let message=raw,details:any;try{details=JSON.parse(raw);message=details.error||details.message||raw}catch{}throw Object.assign(new Error(message),{status:r.status,details})}
  return r.json()
 }
 type TelegramPreferences={enabled:boolean,confirmations:boolean,reminders24h:boolean,reminders2h:boolean,configured:boolean}
