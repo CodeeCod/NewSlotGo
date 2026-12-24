@@ -9,9 +9,50 @@ import {sql} from './storage'
 import {publicSite} from './config'
 import {createNotificationOutbox} from './notification-outbox'
 sql.exec('CREATE TABLE IF NOT EXISTS smtp_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT)')
+sql.exec('CREATE TABLE IF NOT EXISTS haskimail_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT)')
+sql.exec("CREATE TABLE IF NOT EXISTS mail_provider_settings(id INTEGER PRIMARY KEY CHECK(id=1), provider TEXT NOT NULL CHECK(provider IN ('smtp','haskimail')))")
+sql.prepare("INSERT OR IGNORE INTO mail_provider_settings(id,provider) VALUES(1,'smtp')").run()
 const events={register:'Регистрация организации',created:'Новая запись',changed:'Изменение записи',cancelled:'Отмена записи'}
 const schema=z.object({host:z.string().trim().toLowerCase().max(253).regex(/^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/),port:z.union([z.literal(465),z.literal(587),z.literal(2525)]),user:z.string().trim().min(1).max(254),from:z.string().trim().email(),recipient:z.string().trim().email(),enabled:z.boolean(),register:z.boolean(),created:z.boolean(),changed:z.boolean(),cancelled:z.boolean()})
 type Config=z.infer<typeof schema>
+
+const haskimailSchema=z.object({from:z.string().trim().email(),senderName:z.string().trim().max(120).default(''),recipient:z.string().trim().email(),messageStream:z.string().trim().max(120).optional().default(''),enabled:z.boolean(),register:z.boolean(),created:z.boolean(),changed:z.boolean(),cancelled:z.boolean()})
+type HaskimailConfig=z.infer<typeof haskimailSchema>
+function readHaskimail(){
+ const row=sql.prepare('SELECT settings,secret FROM haskimail_settings WHERE id=1').get() as any
+ return row?{config:JSON.parse(row.settings) as HaskimailConfig,secret:String(row.secret)}:null
+}
+function activeProvider(){return (sql.prepare('SELECT provider FROM mail_provider_settings WHERE id=1').get() as {provider:'smtp'|'haskimail'}|undefined)?.provider||'smtp'}
+async function sendPlatformMail(to:string,subject:string,text:string){
+ const provider=activeProvider()
+ if(provider==='haskimail'){
+  const setting=readHaskimail()
+  if(!setting)throw Error('Haskimail API is selected but not configured')
+  const payload:{From:string,To:string,Subject:string,TextBody:string,MessageStream?:string}={From:setting.config.senderName?setting.config.senderName+' <'+setting.config.from+'>':setting.config.from,To:to,Subject:subject,TextBody:text}
+  if(setting.config.messageStream)payload.MessageStream=setting.config.messageStream
+  const response=await fetch('https://api.haskimail.ru/email',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Haskimail-Server-Token':open(setting.secret)},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)})
+  if(!response.ok){const body=await response.text().catch(()=> '');throw Error('Haskimail API returned '+response.status+(body?' · '+body.slice(0,300):''))}
+  return
+ }
+ const setting=read()
+ if(!setting)throw Error('SMTP is selected but not configured')
+ const smtp=await transport(setting.config,setting.secret)
+ try{await smtp.sendMail({from:setting.config.from,to,subject,text})}finally{smtp.close()}
+}
+async function sendConfiguredNotification(row:any,company:string){
+ const provider=activeProvider()
+ if(provider==='haskimail'){
+  const setting=readHaskimail()
+  if(!setting?.config.enabled||!setting.config[row.event as keyof HaskimailConfig])throw Error('Haskimail notifications are disabled')
+  const title=events[row.event as keyof typeof events]
+  await sendPlatformMail(setting.config.recipient,publicSite.name+' · '+title,[title,'Организация № '+row.account+': '+company,row.detail,'Подробности доступны в кабинете '+publicSite.name+'.'].join('\\n'))
+  return
+ }
+ const setting=read()
+ if(!setting?.config.enabled||!setting.config[row.event as keyof Config])throw Error('SMTP notifications are disabled')
+ const title=events[row.event as keyof typeof events]
+ await sendPlatformMail(setting.config.recipient,publicSite.name+' · '+title,[title,'Организация № '+row.account+': '+company,row.detail,'Подробности доступны в кабинете '+publicSite.name+'.'].join('\\n'))
+}
 
 function read(){
  const row=sql.prepare('SELECT settings,secret FROM smtp_settings WHERE id=1').get() as any
@@ -39,6 +80,43 @@ const outbox=createNotificationOutbox(sql,async(row,company)=>{
 outbox.start()
 export function mailRoutes(app:Express,audit:Log){
  record=audit
+ app.get('/api/admin/mail-provider',(_,res)=>res.json({provider:activeProvider()}))
+ app.post('/api/admin/mail-provider',(req,res)=>{
+  const provider=req.body?.provider
+  if(provider!=='smtp'&&provider!=='haskimail'){res.status(400).send('Выберите SMTP или Haskimail API.');return}
+  sql.prepare('INSERT OR REPLACE INTO mail_provider_settings(id,provider) VALUES(1,?)').run(provider)
+  audit('Изменён почтовый провайдер',provider==='smtp'?'SMTP':'Haskimail API')
+  res.json({ok:true,provider})
+ })
+ app.get('/api/admin/haskimail',(_,res)=>{
+  const r=readHaskimail()
+  res.json(r?{...r.config,saved:true,tokenSaved:true}:{saved:false,tokenSaved:false})
+ })
+ app.post('/api/admin/haskimail/:action',async(req,res)=>{
+  const action=req.params.action,old=readHaskimail()
+  if(action==='disconnect'){sql.prepare('DELETE FROM haskimail_settings WHERE id=1').run();audit('Haskimail API отключён');res.json({ok:true});return}
+  if(action==='disable'&&old){sql.prepare('UPDATE haskimail_settings SET settings=? WHERE id=1').run(JSON.stringify({...old.config,enabled:false}));audit('Уведомления Haskimail выключены');res.json({ok:true});return}
+  if(!['save','test'].includes(action)){res.status(400).send('Неизвестная операция Haskimail API.');return}
+  const parsed=haskimailSchema.safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Проверьте адрес отправителя, получателя и параметры Haskimail.');return}
+  const token=req.body.token
+  if((typeof token!=='string'||!token.trim())&&!old){res.status(400).send('Укажите серверный API Token Haskimail.');return}
+  if(token!==undefined&&(typeof token!=='string'||token.length>2048)){res.status(400).send('Некорректный API Token.');return}
+  try{
+   const secret=token?.trim()?seal(token.trim()):old!.secret
+   const config=parsed.data
+   if(action==='test'){
+    const payload={From:config.senderName?config.senderName+' <'+config.from+'>':config.from,To:config.recipient,Subject:publicSite.name+' · Проверка Haskimail API',TextBody:'Это тестовое письмо '+publicSite.name+'. Haskimail API принял запрос.'}
+    if(config.messageStream)(payload as any).MessageStream=config.messageStream
+    const response=await fetch('https://api.haskimail.ru/email',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Haskimail-Server-Token':open(secret)},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)})
+    if(!response.ok)throw Error('Haskimail API returned '+response.status)
+   }
+   if(action==='save')sql.prepare('INSERT OR REPLACE INTO haskimail_settings VALUES(1,?,?)').run(JSON.stringify(config),secret)
+   audit(action==='test'?'Тестовое письмо принято Haskimail API':'Обновлены настройки Haskimail API')
+   res.json({ok:true})
+  }catch{audit('Ошибка Haskimail API',action==='test'?'Тестовое письмо':'Проверка API');res.status(422).send('Haskimail API отклонил запрос. Проверьте API Token, подтверждение домена отправителя и адреса.')}
+ })
+
  app.get('/api/admin/mail',(_,res)=>{const r=read();res.json(r?{...r.config,saved:true}:{saved:false})})
  app.post('/api/admin/mail/:action',async(req,res)=>{
  const action=req.params.action,old=read()
@@ -72,7 +150,7 @@ export function mailRoutes(app:Express,audit:Log){
  })
 }
 export function enqueueNotification(event:keyof typeof events,id:number,detail=''){
- const setting=read()
+ const setting=activeProvider()==='haskimail'?readHaskimail():read()
  if(!setting?.config.enabled||!setting.config[event])return
  outbox.enqueue(event,id,detail)
  void outbox.drain()
@@ -80,35 +158,17 @@ export function enqueueNotification(event:keyof typeof events,id:number,detail='
 export const notify=enqueueNotification
 
 export async function sendRecoveryMail(to:string,link:string){
- const setting=read()
- if(!setting)throw Error('SMTP is not configured')
- const smtp=await transport(setting.config,setting.secret)
- await smtp.sendMail({
-  from:setting.config.from,to,
-  subject:publicSite.name+' · Восстановление пароля',
-  text:['Получен запрос на восстановление пароля.', 'Чтобы задать новый пароль, откройте ссылку:',link,'Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали восстановление, просто проигнорируйте письмо.'].join('\\n')
- })
+ await sendPlatformMail(to,publicSite.name+' · Восстановление пароля',
+ ['Получен запрос на восстановление пароля.','Чтобы задать новый пароль, откройте ссылку:',link,'Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали восстановление, просто проигнорируйте это письмо.'].join('\\n'))
 }
 
 export async function sendStaffInvitationMail(to:string,company:string,employee:string,code:string){
- const setting=read()
- if(!setting)throw Error('SMTP is not configured')
- const smtp=await transport(setting.config,setting.secret)
- try{
-  await smtp.sendMail({
-   from:setting.config.from,to,
-   subject:publicSite.name+' · Приглашение в команду',
-   text:[
-    'Здравствуйте, '+employee+'!',
-    '',
-    'Организация «'+company+'» приглашает вас в команду.',
-    'Код для первого входа: '+code,
-    '',
-    'Чтобы активировать доступ: откройте '+publicSite.name+', выберите «Я сотрудник» и укажите свою почту, придумайте пароль и введите код приглашения.',
-    'Код действует 24 часа и может быть использован один раз.',
-    '',
-    'Если вы не ожидали приглашение, проигнорируйте это письмо.'
-   ].join('\n')
-  })
- }finally{smtp.close()}
+ await sendPlatformMail(to,publicSite.name+' · Приглашение в команду',[
+  'Здравствуйте, '+employee+'!','',
+  'Организация «'+company+'» приглашает вас в команду.',
+  'Код для первого входа: '+code,'',
+  'Чтобы активировать доступ: откройте '+publicSite.name+', выберите «Я сотрудник» и укажите свою почту, придумайте пароль и введите код приглашения.',
+  'Код действует 24 часа и может быть использован один раз.','',
+  'Если вы не ожидали приглашение, проигнорируйте это письмо.'
+ ].join('\\n'))
 }
