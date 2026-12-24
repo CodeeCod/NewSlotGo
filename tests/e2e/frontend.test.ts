@@ -205,3 +205,28 @@ test('public help is available without authentication and both guides load their
     await context.close();
   }
 });
+
+
+test('public help is comfortable on a phone-sized viewport and uses the landing brand', async () => {
+  const { context, page: current, diagnostics } = await openPage();
+  try {
+    await current.setViewportSize({ width: 360, height: 800 });
+    await current.goto(baseUrl + '/help', { waitUntil: 'networkidle' });
+    await current.getByRole('heading', { name: 'Руководство пользователя' }).waitFor();
+    const brand = current.locator('.helpHeader .brand');
+    await brand.waitFor();
+    assert.equal(await brand.locator('img[src="/favicon.svg"]').count(), 1);
+    assert.equal(await brand.innerText(), 'SlotGo');
+    const dimensions = await current.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      content: document.documentElement.scrollWidth,
+    }));
+    assert.ok(dimensions.content <= dimensions.viewport, 'mobile help must not scroll horizontally');
+    await current.getByRole('tab', { name: 'Кабинет сотрудника' }).click();
+    await current.getByRole('heading', { name: 'Руководство сотрудника' }).waitFor();
+    assert.equal(await current.getByRole('tab', { name: 'Кабинет сотрудника' }).isVisible(), true);
+    assert.deepEqual(diagnostics, []);
+  } finally {
+    await context.close();
+  }
+});

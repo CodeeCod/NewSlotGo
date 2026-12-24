@@ -5,13 +5,15 @@ import { readFile } from 'node:fs/promises';
 const read = (path: string) => readFile(new URL(path, import.meta.url), 'utf8');
 
 test('public help route and navigation are wired into both workspaces and landing', async () => {
-  const [main, landing, owner, workspace, help, staticServer] = await Promise.all([
+  const [main, landing, owner, workspace, help, staticServer, site, helpCss] = await Promise.all([
     read('../client/src/main.tsx'),
     read('../client/src/Landing.tsx'),
     read('../client/src/Owner.tsx'),
     read('../client/src/Workspace.tsx'),
     read('../client/src/Help.tsx'),
     read('../server/static.ts'),
+    read('../client/src/Site.tsx'),
+    read('../client/src/help.css'),
   ]);
   assert.match(main, /path===['"]\/help['"]/);
   assert.match(landing, /href=["']\/help["']/);
@@ -20,6 +22,11 @@ test('public help route and navigation are wired into both workspaces and landin
   assert.match(help, /Кабинет владельца/);
   assert.match(help, /Кабинет сотрудника/);
   assert.ok(staticServer.includes("requestPath!=='/help'"));
+  assert.match(help, /import \{Brand\} from '\.\/Site'/);
+  assert.match(help, /<Brand\/>/);
+  assert.match(site, /src=\"\/favicon\.svg\"/);
+  assert.match(helpCss, /@media\(max-width:650px\)/);
+  assert.match(helpCss, /grid-template-columns:1fr/);
 });
 
 test('both role guides and published illustration assets are present', async () => {
