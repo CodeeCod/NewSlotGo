@@ -136,23 +136,37 @@ export function mailRoutes(app:Express,audit:Log){
   if(!setting?.webhookSecret){res.status(503).send('Haskimail webhook signing key is not configured.');return}
   const body=req.body||{}
   const event=String(body.event||'').trim().toLowerCase()
-  const messageId=String(body.message_id??body.MessageID??'')
-  const recipient=String(body.recipient??body.Recipient??'').trim().toLowerCase()
+  const messageId=String(body.message_id??body.MessageID??'').trim()
+  const signedRecipient=String(body.recipient??body.Recipient??'')
+  const recipient=signedRecipient.trim().toLowerCase()
+  const eventTime=String(body.event_time_utc||body.event_time||body.DeliveredAt||'').trim()
   const supplied=String(body.secret||'').toLowerCase()
-  if(!event||!messageId||!recipient||!/^[a-f0-9]{32}$/.test(supplied)){res.status(400).send('Invalid Haskimail webhook payload.');return}
-  const expected=createHash('md5').update(recipient+messageId+open(setting.webhookSecret)).digest('hex')
+  if(!event||!messageId||!recipient||!eventTime||!/^[a-f0-9]{32}$/.test(supplied)){res.status(400).send('Invalid Haskimail webhook payload.');return}
+  // Haskimail signs the exact recipient + message_id + account webhook key string.
+  const expected=createHash('md5').update(signedRecipient+messageId+open(setting.webhookSecret)).digest('hex')
   const a=Buffer.from(expected,'hex'),b=Buffer.from(supplied,'hex')
   if(a.length!==b.length||!timingSafeEqual(a,b)){res.status(401).send('Invalid Haskimail webhook signature.');return}
-  const known=new Set(['delivered','bounced','opened','clicked','unsubscribed','spam'])
+  const statuses:Record<string,string>={delivered:'delivered',bounced:'bounced',complained:'complaint',subscriptionchange:'subscription_changed'}
+  const known=new Set(['delivered','opened','clicked','bounced','complained','subscriptionchange'])
   if(!known.has(event)){res.status(200).json({ok:true,ignored:true});return}
-  const eventTime=String(body.event_time_utc||body.event_time||body.DeliveredAt||new Date().toISOString())
   const eventKey=createHash('sha256').update([event,messageId,recipient,eventTime].join('|')).digest('hex')
+  // Persist the event and its resulting message status atomically. If anything fails,
+  // Haskimail receives 500 and can retry without losing a partially processed event.
   try{
-   sql.prepare('INSERT INTO haskimail_webhook_events(event_key,event,message_id,recipient,event_time,payload,created_at) VALUES(?,?,?,?,?,?,?)').run(eventKey,event,messageId,recipient,eventTime,JSON.stringify(body),Date.now())
-  }catch(error:any){if(String(error?.code||'').includes('CONSTRAINT')){res.status(200).json({ok:true,duplicate:true});return}throw error}
-  const status=event==='delivered'?'delivered':event==='bounced'?'bounced':event==='spam'?'complaint':undefined
-  if(status)sql.prepare('UPDATE haskimail_messages SET status=?,delivered_at=CASE WHEN ?=\'delivered\' THEN ? ELSE delivered_at END,last_event_at=? WHERE message_id=?').run(status,status,Date.parse(eventTime)||Date.now(),eventTime,messageId)
-  else sql.prepare('UPDATE haskimail_messages SET last_event_at=? WHERE message_id=?').run(eventTime,messageId)
+   sql.transaction(()=>{
+    sql.prepare('INSERT INTO haskimail_webhook_events(event_key,event,message_id,recipient,event_time,payload,created_at) VALUES(?,?,?,?,?,?,?)')
+     .run(eventKey,event,messageId,recipient,eventTime,JSON.stringify({event,message_id:messageId,recipient,event_time_utc:eventTime,code:body.code||'',description:body.description||'',error:body.error||'',bounce_category:body.bounce_category||''}),Date.now())
+    const status=statuses[event]
+    if(status)sql.prepare("UPDATE haskimail_messages SET status=?,delivered_at=CASE WHEN ?='delivered' THEN ? ELSE delivered_at END,last_event_at=? WHERE message_id=? AND lower(recipient)=?")
+     .run(status,status,Date.parse(eventTime)||Date.now(),eventTime,messageId,recipient)
+    else sql.prepare('UPDATE haskimail_messages SET last_event_at=? WHERE message_id=? AND lower(recipient)=?').run(eventTime,messageId,recipient)
+   }).immediate()
+  }catch(error:any){
+   if(error?.code==='SQLITE_CONSTRAINT_UNIQUE'){res.status(200).json({ok:true,duplicate:true});return}
+   record('Ошибка обработки Haskimail webhook',event+' · MessageID: '+messageId)
+   res.status(500).send('Temporary Haskimail webhook processing error.')
+   return
+  }
   record('Событие Haskimail webhook',event+' · MessageID: '+messageId)
   res.status(200).json({ok:true})
  })
