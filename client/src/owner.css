@@ -73,3 +73,5 @@
 .impersonationBanner span{overflow-wrap:anywhere}
 .impersonationBanner button{flex-shrink:0;border:1px solid #9b741f;border-radius:8px;padding:9px 12px;background:#fff;color:#493500;font-weight:600;cursor:pointer}
 @media(max-width:600px){.impersonationBanner{align-items:stretch;flex-direction:column;padding:10px 14px}.impersonationBanner button{width:100%}}
+
+.ownerHelpLink,.staffHelpLink{display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border:1px solid #ded8e8;border-radius:8px;color:#5b35a2;text-decoration:none;font-weight:600;white-space:nowrap}.ownerHelpLink:hover,.staffHelpLink:hover{background:#f5f1fb}
