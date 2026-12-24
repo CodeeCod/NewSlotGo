@@ -57,6 +57,21 @@ function webmasterRow(){
 function persist(settings:Settings,secret:string|null){
  sql.prepare('INSERT INTO ceo_settings(id,settings,webmaster_secret) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET settings=excluded.settings,webmaster_secret=excluded.webmaster_secret').run(JSON.stringify(settings),secret)
 }
+function webmasterOAuthConfig(){
+ const clientId=process.env.YANDEX_WEBMASTER_CLIENT_ID?.trim()||''
+ const clientSecret=process.env.YANDEX_WEBMASTER_CLIENT_SECRET?.trim()||''
+ const redirectUri=process.env.YANDEX_WEBMASTER_REDIRECT_URI?.trim()||'https://oauth.yandex.ru/verification_code'
+ return {clientId,clientSecret,redirectUri}
+}
+async function exchangeWebmasterCode(code:string){
+ const {clientId,clientSecret}=webmasterOAuthConfig()
+ if(!clientId||!clientSecret)throw Object.assign(new Error('На сервере не настроены YANDEX_WEBMASTER_CLIENT_ID и YANDEX_WEBMASTER_CLIENT_SECRET.'),{status:503})
+ const body=new URLSearchParams({grant_type:'authorization_code',code,client_id:clientId,client_secret:clientSecret})
+ const response=await fetch('https://oauth.yandex.ru/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'application/json'},body,signal:AbortSignal.timeout(10000)})
+ const result=await response.json().catch(()=>({})) as any
+ if(!response.ok||typeof result.access_token!=='string')throw Object.assign(new Error(String(result.error_description||result.error||'Яндекс OAuth не выдал токен. Проверьте код, Client ID и Client Secret.').slice(0,240)),{status:response.status||422})
+ return result.access_token as string
+}
 async function webmaster(path:string,token:string){
  const response=await fetch('https://api.webmaster.yandex.net/v4'+path,{headers:{Authorization:'OAuth '+token,Accept:'application/json'},signal:AbortSignal.timeout(10000)})
  const body=await response.json().catch(()=>({}))
@@ -93,6 +108,36 @@ export function ceoRoutes(app:Express,audit:Audit){
   }
   audit('Обновлены настройки CEO и SEO','Основной сайт: '+parsed.data.siteUrl)
   res.json(parsed.data)
+ })
+ app.get('/api/admin/ceo/webmaster/authorize',(_,res)=>{
+  const {clientId,redirectUri}=webmasterOAuthConfig()
+  if(!clientId){res.status(503).send('На сервере не настроен YANDEX_WEBMASTER_CLIENT_ID.');return}
+  const url=new URL('https://oauth.yandex.ru/authorize')
+  url.searchParams.set('response_type','code')
+  url.searchParams.set('client_id',clientId)
+  url.searchParams.set('redirect_uri',redirectUri)
+  url.searchParams.set('scope','webmaster:hostinfo webmaster:verify')
+  url.searchParams.set('force_confirm','yes')
+  res.json({authorizeUrl:url.toString(),redirectUri})
+ })
+ app.post('/api/admin/ceo/webmaster/connect-code',async(req,res)=>{
+  const parsed=z.object({code:z.string().trim().min(1).max(128)}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Введите код подтверждения Яндекс OAuth.');return}
+  try{
+   const token=await exchangeWebmasterCode(parsed.data.code)
+   const user=await webmaster('/user',token)
+   if(!Number.isSafeInteger(Number(user.user_id))){res.status(502).send('Яндекс Вебмастер не вернул идентификатор пользователя.');return}
+   const result=await webmaster('/user/'+encodeURIComponent(String(user.user_id))+'/hosts',token)
+   const hosts=hostsList(result),old=webmasterRow(),stored=old?JSON.parse(old.settings):publicSeoSettings(),current=old?JSON.parse(old.settings):{}
+   const hostId=hosts.length===1?String(hosts[0].host_id||''):String(current.webmasterHostId||'')
+   const selected=hosts.some((h:any)=>String(h.host_id)===hostId)?hostId:''
+   persist({...publicSeoSettings(),...stored,webmasterUserId:String(user.user_id),webmasterHostId:selected},seal(token))
+   audit('Подключён Яндекс Вебмастер через OAuth','Доступных сайтов: '+hosts.length)
+   res.json({connected:true,userId:String(user.user_id),hostId:selected,hosts:hosts.map((h:any)=>({hostId:String(h.host_id),asciiHostUrl:String(h.ascii_host_url||h.host_url||h.host_id)}))})
+  }catch(error:any){
+   const status=error.status===503?503:error.status===401?401:422
+   res.status(status).send(error.status===401?'Яндекс отклонил код или OAuth-учётные данные. Получите новый код и проверьте Client ID/Secret.':'Не удалось завершить подключение Яндекс Вебмастера: '+String(error.message||'ошибка').slice(0,180))
+  }
  })
  app.post('/api/admin/ceo/webmaster/connect',async(req,res)=>{
   const parsed=z.object({token:z.string().trim().min(20).max(2048)}).safeParse(req.body)
