@@ -104,16 +104,17 @@ export function mailRoutes(app:Express,audit:Log){
   if((typeof token!=='string'||!token.trim())&&!old){res.status(400).send('Укажите серверный API Token Haskimail.');return}
   if(token!==undefined&&(typeof token!=='string'||token.length>2048)){res.status(400).send('Некорректный API Token.');return}
   try{
+   let accepted:{MessageID:string}|undefined
    const secret=token?.trim()?seal(token.trim()):old!.secret
    const config=parsed.data
    if(action==='test'){
     const payload={From:config.senderName?config.senderName+' <'+config.from+'>':config.from,To:config.recipient,Subject:publicSite.name+' · Проверка Haskimail API',TextBody:'Это тестовое письмо '+publicSite.name+'. Haskimail API принял запрос.'}
     if(config.messageStream)(payload as any).MessageStream=config.messageStream
     const response=await fetch('https://api.haskimail.ru/email',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Haskimail-Server-Token':open(secret)},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)})
-    const accepted=await readHaskimailAcceptance(response)
+    accepted=await readHaskimailAcceptance(response)
    }
    if(action==='save')sql.prepare('INSERT OR REPLACE INTO haskimail_settings VALUES(1,?,?)').run(JSON.stringify(config),secret)
-   audit(action==='test'?'Тестовое письмо принято Haskimail API':'Обновлены настройки Haskimail API',action==='test'?'MessageID: '+accepted.MessageID:undefined)
+   audit(action==='test'?'Тестовое письмо принято Haskimail API':'Обновлены настройки Haskimail API',action==='test'?'MessageID: '+accepted!.MessageID:undefined)
    res.json({ok:true})
   }catch{audit('Ошибка Haskimail API',action==='test'?'Тестовое письмо':'Проверка API');res.status(422).send('Haskimail API отклонил запрос. Проверьте API Token, подтверждение домена отправителя и адреса.')}
  })
