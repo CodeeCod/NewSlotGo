@@ -149,7 +149,7 @@ export function mailRoutes(app:Express,audit:Log){
   const statuses:Record<string,string>={delivered:'delivered',bounced:'bounced',complained:'complaint',subscriptionchange:'subscription_changed'}
   const known=new Set(['delivered','opened','clicked','bounced','complained','subscriptionchange'])
   if(!known.has(event)){res.status(200).json({ok:true,ignored:true});return}
-  if(!messageId){res.status(400).send('Haskimail message_id is required for this event.');return}
+  if(!messageId&&event!=='subscriptionchange'){res.status(400).send('Haskimail message_id is required for this event.');return}
   const eventKey=createHash('sha256').update([event,messageId,recipient,eventTime].join('|')).digest('hex')
   // Persist the event and its resulting message status atomically. If anything fails,
   // Haskimail receives 500 and can retry without losing a partially processed event.
