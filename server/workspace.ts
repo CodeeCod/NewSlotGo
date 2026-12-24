@@ -281,7 +281,7 @@ app.get('/api/staff/agenda',(req,res)=>{
   if(!day.success){res.status(400).send('Проверьте дату.');return}
   const items=catalog(user.account,user.biz),locations=branches(user.account)
   const rows=visits(user.account).filter(v=>v.staff===e.id&&v.day===day.data).sort((a,b)=>a.start-b.start).map(v=>({
-   id:v.id,start:v.start,name:v.name,phone:v.phone,price:items[v.service].price,detail:v.detail,service:items[v.service].name,minutes:items[v.service].minutes,branch:locations.find(x=>x.id===(v.branch??0))?.name
+   id:v.id,start:v.start,name:v.name,price:items[v.service].price,detail:v.detail,service:items[v.service].name,minutes:items[v.service].minutes,branch:locations.find(x=>x.id===(v.branch??0))?.name
   }))
   res.json({company:user.company,person:{...e,avatar:avatar(user.account,e.id)},location:locations.find(x=>x.id===(e.branch??0)),rows})
  })

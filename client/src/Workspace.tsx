@@ -190,7 +190,7 @@ function StaffTelegramSettings({token}:{token:string}){
  </>}
  </div>
 }
-type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,phone:string,price:number,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
+type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,price:number,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
 export function StaffPortal({back}:{back:()=>void}){
  const recoveryToken=new URLSearchParams(window.location.search).get('token')||''
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexToken=yandexParams.get('yandex')==='staff'?yandexParams.get('token')||'':''
@@ -220,12 +220,12 @@ export function StaffPortal({back}:{back:()=>void}){
  <label>{recoveryToken?'Новый пароль':first?'Придумайте пароль':'Пароль'}<input type="password" required minLength={8} maxLength={128} name="password" autoComplete={first?'new-password':'current-password'} placeholder="Не менее 8 символов"/></label>
  {error&&<p role="alert">{error}</p>}<button disabled={busy} className="primary wide">{recoveryToken?'Сохранить пароль':first?'Активировать кабинет':'Войти'}</button>
  <small>Для первого входа получите одноразовый код у владельца.</small></form>{!recoveryToken&&<button type="button" className="border wide" onClick={()=>window.location.assign('/api/auth/yandex/start?role=staff')}>Войти через Yandex ID</button>}{!first&&!recoveryToken&&<button className="link wide" onClick={()=>{const email=(document.querySelector('.owner.auth input[name=email]') as HTMLInputElement)?.value||'';wait(true);fail('');request('staff/password/request','',{email}).then(()=>fail('Если адрес привязан к активному кабинету, письмо со ссылкой отправлено.')).catch(e=>fail(message(e))).finally(()=>wait(false))}}>Забыли пароль?</button>}</article></div>
- return <div className="owner"><header><Brand/><button className="logout" onClick={async()=>{try{await request('staff/logout',token,{})}finally{localStorage.removeItem('slotgo_staff_token');session('');set(undefined);back()}}}>Выйти</button></header>
+ return <div className="owner"><header><Brand/><a className="staffHelpLink" href="/help">Справка</a><button className="logout" onClick={async()=>{try{await request('staff/logout',token,{})}finally{localStorage.removeItem('slotgo_staff_token');session('');set(undefined);back()}}}>Выйти</button></header>
  <div className="myAgenda"><div className="row"><h1>Мои записи</h1><button onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button></div>
  <div className="daySelect"><button aria-label="Вчера" disabled={!day} onClick={()=>go(shift(day,-1))}><ChevronLeft/></button><input type="date" aria-label="День" value={day} onChange={e=>go(e.target.value)}/><button aria-label="Завтра" disabled={!day} onClick={()=>go(shift(day,1))}><ChevronRight/></button><button className="border" onClick={()=>{D(today());R(rev+1)}}>Сегодня</button></div>
  {error?<p role="alert">{error}</p>:!data?<p>{day?'Загрузка…':'Выберите дату'}</p>:<>
  <div className="workCard staffProfile"><PushSettings token={token}/><StaffTelegramSettings token={token}/><div className="staffProfileHeading">{data.person.avatar?<img className="staffPortalAvatar" src={data.person.avatar} alt="Аватар"/>:<span className="staffPortalAvatar staffPortalPlaceholder">{data.person.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()}</span>}<div><h2>{data.person.name}</h2><label className="avatarUpload">Изменить фото<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event=>{const file=event.target.files?.[0];if(file)uploadMyAvatar(file);event.target.value=''}}/></label></div></div><p>{data.company} · {data.location.name} · {data.location.address}</p><b>{week.filter((_,i)=>data.person.days.includes(i)).join(', ')} · {time(data.person.from)} – {time(data.person.to)} МСК</b></div>
  <h3>Визитов: {data.rows.length} · {hours(data.rows.reduce((s,r)=>s+r.minutes,0))}</h3>
- {data.rows.map(v=><div key={v.id} className="workCard personalVisit"><b>{time(v.start)} – {time(v.start+v.minutes)}</b><h3>{v.service}</h3><p>{v.name} · {v.branch}</p><p className="visitContact"><a href={'tel:'+v.phone}>{v.phone}</a><b>{v.price.toLocaleString('ru-RU')} ₽</b></p>{v.detail&&<p>{v.detail}</p>}</div>)}
+ {data.rows.map(v=><div key={v.id} className="workCard personalVisit"><b>{time(v.start)} – {time(v.start+v.minutes)}</b><h3>{v.service}</h3><p>{v.name} · {v.branch}</p><p className="visitContact"><span>Контакты клиента доступны владельцу</span><b>{v.price.toLocaleString('ru-RU')} ₽</b></p>{v.detail&&<p>{v.detail}</p>}</div>)}
  {!data.rows.length&&<p>На этот день записей нет.</p>}</>}</div></div>
 }

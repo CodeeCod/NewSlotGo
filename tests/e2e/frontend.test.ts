@@ -181,3 +181,27 @@ test('employee session survives a full page reload and restores the staff portal
     await context.close();
   }
 });
+
+test('public help is available without authentication and both guides load their illustrations', async () => {
+  const { context, page: current, diagnostics } = await openPage();
+  try {
+    await current.goto(baseUrl + '/help', { waitUntil: 'networkidle' });
+    await current.getByRole('heading', { name: 'Руководство пользователя' }).waitFor();
+    await current.getByRole('tab', { name: 'Кабинет владельца' }).click();
+    await current.getByRole('heading', { name: 'Руководство владельца' }).waitFor();
+    const ownerImage = current.locator('img.helpShot');
+    await ownerImage.waitFor();
+    assert.equal(await ownerImage.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), true);
+    await current.getByRole('tab', { name: 'Кабинет сотрудника' }).click();
+    await current.getByRole('heading', { name: 'Руководство сотрудника' }).waitFor();
+    assert.equal(await current.locator('img.helpShot').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), true);
+    await current.getByRole('link', { name: 'Версия для чтения и печати' }).click();
+    await current.waitForURL('**/docs/USER-GUIDE.md');
+    const response = await current.request.get(baseUrl + '/docs/USER-GUIDE.md');
+    assert.equal(response.status(), 200);
+    assert.match(await response.text(), /Руководство пользователя SlotGo/);
+    assert.deepEqual(diagnostics, []);
+  } finally {
+    await context.close();
+  }
+});

@@ -17,6 +17,7 @@ import {Booking} from './Booking'
 import {request} from './Owner'
 import './admin.css'
 import {loadSite,site} from './Site'
+import {Help} from './Help'
 
 
 const legacySlug=new URLSearchParams(location.search).get('book')
@@ -31,7 +32,7 @@ function calendar(){
 }
 function start(){
  loadSite().then(async()=>{
- if(path!=='/'&&!routeSlug){
+ if(path==='/help'||path==='/help/'){document.title=site.name+' · Руководство пользователя';root.render(<ErrorBoundary><Help/></ErrorBoundary>)}else if(path!=='/'&&!routeSlug){
  const entry=location.origin+path
  const status=await request('platform/status','',{entry})
  const {Admin}=await import('./Admin')
