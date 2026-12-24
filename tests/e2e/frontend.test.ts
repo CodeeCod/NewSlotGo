@@ -237,7 +237,7 @@ test('public help is comfortable on a phone-sized viewport and uses the landing 
     });
     assert.ok(dimensions.content <= dimensions.viewport, 'mobile help must not scroll horizontally');
     assert.equal(dimensions.pageDisplay, 'block', 'help must use a normal vertical document flow, not the dashboard flex layout');
-    assert.equal(dimensions.pageHeight, 'auto', 'help page height must grow with documentation');
+    assert.ok(Number.parseFloat(dimensions.pageHeight) >= 800, 'help page height must grow beyond the phone viewport to fit documentation');
     assert.equal(dimensions.articleMaxHeight, 'none', 'documentation must not be clipped to viewport height');
     assert.equal(dimensions.articleOverflow, 'visible', 'documentation must flow below the viewport');
     assert.ok(dimensions.articleWidth >= 330, 'documentation must use the full phone width');
