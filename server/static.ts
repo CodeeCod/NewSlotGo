@@ -39,8 +39,8 @@ export function serveStatic(app: Express) {
   })
   app.get("/{*path}", (req, res) => {
     const requestPath=req.path.endsWith('/')?req.path.slice(0,-1):req.path
-    if(requestPath!==adminEntry.path){res.sendStatus(404);return}
+    if(requestPath!=='/help'&&requestPath!==adminEntry.path){res.sendStatus(404);return}
     res.set('Cache-Control','no-store')
-    res.type('html').send(renderSeoHtml(distPath,adminEntry.path,true,res.locals.cspNonce||''))
+    res.type('html').send(renderSeoHtml(distPath,requestPath,requestPath===adminEntry.path,res.locals.cspNonce||''))
   })
 }
