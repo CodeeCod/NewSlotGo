@@ -1,11 +1,10 @@
 import type {Express} from 'express'
 import {lookup} from 'node:dns/promises'
-import {isIP} from 'node:net'
 import {request as httpRequest} from 'node:http'
 import {request as httpsRequest} from 'node:https'
-import ipaddr from 'ipaddr.js'
 import {z} from 'zod'
 import {sql} from './storage'
+import {isPublicDiagnosticAddress,validateDiagnosticUrl} from './diagnostics-security'
 
 sql.exec(`
 CREATE TABLE IF NOT EXISTS diagnostics_targets(
@@ -37,19 +36,6 @@ const defaults = [
  ['Yandex Webmaster','https://webmaster.yandex.ru/'],
 ] as const
 
-function publicAddress(address:string){
- try{
-  const parsed=ipaddr.parse(address)
-  return parsed.range()==='unicast'
- }catch{return false}
-}
-function safeUrl(raw:string){
- const url=new URL(raw)
- if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw new Error('Разрешены только публичные HTTP/HTTPS-адреса.')
- if(!url.hostname||url.hostname==='localhost'||url.hostname.endsWith('.local'))throw new Error('Локальные адреса запрещены.')
- if(isIP(url.hostname)&&!publicAddress(url.hostname))throw new Error('Частные и служебные IP-адреса запрещены.')
- return url
-}
 async function probe(url:URL){
  const started=Date.now()
  let dnsMs:number|null=null
@@ -58,10 +44,10 @@ async function probe(url:URL){
   const dnsStart=Date.now()
   const records=isIP(url.hostname)?[{address:url.hostname,family:isIP(url.hostname)}]:await lookup(url.hostname,{all:true,verbatim:true})
   dnsMs=Date.now()-dnsStart
-  if(!records.length||records.some(r=>!publicAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
+  if(!records.length||records.some(r=>!isPublicDiagnosticAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
   const transport=url.protocol==='https:'?httpsRequest:httpRequest
   const result=await new Promise<{status:number,tlsValidTo:string|null}>((resolve,reject)=>{
-   const req=transport(url,{method:'GET',headers:{'user-agent':'SlotGo-Network-Diagnostics/1.0','range':'bytes=0-0'},timeout:8000},res=>{
+   const req=transport(url,{method:'GET',headers:{'user-agent':'SlotGo-Network-Diagnostics/1.0','range':'bytes=0-0'},timeout:8000,lookup:((_hostname:string,_options:any,callback:any)=>callback(null,records[0].address,records[0].family)) as any},res=>{
     const cert=url.protocol==='https:'?(res.socket as any).getPeerCertificate?.():null
     const validTo=cert?.valid_to||null
     res.destroy()
@@ -91,7 +77,7 @@ export function diagnosticsRoutes(app:Express){
   const p=z.object({name:z.string().trim().min(1).max(80),url:z.string().trim().url().max(2048)}).strict().safeParse(req.body)
   if(!p.success){res.status(400).json({message:'Укажите название и корректный URL.'});return}
   let url:URL
-  try{url=safeUrl(p.data.url)}catch(e:any){res.status(400).json({message:e.message});return}
+  try{url=validateDiagnosticUrl(p.data.url)}catch(e:any){res.status(400).json({message:e.message});return}
   try{
    const result=sql.prepare('INSERT INTO diagnostics_targets(name,url,created) VALUES(?,?,?)').run(p.data.name,url.toString(),Date.now())
    res.status(201).json({id:Number(result.lastInsertRowid),name:p.data.name,url:url.toString(),created:Date.now()})
@@ -111,7 +97,7 @@ export function diagnosticsRoutes(app:Express){
   const results=[]
   for(const target of targets){
    let result:any
-   try{result=await probe(safeUrl(target.url))}catch(e:any){result={status:'offline',httpStatus:null,latencyMs:0,dnsMs:null,tlsValidTo:null,error:String(e?.message||'Недопустимый адрес').slice(0,240)}}
+   try{result=await probe(validateDiagnosticUrl(target.url))}catch(e:any){result={status:'offline',httpStatus:null,latencyMs:0,dnsMs:null,tlsValidTo:null,error:String(e?.message||'Недопустимый адрес').slice(0,240)}}
    const stamp=Date.now()
    sql.prepare('INSERT INTO diagnostics_history(target_id,name,url,status,http_status,latency_ms,dns_ms,tls_valid_to,error,stamp) VALUES(?,?,?,?,?,?,?,?,?,?)')
     .run(target.id,target.name,target.url,result.status,result.httpStatus,result.latencyMs,result.dnsMs,result.tlsValidTo,result.error,stamp)
