@@ -15,9 +15,16 @@ type TelegramUpdate = {
     chat?: { id?: number; type?: string }
     from?: { id?: number; username?: string; first_name?: string }
   }
+  callback_query?: {
+    id?: string
+    data?: string
+    from?: { id?: number }
+    message?: { chat?: { id?: number; type?: string } }
+  }
 }
-type TelegramReplyMarkup = { inline_keyboard: Array<Array<{ text: string; url: string }>> }
+type TelegramReplyMarkup = { inline_keyboard: Array<Array<{ text: string; url?: string; callback_data?: string }>> }
 type SendMessage = (chatId: number, text: string, replyMarkup?: TelegramReplyMarkup) => Promise<void>
+type AnswerCallbackQuery = (callbackQueryId: string) => Promise<void>
 type Appointment = {
   id: number
   biz: number
@@ -60,6 +67,7 @@ export function createTelegramClientService(
   config: TelegramConfig,
   sendMessage: SendMessage,
   auditAction?: (event: string, detail?: string) => void,
+  answerCallbackQuery?: AnswerCallbackQuery,
 ) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS telegram_client_link_tokens(
@@ -502,7 +510,12 @@ export function createTelegramClientService(
     const company = (db.prepare('SELECT company FROM owners WHERE id=?').get(account) as { company: string } | undefined)?.company || 'SlotGo'
     const lines = appointments.slice(0, 20).map((item, index) => (index + 1) + ') №' + item.id + '\n' + commandAppointmentText(account, item, role))
     const more = appointments.length > 20 ? '\n\nПоказаны первые 20 из ' + appointments.length + ' записей.' : ''
-    await trackedSendMessage(chatId, company + ' — ' + label + ' (' + dateLabel(day) + ')\n\n' + lines.join('\n\n') + more, 'team_schedule')
+    const keyboard = appointments.slice(0, 20).map(item => [
+      { text: '✖ Отменить №' + item.id, callback_data: 'cancel:' + item.id },
+      { text: '↔ Перенести №' + item.id, callback_data: 'move:' + item.id },
+    ])
+    await trackedSendMessage(chatId, company + ' — ' + label + ' (' + dateLabel(day) + ')\n\n' + lines.join('\n\n') + more,
+      'team_schedule', { inline_keyboard: [...keyboard, [{ text: '🏠 Главное меню', callback_data: 'menu:menu' }]] })
   }
 
   async function sendTeamWeek(chatId: number, role: 'owner' | 'staff', account: number, staffId: number, now: number) {
@@ -596,6 +609,33 @@ export function createTelegramClientService(
     await trackedSendMessage(chatId, lines.join('\n'), 'team_stats')
   }
 
+  async function sendMainMenu(chatId: number) {
+    const teamLinks = db.prepare('SELECT role FROM telegram_team_links WHERE chat_id=?').all(String(chatId)) as { role: 'owner' | 'staff' }[]
+    const clientLinks = db.prepare('SELECT account FROM telegram_client_links WHERE chat_id=?').all(String(chatId)) as { account: number }[]
+    const rows: TelegramReplyMarkup['inline_keyboard'] = []
+    if (teamLinks.length) {
+      rows.push([{ text: '📅 Сегодня', callback_data: 'menu:today' }, { text: 'Завтра', callback_data: 'menu:tomorrow' }])
+      rows.push([{ text: '🗓 Неделя', callback_data: 'menu:week' }, { text: '📊 Статистика', callback_data: 'menu:stats' }])
+    }
+    if (clientLinks.length) rows.push([{ text: '👤 Мои записи', callback_data: 'menu:next' }])
+    rows.push([{ text: '✍️ Онлайн-запись', callback_data: 'menu:book' }])
+    rows.push([{ text: 'ℹ️ Помощь', callback_data: 'menu:help' }, { text: '⚙️ Отключить', callback_data: 'menu:stop' }])
+    const audience = teamLinks.length && clientLinks.length ? 'Команда и клиент'
+      : teamLinks.length ? (teamLinks.some(link => link.role === 'owner') ? 'Кабинет владельца' : 'Кабинет сотрудника')
+      : clientLinks.length ? 'Личный кабинет клиента' : 'Быстрый доступ'
+    const intro = [
+      '🟣 SLOTGO',
+      audience,
+      '',
+      teamLinks.length ? 'Управляйте расписанием и смотрите статистику.' : '',
+      clientLinks.length ? 'Просматривайте свои записи и управляйте бронированием.' : '',
+      !teamLinks.length && !clientLinks.length ? 'Подключите Telegram в личном кабинете SlotGo или откройте онлайн-запись организации.' : '',
+      '',
+      'Выберите нужный раздел:'
+    ].filter(Boolean).join('\n')
+    await trackedSendMessage(chatId, intro, 'main_menu', { inline_keyboard: rows })
+  }
+
   async function sendClientNext(chatId: number, now: number) {
     const links = db.prepare('SELECT account,phone FROM telegram_client_links WHERE chat_id=?').all(String(chatId)) as { account: number; phone: string }[]
     if (!links.length) { await trackedSendMessage(chatId, 'Telegram ещё не подключён к вашим записям. Откройте ссылку подключения из SlotGo и нажмите Start.', 'client_next'); return }
@@ -619,7 +659,12 @@ export function createTelegramClientService(
       try { serviceName = JSON.parse(catalog?.items || '[]')[appointment.service]?.name || serviceName } catch {}
       return company + '\n№' + appointment.id + ' · ' + dateLabel(appointment.day) + ', ' + time(appointment.start) + ' (МСК)\n' + serviceName
     })
-    await trackedSendMessage(chatId, 'Ваши ближайшие записи:\n\n' + lines.join('\n\n') + '\n\nУправление записью:\n/cancel ID — отменить запись после подтверждения.\n/move ID ГГГГ-ММ-ДД ЧЧ:ММ — перенести запись после проверки доступности.', 'client_next')
+    const keyboard = results.slice(0, 5).flatMap(({ appointment }) => [[
+      { text: '✖ Отменить №' + appointment.id, callback_data: 'cancel:' + appointment.id },
+      { text: '↔ Перенести №' + appointment.id, callback_data: 'move:' + appointment.id },
+    ]])
+    await trackedSendMessage(chatId, '📋 ВАШИ БЛИЖАЙШИЕ ЗАПИСИ\n\n' + lines.join('\n\n') + '\n\nВыберите действие под нужной записью:', 'client_next',
+      keyboard.length ? { inline_keyboard: keyboard } : undefined)
   }
 
   function authorizedAppointment(chatId: number, appointmentId: number) {
@@ -677,7 +722,9 @@ export function createTelegramClientService(
     db.prepare('INSERT INTO telegram_pending_actions(token_hash,chat_id,account,appointment_id,action,payload,expected_hash,expires,created) VALUES(?,?,?,?,?,?,?,?,?)')
       .run(hash(token), String(chatId), authorized.account, appointmentId, action, JSON.stringify(payload), hash(JSON.stringify(authorized.appointment)), expires, now)
     const description = action === 'cancel' ? 'отменить запись №' + appointmentId : 'перенести запись №' + appointmentId + ' на ' + payload.day + ' в ' + time(payload.start!)
-    await trackedSendMessage(chatId, 'Подтвердите действие: ' + description + '.\nОтправьте /confirm ' + token + ' в течение 5 минут. Для отказа отправьте /no.', 'booking_action')
+    await trackedSendMessage(chatId, '⚠️ ПОДТВЕРЖДЕНИЕ\n\nВы действительно хотите ' + description + '?\n\nПодтверждение действует 5 минут.', 'booking_action', {
+      inline_keyboard: [[{ text: '✅ Подтвердить', callback_data: 'confirm:' + token }, { text: '↩ Отмена', callback_data: 'no' }]],
+    })
   }
 
   async function confirmBookingAction(chatId: number, token: string, now: number) {
@@ -724,32 +771,27 @@ export function createTelegramClientService(
   }
   async function handleUpdate(update: TelegramUpdate, now = Date.now()) {
     const message = update.message
-    const chatId = message?.chat?.id
-    const fromId = message?.from?.id
-    const text = message?.text?.trim() || ''
+    const callback = update.callback_query
+    const callbackData = callback?.data || ''
+    const callbackText = callbackData.startsWith('menu:') ? '/' + callbackData.slice(5)
+      : callbackData.startsWith('cancel:') ? '/cancel ' + callbackData.slice(7)
+      : callbackData.startsWith('move:') ? '/movehelp ' + callbackData.slice(5)
+      : callbackData.startsWith('confirm:') ? '/confirm ' + callbackData.slice(8)
+      : callbackData === 'no' ? '/no' : ''
+    const chatId = message?.chat?.id ?? callback?.message?.chat?.id
+    const fromId = message?.from?.id ?? callback?.from?.id
+    const text = message?.text?.trim() || callbackText
+    const chatType = message?.chat?.type || callback?.message?.chat?.type
     if (!Number.isSafeInteger(chatId) || !Number.isSafeInteger(fromId) || fromId !== chatId ||
-        (message?.chat?.type && message.chat.type !== 'private') || !text.startsWith('/')) return
+        (chatType && chatType !== 'private') || !text.startsWith('/')) return
+    if (callback?.id && answerCallbackQuery) {
+      try { await answerCallbackQuery(callback.id) } catch {}
+    }
     const command = text.match(/^\/([a-z0-9_]+)/i)?.[1]?.toLowerCase() || 'unknown'
     logEvent('incoming', command, 'received')
 
     if (command === 'help' || command === 'menu') {
-      await trackedSendMessage(chatId!, [
-        'SlotGo — команды бота:',
-        '/today — записи на сегодня (владелец/сотрудник)',
-        '/tomorrow — записи на завтра (владелец/сотрудник)',
-        '/week — расписание на 7 дней (владелец/сотрудник)',
-        '/stats — статистика за текущий месяц (владелец/сотрудник)',
-        '/next — ваши ближайшие записи (клиент)',
-        '/book АДРЕС — открыть онлайн-запись организации',
-        '/cancel ID — подготовить отмену записи',
-        '/move ID ДАТА ЧЧ:ММ — подготовить перенос',
-        '/confirm КОД — подтвердить действие',
-        '/no — отказаться от действия',
-        '/help — показать эту справку',
-        '/stop — отключить Telegram-уведомления',
-        '',
-        'Команды расписания доступны после подключения Telegram в личном кабинете SlotGo.',
-      ].join('\n'), 'help')
+      await sendMainMenu(chatId!)
       return
     }
     if (command === 'today' || command === 'tomorrow' || command === 'week') {
@@ -781,6 +823,13 @@ export function createTelegramClientService(
       return
     }
     if (command === 'next') { await sendClientNext(chatId!, now); return }
+    if (command === 'movehelp') {
+      const appointmentId = Number(text.split(/\s+/)[1])
+      const authorized = Number.isSafeInteger(appointmentId) && appointmentId > 0 ? authorizedAppointment(chatId!, appointmentId) : null
+      if (!authorized) await trackedSendMessage(chatId!, 'Запись не найдена или у вас нет прав на это действие.', 'booking_action')
+      else await trackedSendMessage(chatId!, '↔ ПЕРЕНОС ЗАПИСИ №' + appointmentId + '\n\nОтправьте дату и время в формате:\n/move ' + appointmentId + ' ГГГГ-ММ-ДД ЧЧ:ММ\n\nВремя указывается по Москве. SlotGo проверит график специалиста и доступность интервала.', 'booking_action')
+      return
+    }
 
     if (command === 'book') {
       const args = text.trim().split(/\s+/).slice(1)
@@ -862,6 +911,10 @@ export function createTelegramClientService(
     }
 
     const start = text.match(/^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]{40,64}))?$/i)
+    if (command === 'start' && !start?.[1]) {
+      await sendMainMenu(chatId!)
+      return
+    }
     if (start?.[1]) {
       const tokenHash = hash(start[1])
       const token = db.prepare(`SELECT token_hash,account,phone,appointment_id,expires,used_at,used_chat_id
@@ -970,7 +1023,7 @@ export function createTelegramClientService(
       return
     }
 
-    await trackedSendMessage(chatId!, 'Чтобы подключить уведомления SlotGo, откройте ссылку подключения на странице вашей записи. Команда /stop отключает уведомления.')
+    await sendMainMenu(chatId!)
   }
 
   async function processPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy'> {
@@ -1133,7 +1186,16 @@ export function telegramRoutes(
     const payload = await response.json() as { ok?: boolean }
     if (!payload.ok) throw new Error('Telegram API rejected the message')
   }
-  const service = createTelegramClientService(db, config, sendMessage, audit)
+  const answerCallbackQuery: AnswerCallbackQuery = async (callbackQueryId) => {
+    if (!config.token) return
+    const response = await fetch('https://api.telegram.org/bot' + config.token + '/answerCallbackQuery', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ callback_query_id: callbackQueryId }),
+      signal: AbortSignal.timeout(8_000),
+    })
+    if (!response.ok) throw new Error('Telegram callback acknowledgement failed')
+  }
+  const service = createTelegramClientService(db, config, sendMessage, audit, answerCallbackQuery)
   service.start()
 
   async function telegramApi(token: string, method: string, body?: object) {
@@ -1158,7 +1220,7 @@ export function telegramRoutes(
       secret_token: secret,
       // Keep concurrent webhook deliveries conservative for a single Amvera instance.
       max_connections: 10,
-      allowed_updates: ['message'],
+      allowed_updates: ['message', 'callback_query'],
     })
     await registerBotCommands(token)
   }
@@ -1166,17 +1228,9 @@ export function telegramRoutes(
   async function registerBotCommands(token: string) {
     try {
       await telegramApi(token, 'setMyCommands', { commands: [
-        { command: 'today', description: 'Записи на сегодня (владелец/сотрудник)' },
-        { command: 'tomorrow', description: 'Записи на завтра (владелец/сотрудник)' },
-        { command: 'week', description: 'Расписание на 7 дней (владелец/сотрудник)' },
-        { command: 'stats', description: 'Статистика за текущий месяц' },
-        { command: 'next', description: 'Мои ближайшие записи (клиент)' },
-        { command: 'book', description: 'Открыть онлайн-запись организации' },
-        { command: 'cancel', description: 'Подготовить отмену записи' },
-        { command: 'move', description: 'Подготовить перенос записи' },
-        { command: 'confirm', description: 'Подтвердить действие' },
-        { command: 'no', description: 'Отказаться от действия' },
-        { command: 'help', description: 'Справка и список команд' },
+        { command: 'start', description: 'Открыть главное меню SlotGo' },
+        { command: 'menu', description: 'Показать разделы и действия' },
+        { command: 'help', description: 'Помощь и поддержка' },
         { command: 'stop', description: 'Отключить Telegram-уведомления' },
       ] })
     } catch {
@@ -1184,7 +1238,11 @@ export function telegramRoutes(
     }
   }
 
-  if (config.enabled && config.token) void registerBotCommands(config.token)
+  if (config.enabled && config.token && config.username && config.webhookSecret) {
+    void registerWebhook(config.token, config.username, config.webhookSecret).catch(() => {
+      // Keep the running bot available even if Telegram temporarily rejects webhook refresh.
+    })
+  }
 
   app.get('/api/admin/telegram', (_, res) => {
     const row = db.prepare('SELECT enabled,username,token_encrypted,webhook_secret_encrypted,updated_at FROM telegram_platform_settings WHERE id=1')
