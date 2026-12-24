@@ -50,7 +50,8 @@ async function probe(url:URL){
  const hostname=(url.hostname.startsWith('[')&&url.hostname.endsWith(']')?url.hostname.slice(1,-1):url.hostname)
  let dnsMs:number|null=null
  let tlsValidTo:string|null=null
- let pingResult={pingStatus:'unavailable' as 'online'|'no_response'|'unavailable',pingMs:null as number|null,pingError:'DNS ещё не выполнен.' as string|null}\n let traceResult={traceStatus:'unavailable' as 'complete'|'partial'|'unavailable',traceHops:[] as {hop:number,address:string|null,latencyMs:number|null}[],traceError:'DNS ещё не выполнен.' as string|null}
+ let pingResult={pingStatus:'unavailable' as 'online'|'no_response'|'unavailable',pingMs:null as number|null,pingError:'DNS ещё не выполнен.' as string|null}
+ let traceResult={traceStatus:'unavailable' as 'complete'|'partial'|'unavailable',traceHops:[] as {hop:number,address:string|null,latencyMs:number|null}[],traceError:'DNS ещё не выполнен.' as string|null}
  try{
   const dnsStart=Date.now()
   const records=isIP(hostname)?[{address:hostname,family:isIP(hostname)}]:await lookup(hostname,{all:true,verbatim:true})
@@ -58,6 +59,7 @@ async function probe(url:URL){
   if(!Array.isArray(records)||!records.length)throw new Error('DNS не вернул IP-адрес для проверки.')
   if(records.some(r=>typeof r?.address!=='string'||!isPublicDiagnosticAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
   pingResult=await pingDiagnosticAddress(records[0].address)
+  traceResult=await traceDiagnosticAddress(records[0].address)
   const pinnedLookup=createPinnedDiagnosticLookup(records)
   const transport:any=url.protocol==='https:'?httpsRequest:httpRequest
   const result=await new Promise<{status:number,tlsValidTo:string|null}>((resolve,reject)=>{
