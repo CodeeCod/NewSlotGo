@@ -167,7 +167,7 @@ PWA работает по HTTPS (или на localhost в режиме разр�
 | Слой | Технологии |
 |---|---|
 | Клиентское приложение | React, TypeScript, Vite |
-| Сервер | Node.js 26.15.1, Express 5 |
+| Сервер | Node.js 24, Express 5 |
 | База данных | SQLite, better-sqlite3, Drizzle ORM |
 | Авторизация | Express Session, Passport, Yandex ID OAuth |
 | Интерфейс | Tailwind CSS, Radix UI, React Query |
@@ -178,7 +178,7 @@ PWA работает по HTTPS (или на localhost в режиме разр�
 
 ### Требования
 
-- Node.js 26.15.1
+- Node.js 24
 - npm
 - Git
 
@@ -313,10 +313,10 @@ npm run db:backup
 
 ## Развёртывание на Amvera
 
-В корне репозитория находится [`amvera.yml`](amvera.yml). Конфигурация использует Node.js 26.15.1, выполняет `npm run build` и запускает `npm run start:amvera`. Постоянное хранилище подключается в `/data`.
+В корне репозитория находится [`amvera.yaml`](amvera.yaml). Конфигурация использует Node.js 24, выполняет `npm run build` и запускает `npm run start:amvera`. Постоянное хранилище подключается в `/data`.
 
 1. Создайте Node.js-приложение в Amvera и подключите репозиторий `CodeeCod/NewSlotGo`, ветку `main`.
-2. Используйте конфигурацию из `amvera.yml` и запустите сборку.
+2. Используйте конфигурацию из `amvera.yaml` и запустите сборку.
 3. Добавьте переменные окружения и секреты:
    - `SITE_NAME=SlotGo`
    - `SITE_URL=https://ваш-домен` — после создания домена Amvera.
@@ -381,7 +381,7 @@ npm run db:backup
 ├── script/       # Скрипты сборки, администрирования и проверок
 ├── tests/        # Автоматические тесты
 ├── .github/      # GitHub Actions
-├── amvera.yml    # Конфигурация развёртывания Amvera
+├── amvera.yaml    # Конфигурация развёртывания Amvera
 ├── .env.example  # Шаблон переменных окружения
 └── FLOWS.md      # Сценарии ручной проверки
 ```
