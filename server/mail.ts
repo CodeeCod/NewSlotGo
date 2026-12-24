@@ -28,7 +28,7 @@ function readHaskimail(){
 function activeProvider(){return (sql.prepare('SELECT provider FROM mail_provider_settings WHERE id=1').get() as {provider:'smtp'|'haskimail'}|undefined)?.provider||'smtp'}
 type HaskimailFailure={httpStatus:number,errorCode?:number,providerMessage?:string}
 function safeHaskimailMessage(value:unknown){
- return typeof value==='string'?value.replace(/[\\r\\n\\t]+/g,' ').replace(/[<>]/g,'').trim().slice(0,240):''
+ return typeof value==='string'?value.replace(/[\r\n\t]+/g,' ').replace(/[<>]/g,'').trim().slice(0,240):''
 }
 async function readHaskimailAcceptance(response:Response){
  const body=await response.text()
