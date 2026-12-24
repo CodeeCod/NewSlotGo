@@ -19,7 +19,7 @@ export function DiagnosticsPanel({token}:{token:string}){
  }
  async function add(e:any){e.preventDefault();B(true);E('');Q('');try{await request('admin/diagnostics/targets',token,{name,url});N('');U('');await load();Q('Адрес добавлен.')}catch(e:any){E(e.message||'Не удалось добавить адрес.')}finally{B(false)}}
  async function remove(id:number){B(true);E('');try{await request('admin/diagnostics/targets/remove',token,{id});T(v=>v.filter(x=>x.id!==id));R(v=>v.filter(x=>x.id!==id))}catch(e:any){E(e.message||'Не удалось удалить адрес.')}finally{B(false)}}
- const shown=results.length?results:targets.map(t=>({...t,status:'offline' as const,httpStatus:null,latencyMs:0,dnsMs:null,tlsValidTo:null,error:'Проверка ещё не запускалась',stamp:0}))
+ const shown=targets.map(t=>results.find(r=>r.id===t.id)||({...t,status:'offline' as const,httpStatus:null,latencyMs:0,dnsMs:null,tlsValidTo:null,error:'Проверка ещё не запускалась',stamp:0}))
  const healthy=results.filter(x=>x.status==='online').length
  return <div className="networkDiagnostics">
   <div className="diagnosticsIntro"><div><h2><Activity/>Состояние сети и внешних сервисов</h2><p>Проверки выполняются с сервера SlotGo. Проблема в этом разделе означает, что именно серверу может быть недоступен внешний ресурс.</p></div><button className="primary" disabled={busy||!targets.length} onClick={()=>run()}><RefreshCw/>{busy?'Проверяем…':'Запустить диагностику'}</button></div>
