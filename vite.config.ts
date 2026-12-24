@@ -13,6 +13,9 @@ export default defineConfig({
   },
   root: path.resolve(import.meta.dirname, "client"),
   base: "./",
+  define: {
+    __SLOTGO_BUILD_VERSION__: JSON.stringify(process.env.SLOTGO_BUILD_VERSION || "dev"),
+  },
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
