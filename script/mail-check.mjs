@@ -13,7 +13,7 @@ process.env.HOME=mkdtempSync(join(tmpdir(),'slotgo-mail-test-'))
 process.env.SLOTGO_DB=':memory:'
 const messages=[],password=randomUUID(),apiMessages=[]
 let rejectNextApiResponse=false
-const waitFor=async(check,label)=>{const until=Date.now()+5000;while(!check()&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,20));assert(check(),label)}
+const waitFor=async(check,label)=>{const until=Date.now()+5000;while(!check()&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,20));assert(check(),typeof label==='function'?label():label)}
 let verified=0
 const realFetch=globalThis.fetch.bind(globalThis)
 mock.method(globalThis,'fetch',async(input,init)=>{if(String(input).startsWith('https://api.haskimail.ru/')){apiMessages.push({url:String(input),init});const result=rejectNextApiResponse?(rejectNextApiResponse=false,{ErrorCode:406,Message:'Sender signature is not verified'}):{ErrorCode:0,Message:'OK',MessageID:randomUUID()};return new Response(JSON.stringify(result),{status:200,headers:{'Content-Type':'application/json'}})}return realFetch(input,init)})
@@ -64,7 +64,7 @@ try{
  assert.equal((await (await call('/api/admin/mail-provider')).json()).provider,'haskimail')
  assert((await call('/api/admin/haskimail/test',{...haskimail,token:''})).ok,'test email must use stored token')
  for(const e of ['register','created','changed','cancelled'])notify(e,1)
- await waitFor(()=>apiMessages.length===5,'Haskimail outbox must finish all four queued event emails')
+ await waitFor(()=>apiMessages.length===5,()=>`Haskimail outbox expected 5 API calls (test + four events), got ${apiMessages.length}; pending outbox: ${JSON.stringify(sql.prepare('SELECT id,event,attempts,next_attempt FROM notification_outbox ORDER BY id').all())}`)
  await sendRecoveryMail('user@example.com','https://slotgo.ru/reset/test')
  await sendStaffInvitationMail('staff@example.com','Тест','Сотрудник','123456')
  assert.equal(apiMessages.length,7,'Haskimail should receive test, four event notices, recovery and invitation')
