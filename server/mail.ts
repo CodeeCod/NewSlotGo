@@ -8,6 +8,7 @@ import {z} from 'zod'
 import {sql} from './storage'
 import {publicSite} from './config'
 import {createNotificationOutbox} from './notification-outbox'
+import {buildHaskimailRequestDiagnostic} from './haskimail-request'
 sql.exec('CREATE TABLE IF NOT EXISTS smtp_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT)')
 sql.exec('CREATE TABLE IF NOT EXISTS haskimail_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT, webhook_secret TEXT)')
 try{sql.exec('ALTER TABLE haskimail_settings ADD COLUMN webhook_secret TEXT')}catch{}
@@ -150,7 +151,7 @@ export function mailRoutes(app:Express,audit:Log){
     const payload={From:config.senderName?config.senderName+' <'+config.from+'>':config.from,To:config.recipient,Subject:publicSite.name+' · Проверка Haskimail API',TextBody:'Это тестовое письмо '+publicSite.name+'. Haskimail API принял запрос.'}
     if(config.messageStream)(payload as any).MessageStream=config.messageStream
     const requestHeaders={'Content-Type':'application/json','Accept':'application/json','X-Haskimail-Server-Token':open(secret)}
-    requestDiagnostic={method:'POST',url:'https://api.haskimail.ru/email',headers:{'Content-Type':requestHeaders['Content-Type'],'Accept':requestHeaders['Accept'],'X-Haskimail-Server-Token':'[СКРЫТ — Server API Token]'},body:payload}
+    requestDiagnostic=buildHaskimailRequestDiagnostic(payload)
     const response=await fetch('https://api.haskimail.ru/email',{method:'POST',headers:requestHeaders,body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)})
     accepted=await readHaskimailAcceptance(response)
    }
