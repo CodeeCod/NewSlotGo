@@ -21,11 +21,12 @@ test('public help route and navigation are wired into both workspaces and landin
 });
 
 test('both role guides and published illustration assets are present', async () => {
-  const [owner, employee, ownerImage, employeeImage] = await Promise.all([
+  const [owner, employee, ownerImage, employeeImage, serverWorkspace] = await Promise.all([
     read('../docs/USER-GUIDE-OWNER.md'),
     read('../docs/USER-GUIDE-EMPLOYEE.md'),
     read('../client/public/docs/images/owner-workspace.svg'),
     read('../client/public/docs/images/employee-workspace.svg'),
+    read('../server/workspace.ts'),
   ]);
   for (const heading of ['Календарь и записи','Услуги и прайс','Сотрудники и графики','Филиалы','Онлайн-запись','QR-коды','Отчёты','Настройки']) {
     assert.ok(owner.includes(heading), 'owner guide should include ' + heading);
@@ -35,6 +36,7 @@ test('both role guides and published illustration assets are present', async () 
   }
   assert.match(ownerImage, /<svg/);
   assert.match(employeeImage, /<svg/);
+  assert.doesNotMatch(serverWorkspace, /id:v.id,start:v.start,name:v.name,phone:v.phone/);
 });
 
 test('employee portal does not expose a clickable customer phone number', async () => {
