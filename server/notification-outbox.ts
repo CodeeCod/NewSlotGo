@@ -55,7 +55,7 @@ export function createNotificationOutbox(
       try {
         await deliver(row, org.company)
         db.prepare('DELETE FROM notification_outbox WHERE id=?').run(row.id)
-        record('Письмо принято SMTP', row.event + ' · № ' + row.account)
+        record('Письмо принято почтовым провайдером', row.event + ' · № ' + row.account)
         return 'sent'
       } catch {
         const attempts = row.attempts + 1
