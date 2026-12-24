@@ -31,31 +31,41 @@ const allowlist = [
   "zod-validation-error",
 ];
 
-function getBuildVersion(packageVersion: string): string {
+function gitOutput(args: string[]): string {
+  try {
+    return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function getBuildVersion(): string {
   const commit = process.env.GITHUB_SHA
     || process.env.AMVERA_GIT_COMMIT
-    || (() => {
-      try {
-        return execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { encoding: "utf8" }).trim();
-      } catch {
-        return "";
-      }
-    })();
-  const buildId = commit ? commit.slice(0, 12) : new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
-  return process.env.SLOTGO_BUILD_VERSION || `${packageVersion}+${buildId}`;
+    || gitOutput(["rev-parse", "HEAD"]);
+  const subject = commit
+    ? gitOutput(["show", "-s", "--format=%s", commit])
+    : "";
+  const runNumber = process.env.GITHUB_RUN_NUMBER;
+  const fallback = commit ? commit.slice(0, 12) : new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
+
+  // Squash-merged PR commits carry the PR title and number in their subject,
+  // e.g. "Align TypeScript Node.js definitions with Node 24 (#96)".
+  const label = (subject || process.env.SLOTGO_BUILD_VERSION || `Build ${fallback}`).slice(0, 110);
+  return runNumber ? `${label} · #${runNumber}` : label;
 }
 
 async function buildAll() {
   await rm("dist", { recursive: true, force: true });
 
-  const pkg = JSON.parse(await readFile("package.json", "utf-8"));
-  process.env.SLOTGO_BUILD_VERSION = getBuildVersion(pkg.version || "0.0.0");
-  console.log(`SlotGo build version: ${process.env.SLOTGO_BUILD_VERSION}`);
+  process.env.SLOTGO_BUILD_VERSION = getBuildVersion();
+  console.log(`SlotGo build: ${process.env.SLOTGO_BUILD_VERSION}`);
 
   console.log("building client...");
   await viteBuild();
 
   console.log("building server...");
+  const pkg = JSON.parse(await readFile("package.json", "utf-8"));
   const allDeps = [
     ...Object.keys(pkg.dependencies || {}),
     ...Object.keys(pkg.devDependencies || {}),
