@@ -12,6 +12,9 @@ process.env.SLOTGO_KEY_FILE=join(directory,'.key')
 process.env.SUPERADMIN_LOGIN='ceo-test@example.test'
 process.env.SUPERADMIN_PASSWORD='CEO-integration-password-2026'
 process.env.NODE_ENV='test'
+process.env.YANDEX_WEBMASTER_CLIENT_ID='oauth-test-client-id'
+process.env.YANDEX_WEBMASTER_CLIENT_SECRET='fixture-value-only'
+process.env.YANDEX_WEBMASTER_REDIRECT_URI='https://oauth.yandex.ru/verification_code'
 const originalFetch=globalThis.fetch
 const {registerRoutes}=await import('../server/routes')
 const {sql}=await import('../server/storage')
@@ -93,5 +96,44 @@ test('invalid Yandex OAuth is not persisted',async()=>{
  const response=await api('/api/admin/ceo/webmaster/connect',{token:'y0_invalid_webmaster_token_123456789'},auth)
  assert.equal(response.status,401)
  const data=await (await api('/api/admin/ceo',undefined,auth)).json() as any;assert.equal(data.webmaster.connected,false)
+})
+test('Webmaster authorization-code OAuth is isolated from Yandex ID',async()=>{
+ const authResponse=await api('/api/admin/ceo/webmaster/authorize',undefined,auth)
+ assert.equal(authResponse.status,200)
+ const authInfo=await authResponse.json() as any
+ const link=new URL(authInfo.authorizeUrl)
+ assert.equal(link.origin,'https://oauth.yandex.ru')
+ assert.equal(link.pathname,'/authorize')
+ assert.equal(link.searchParams.get('response_type'),'code')
+ assert.equal(link.searchParams.get('client_id'),'oauth-test-client-id')
+ assert.equal(link.searchParams.get('redirect_uri'),'https://oauth.yandex.ru/verification_code')
+ assert.match(link.searchParams.get('scope')||'',/webmaster:hostinfo/)
+ assert.match(link.searchParams.get('scope')||'',/webmaster:verify/)
+ assert.equal((await api('/api/admin/ceo/webmaster/authorize')).status,401)
+ let sent=''
+ globalThis.fetch=async(input:any,init?:any)=>{
+  const url=String(input)
+  if(url==='https://oauth.yandex.ru/token'){
+   sent=String(init?.body||'')
+   return new Response(JSON.stringify({access_token:'y0_oauth_fixture_access_token_123456'}),{status:200})
+  }
+  if(url.startsWith('https://api.webmaster.yandex.net/v4/')){
+   assert.equal(init?.headers?.Authorization,'OAuth y0_oauth_fixture_access_token_123456')
+   if(url.endsWith('/user'))return new Response(JSON.stringify({user_id:91}),{status:200})
+   if(url.endsWith('/hosts'))return new Response(JSON.stringify({hosts:[{host_id:'https:slotgo.example:443',ascii_host_url:'https://slotgo.example/'}]}),{status:200})
+  }
+  return originalFetch(input,init)
+ }
+ const connected=await api('/api/admin/ceo/webmaster/connect-code',{code:'1234567'},auth)
+ assert.equal(connected.status,200)
+ const params=new URLSearchParams(sent)
+ assert.equal(params.get('grant_type'),'authorization_code')
+ assert.equal(params.get('code'),'1234567')
+ assert.equal(params.get('client_id'),'oauth-test-client-id')
+ assert.equal(params.get('client_secret'),'fixture-value-only')
+ const saved=sql.prepare('SELECT webmaster_secret FROM ceo_settings WHERE id=1').get() as any
+ assert.ok(saved.webmaster_secret)
+ assert.ok(!saved.webmaster_secret.includes('y0_oauth_fixture_access_token_123456'))
+ assert.equal((await api('/api/admin/ceo/webmaster/disconnect',{},auth)).status,200)
 })
 after(async()=>{globalThis.fetch=originalFetch;await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));sql.close();await rm(directory,{recursive:true,force:true})})
