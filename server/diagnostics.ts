@@ -6,6 +6,7 @@ import {request as httpsRequest} from 'node:https'
 import {z} from 'zod'
 import {sql} from './storage'
 import {createPinnedDiagnosticLookup,isPublicDiagnosticAddress,validateDiagnosticUrl} from './diagnostics-security'
+import {pingDiagnosticAddress} from './diagnostics-ping'
 
 sql.exec(`
 CREATE TABLE IF NOT EXISTS diagnostics_targets(
@@ -29,6 +30,11 @@ CREATE TABLE IF NOT EXISTS diagnostics_history(
  stamp INTEGER NOT NULL
 );
 `)
+// Additive migrations keep existing monitoring history databases compatible.
+const diagnosticColumns=sql.prepare('PRAGMA table_info(diagnostics_history)').all() as {name:string}[]
+for(const [name,type] of [['ping_status','TEXT'],['ping_ms','REAL'],['ping_error','TEXT']] as const){
+ if(!diagnosticColumns.some(column=>column.name===name))sql.exec(`ALTER TABLE diagnostics_history ADD COLUMN ${name} ${type}`)
+}
 
 const defaults = [
  ['SlotGo — основной сайт','https://slotgo.ru/'],
@@ -49,7 +55,7 @@ async function probe(url:URL){
   dnsMs=Date.now()-dnsStart
   if(!Array.isArray(records)||!records.length)throw new Error('DNS не вернул IP-адрес для проверки.')
   if(records.some(r=>typeof r?.address!=='string'||!isPublicDiagnosticAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
-  const pinnedLookup=createPinnedDiagnosticLookup(records)
+  pingResult=await pingDiagnosticAddress(records[0].address)\n  const pinnedLookup=createPinnedDiagnosticLookup(records)
   const transport:any=url.protocol==='https:'?httpsRequest:httpRequest
   const result=await new Promise<{status:number,tlsValidTo:string|null}>((resolve,reject)=>{
    const req=transport(url,{method:'GET',headers:{'user-agent':'SlotGo-Network-Diagnostics/1.0','range':'bytes=0-0'},timeout:8000,lookup:pinnedLookup as any},(res:import('node:http').IncomingMessage)=>{
@@ -63,9 +69,9 @@ async function probe(url:URL){
    req.end()
   })
   tlsValidTo=result.tlsValidTo
-  return {status:result.status>=200&&result.status<500?'online':'degraded',httpStatus:result.status,latencyMs:Date.now()-started,dnsMs,tlsValidTo,error:null}
+  return {status:result.status>=200&&result.status<500?'online':'degraded',httpStatus:result.status,latencyMs:Date.now()-started,dnsMs,tlsValidTo,...pingResult,error:null}
  }catch(error:any){
-  return {status:'offline',httpStatus:null,latencyMs:Date.now()-started,dnsMs,tlsValidTo,error:String(error?.message||'Ошибка соединения').slice(0,240)}
+  return {status:'offline',httpStatus:null,latencyMs:Date.now()-started,dnsMs,tlsValidTo,...pingResult,error:String(error?.message||'Ошибка соединения').slice(0,240)}
  }
 }
 
@@ -110,8 +116,8 @@ export function diagnosticsRoutes(app:Express){
     return {target,result,stamp:Date.now()}
    }))
    for(const {target,result,stamp} of batch){
-    sql.prepare('INSERT INTO diagnostics_history(target_id,name,url,status,http_status,latency_ms,dns_ms,tls_valid_to,error,stamp) VALUES(?,?,?,?,?,?,?,?,?,?)')
-     .run(target.id,target.name,target.url,result.status,result.httpStatus,result.latencyMs,result.dnsMs,result.tlsValidTo,result.error,stamp)
+    sql.prepare('INSERT INTO diagnostics_history(target_id,name,url,status,http_status,latency_ms,dns_ms,tls_valid_to,ping_status,ping_ms,ping_error,error,stamp) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+     .run(target.id,target.name,target.url,result.status,result.httpStatus,result.latencyMs,result.dnsMs,result.tlsValidTo,result.pingStatus,result.pingMs,result.pingError,result.error,stamp)
     results.push({...target,...result,stamp})
    }
   }
@@ -119,6 +125,6 @@ export function diagnosticsRoutes(app:Express){
   res.json({results,checkedAt:Date.now()})
  })
  app.get('/api/admin/diagnostics/history',(_req,res)=>{
-  res.json(sql.prepare('SELECT id,target_id targetId,name,url,status,http_status httpStatus,latency_ms latencyMs,dns_ms dnsMs,tls_valid_to tlsValidTo,error,stamp FROM diagnostics_history ORDER BY id DESC LIMIT 150').all())
+  res.json(sql.prepare('SELECT id,target_id targetId,name,url,status,http_status httpStatus,latency_ms latencyMs,dns_ms dnsMs,tls_valid_to tlsValidTo,ping_status pingStatus,ping_ms pingMs,ping_error pingError,error,stamp FROM diagnostics_history ORDER BY id DESC LIMIT 150').all())
  })
 }
