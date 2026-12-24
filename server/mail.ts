@@ -67,16 +67,7 @@ async function transport(config:Config,secret:string){
 }
 type Log=(event:string,detail?:string)=>void
 let record:Log=()=>{}
-const outbox=createNotificationOutbox(sql,async(row,company)=>{
- const setting=read()
- if(!setting)throw Error('SMTP is not configured')
- const smtp=await transport(setting.config,setting.secret)
- try{
-  const title=events[row.event]
-  await smtp.sendMail({from:setting.config.from,to:setting.config.recipient,subject:publicSite.name+' · '+title,
-   text:[title,'Организация № '+row.account+': '+company,row.detail,'Подробности доступны в кабинете '+publicSite.name+'.'].join('\n')})
- }finally{smtp.close()}
-},(event,detail)=>record(event,detail))
+const outbox=createNotificationOutbox(sql,sendConfiguredNotification,(event,detail)=>record(event,detail))
 outbox.start()
 export function mailRoutes(app:Express,audit:Log){
  record=audit
