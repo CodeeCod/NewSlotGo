@@ -56,7 +56,8 @@ async function probe(url:URL){
   dnsMs=Date.now()-dnsStart
   if(!Array.isArray(records)||!records.length)throw new Error('DNS не вернул IP-адрес для проверки.')
   if(records.some(r=>typeof r?.address!=='string'||!isPublicDiagnosticAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
-  pingResult=await pingDiagnosticAddress(records[0].address)\n  const pinnedLookup=createPinnedDiagnosticLookup(records)
+  pingResult=await pingDiagnosticAddress(records[0].address)
+  const pinnedLookup=createPinnedDiagnosticLookup(records)
   const transport:any=url.protocol==='https:'?httpsRequest:httpRequest
   const result=await new Promise<{status:number,tlsValidTo:string|null}>((resolve,reject)=>{
    const req=transport(url,{method:'GET',headers:{'user-agent':'SlotGo-Network-Diagnostics/1.0','range':'bytes=0-0'},timeout:8000,lookup:pinnedLookup as any},(res:import('node:http').IncomingMessage)=>{
