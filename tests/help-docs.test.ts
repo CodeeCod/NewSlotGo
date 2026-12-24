@@ -19,7 +19,7 @@ test('public help route and navigation are wired into both workspaces and landin
   assert.match(workspace, /staffHelpLink/);
   assert.match(help, /Кабинет владельца/);
   assert.match(help, /Кабинет сотрудника/);
-  assert.match(staticServer, /requestPath!=='\\/help'/);
+  assert.ok(staticServer.includes("requestPath!=='/help'"));
 });
 
 test('both role guides and published illustration assets are present', async () => {
