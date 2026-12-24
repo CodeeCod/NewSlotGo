@@ -5,7 +5,7 @@ import {request as httpRequest} from 'node:http'
 import {request as httpsRequest} from 'node:https'
 import {z} from 'zod'
 import {sql} from './storage'
-import {isPublicDiagnosticAddress,validateDiagnosticUrl} from './diagnostics-security'
+import {createPinnedDiagnosticLookup,isPublicDiagnosticAddress,validateDiagnosticUrl} from './diagnostics-security'
 
 sql.exec(`
 CREATE TABLE IF NOT EXISTS diagnostics_targets(
@@ -47,10 +47,12 @@ async function probe(url:URL){
   const dnsStart=Date.now()
   const records=isIP(hostname)?[{address:hostname,family:isIP(hostname)}]:await lookup(hostname,{all:true,verbatim:true})
   dnsMs=Date.now()-dnsStart
-  if(!records.length||records.some(r=>!isPublicDiagnosticAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
+  if(!Array.isArray(records)||!records.length)throw new Error('DNS не вернул IP-адрес для проверки.')
+  if(records.some(r=>typeof r?.address!=='string'||!isPublicDiagnosticAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
+  const pinnedLookup=createPinnedDiagnosticLookup(records)
   const transport:any=url.protocol==='https:'?httpsRequest:httpRequest
   const result=await new Promise<{status:number,tlsValidTo:string|null}>((resolve,reject)=>{
-   const req=transport(url,{method:'GET',headers:{'user-agent':'SlotGo-Network-Diagnostics/1.0','range':'bytes=0-0'},timeout:8000,lookup:((_hostname:string,_options:any,callback:any)=>callback(null,records[0].address,records[0].family)) as any},(res:import('node:http').IncomingMessage)=>{
+   const req=transport(url,{method:'GET',headers:{'user-agent':'SlotGo-Network-Diagnostics/1.0','range':'bytes=0-0'},timeout:8000,lookup:pinnedLookup as any},(res:import('node:http').IncomingMessage)=>{
     const cert=url.protocol==='https:'?(res.socket as any).getPeerCertificate?.():null
     const validTo=cert?.valid_to||null
     res.destroy()
