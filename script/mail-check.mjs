@@ -12,10 +12,11 @@ import express from 'express'
 process.env.HOME=mkdtempSync(join(tmpdir(),'slotgo-mail-test-'))
 process.env.SLOTGO_DB=':memory:'
 const messages=[],password=randomUUID(),apiMessages=[]
+let rejectNextApiResponse=false
 const waitFor=async(check,label)=>{const until=Date.now()+5000;while(!check()&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,20));assert(check(),label)}
 let verified=0
 const realFetch=globalThis.fetch.bind(globalThis)
-mock.method(globalThis,'fetch',async(input,init)=>{if(String(input).startsWith('https://api.haskimail.ru/')){apiMessages.push({url:String(input),init});return new Response(JSON.stringify({id:'test-message'}),{status:200,headers:{'Content-Type':'application/json'}})}return realFetch(input,init)})
+mock.method(globalThis,'fetch',async(input,init)=>{if(String(input).startsWith('https://api.haskimail.ru/')){apiMessages.push({url:String(input),init});const result=rejectNextApiResponse?(rejectNextApiResponse=false,{ErrorCode:406,Message:'Sender signature is not verified'}):{ErrorCode:0,Message:'OK',MessageID:randomUUID()};return new Response(JSON.stringify(result),{status:200,headers:{'Content-Type':'application/json'}})}return realFetch(input,init)})
 mock.method(dns,'lookup',async()=>({address:'1.1.1.1',family:4}))
 syncBuiltinESMExports()
 mock.method(nodemailer,'createTransport',cfg=>{
@@ -57,6 +58,8 @@ try{
  const haskimailSaved=await (await call('/api/admin/haskimail')).json()
  assert(haskimailSaved.saved&&haskimailSaved.tokenSaved)
  assert(!JSON.stringify(haskimailSaved).includes(haskimail.token),'API must never return Haskimail token')
+ rejectNextApiResponse=true
+ assert.equal((await call('/api/admin/haskimail/test',{...haskimail,token:''})).status,422,'HTTP 200 with nonzero Haskimail ErrorCode must be rejected')
  assert((await call('/api/admin/mail-provider',{provider:'haskimail'})).ok,'provider selection must persist')
  assert.equal((await (await call('/api/admin/mail-provider')).json()).provider,'haskimail')
  assert((await call('/api/admin/haskimail/test',{...haskimail,token:''})).ok,'test email must use stored token')
