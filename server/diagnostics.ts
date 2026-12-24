@@ -97,8 +97,8 @@ export function diagnosticsRoutes(app:Express){
    res.status(201).json({id:Number(result.lastInsertRowid),name:p.data.name,url:url.toString(),created:Date.now()})
   }catch{res.status(409).json({message:'Этот адрес уже добавлен.'})}
  })
- app.delete('/api/admin/diagnostics/targets/:id',(req,res)=>{
-  const id=Number(req.params.id)
+ app.post('/api/admin/diagnostics/targets/remove',(req,res)=>{
+  const id=Number(req.body?.id)
   if(!Number.isSafeInteger(id)||id<1){res.sendStatus(400);return}
   sql.prepare('DELETE FROM diagnostics_targets WHERE id=?').run(id)
   res.json({ok:true})
