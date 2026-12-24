@@ -7,13 +7,14 @@ type Host={hostId:string,asciiHostUrl:string}
 type Snapshot={settings:Settings,stats:{organizations:number,publicBookingPages:number,employees:number,appointments:number},webmaster:{connected:boolean,userId:string|null,hostId:string|null}}
 const errorText=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
 export function CeoPanel({token}:{token:string}){
- const [data,setData]=useState<Snapshot>(),[hosts,setHosts]=useState<Host[]>([]),[hostId,setHostId]=useState(''),[oauth,setOauth]=useState(''),[report,setReport]=useState<any>(),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('')
+ const [data,setData]=useState<Snapshot>(),[hosts,setHosts]=useState<Host[]>([]),[hostId,setHostId]=useState(''),[oauthCode,setOauthCode]=useState(''),[report,setReport]=useState<any>(),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('')
  async function load(){const value=await request('admin/ceo',token);setData(value);setHostId(value.webmaster.hostId||'');if(value.webmaster.connected){const available=await request('admin/ceo/webmaster/hosts',token);setHosts(available.hosts||[])}}
  useEffect(()=>{load().catch(e=>setError(errorText(e)))},[])
  async function action(fn:()=>Promise<void>){setBusy(true);setError('');setMessage('');try{await fn()}catch(e:any){setError(errorText(e))}finally{setBusy(false)}}
  function edit(k:keyof Settings,v:any){if(data)setData({...data,settings:{...data.settings,[k]:v}})}
  async function save(){if(!data)return;await request('admin/ceo/settings',token,data.settings);await load();setMessage('Настройки SEO сохранены.')}
- async function connect(){const result=await request('admin/ceo/webmaster/connect',token,{token:oauth});setHosts(result.hosts||[]);setHostId(result.hostId||'');setOauth('');await load();setMessage('OAuth-токен принят. Выберите сайт для получения статистики.')}
+ async function authorize(){const result=await request('admin/ceo/webmaster/authorize',token);window.open(result.authorizeUrl,'_blank','noopener,noreferrer');setMessage('Откройте Яндекс OAuth в новой вкладке, подтвердите доступ и скопируйте код со страницы подтверждения.')}
+ async function connect(){const result=await request('admin/ceo/webmaster/connect-code',token,{code:oauthCode});setHosts(result.hosts||[]);setHostId(result.hostId||'');setOauthCode('');await load();setMessage('Яндекс Вебмастер подключён. Выберите сайт для получения статистики.')}
  async function selectHost(){await request('admin/ceo/webmaster/select',token,{hostId});await load();setMessage('Сайт Яндекс Вебмастера выбран.')}
  async function fetchReport(){setReport(await request('admin/ceo/webmaster/data',token));}
  async function disconnect(){await request('admin/ceo/webmaster/disconnect',token,{});setReport(undefined);setHosts([]);await load();setMessage('Яндекс Вебмастер отключён.')}
@@ -28,8 +29,8 @@ export function CeoPanel({token}:{token:string}){
    <button className="primary wide" disabled={busy} onClick={()=>action(save)}><Save/>Сохранить SEO-настройки</button>
    <p><a href="/robots.txt" target="_blank" rel="noreferrer">robots.txt</a> · <a href="/sitemap.xml" target="_blank" rel="noreferrer">sitemap.xml</a></p>
   </div>
-  <div className="ceoCard"><h2><Globe/>Яндекс Вебмастер</h2><p>Подключите OAuth-токен приложения Яндекс OAuth с правами webmaster:hostinfo и webmaster:verify. Токен хранится зашифрованным на сервере и не возвращается в браузер. Срок действия токена по документации Яндекса — 6 месяцев.</p>
-   {!data.webmaster.connected?<><label>OAuth-токен<input type="password" autoComplete="new-password" value={oauth} onChange={e=>setOauth(e.target.value)} placeholder="y0_…" /></label><button className="primary wide" disabled={busy||oauth.trim().length<20} onClick={()=>action(connect)}>Подключить Яндекс Вебмастер</button></>:<>
+  <div className="ceoCard"><h2><Globe/>Яндекс Вебмастер</h2><p>Безопасное подключение через Яндекс OAuth. Нужны отдельные серверные переменные YANDEX_WEBMASTER_CLIENT_ID и YANDEX_WEBMASTER_CLIENT_SECRET; настройки Yandex ID не используются. Права приложения: webmaster:hostinfo и webmaster:verify. OAuth-токен обменивается и хранится только на сервере в зашифрованном виде.</p>
+   {!data.webmaster.connected?<><button className="primary wide" disabled={busy} onClick={()=>action(authorize)}> <Globe/> Авторизоваться в Яндексе</button><p>После подтверждения доступа на странице Яндекс OAuth скопируйте код подтверждения.</p><label>Код подтверждения<input type="text" autoComplete="one-time-code" value={oauthCode} onChange={e=>setOauthCode(e.target.value)} placeholder="Код из Яндекс OAuth" /></label><button className="border wide" disabled={busy||!oauthCode.trim()} onClick={()=>action(connect)}>Завершить подключение</button></>:<>
     <p><ShieldCheck/> Подключено · ID пользователя: {data.webmaster.userId}</p>
     {(hosts.length>0||!data.webmaster.hostId)&&<><label>Сайт в Яндекс Вебмастере<select value={hostId} onChange={e=>setHostId(e.target.value)}><option value="">Выберите сайт…</option>{hosts.map(h=><option key={h.hostId} value={h.hostId}>{h.asciiHostUrl}</option>)}</select></label><button className="border wide" disabled={busy||!hostId} onClick={()=>action(selectHost)}>Сохранить выбранный сайт</button></>}
     <button className="border wide" disabled={busy||!data.webmaster.hostId} onClick={()=>action(fetchReport)}><RefreshCw/>Обновить статистику</button>
