@@ -22,7 +22,7 @@ type Config=z.infer<typeof schema>
 const haskimailSchema=z.object({from:z.string().trim().email(),senderName:z.string().trim().max(120).default(''),recipient:z.string().trim().email(),messageStream:z.string().trim().max(120).optional().default(''),enabled:z.boolean(),register:z.boolean(),created:z.boolean(),changed:z.boolean(),cancelled:z.boolean()})
 type HaskimailConfig=z.infer<typeof haskimailSchema>
 function readHaskimail(){
- const row=sql.prepare('SELECT settings,secret FROM haskimail_settings WHERE id=1').get() as any
+ const row=sql.prepare('SELECT settings,secret,webhook_secret FROM haskimail_settings WHERE id=1').get() as any
  return row?{config:JSON.parse(row.settings) as HaskimailConfig,secret:String(row.secret),webhookSecret:String(row.webhook_secret||'')}:null
 }
 function activeProvider(){return (sql.prepare('SELECT provider FROM mail_provider_settings WHERE id=1').get() as {provider:'smtp'|'haskimail'}|undefined)?.provider||'smtp'}
