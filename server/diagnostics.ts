@@ -1,0 +1,126 @@
+import type {Express} from 'express'
+import {lookup} from 'node:dns/promises'
+import {isIP} from 'node:net'
+import {request as httpRequest} from 'node:http'
+import {request as httpsRequest} from 'node:https'
+import ipaddr from 'ipaddr.js'
+import {z} from 'zod'
+import {sql} from './storage'
+
+sql.exec(`
+CREATE TABLE IF NOT EXISTS diagnostics_targets(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ name TEXT NOT NULL,
+ url TEXT NOT NULL UNIQUE,
+ created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS diagnostics_history(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ target_id INTEGER,
+ name TEXT NOT NULL,
+ url TEXT NOT NULL,
+ status TEXT NOT NULL,
+ http_status INTEGER,
+ latency_ms INTEGER NOT NULL,
+ dns_ms INTEGER,
+ tls_valid_to TEXT,
+ error TEXT,
+ stamp INTEGER NOT NULL
+);
+`)
+
+const defaults = [
+ ['SlotGo — основной сайт','https://slotgo.ru/'],
+ ['Haskimail API','https://api.haskimail.ru/'],
+ ['Telegram Bot API','https://api.telegram.org/'],
+ ['Yandex ID','https://oauth.yandex.ru/'],
+ ['Yandex Webmaster','https://webmaster.yandex.ru/'],
+] as const
+
+function publicAddress(address:string){
+ try{
+  const parsed=ipaddr.parse(address)
+  return parsed.range()==='unicast'
+ }catch{return false}
+}
+function safeUrl(raw:string){
+ const url=new URL(raw)
+ if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw new Error('Разрешены только публичные HTTP/HTTPS-адреса.')
+ if(!url.hostname||url.hostname==='localhost'||url.hostname.endsWith('.local'))throw new Error('Локальные адреса запрещены.')
+ if(isIP(url.hostname)&&!publicAddress(url.hostname))throw new Error('Частные и служебные IP-адреса запрещены.')
+ return url
+}
+async function probe(url:URL){
+ const started=Date.now()
+ let dnsMs:number|null=null
+ let tlsValidTo:string|null=null
+ try{
+  const dnsStart=Date.now()
+  const records=isIP(url.hostname)?[{address:url.hostname,family:isIP(url.hostname)}]:await lookup(url.hostname,{all:true,verbatim:true})
+  dnsMs=Date.now()-dnsStart
+  if(!records.length||records.some(r=>!publicAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
+  const transport=url.protocol==='https:'?httpsRequest:httpRequest
+  const result=await new Promise<{status:number,tlsValidTo:string|null}>((resolve,reject)=>{
+   const req=transport(url,{method:'GET',headers:{'user-agent':'SlotGo-Network-Diagnostics/1.0','range':'bytes=0-0'},timeout:8000},res=>{
+    const cert=url.protocol==='https:'?(res.socket as any).getPeerCertificate?.():null
+    const validTo=cert?.valid_to||null
+    res.destroy()
+    resolve({status:res.statusCode||0,tlsValidTo:validTo})
+   })
+   req.on('timeout',()=>req.destroy(new Error('Превышено время ожидания (8 секунд).')))
+   req.on('error',reject)
+   req.end()
+  })
+  tlsValidTo=result.tlsValidTo
+  return {status:result.status>=200&&result.status<500?'online':'degraded',httpStatus:result.status,latencyMs:Date.now()-started,dnsMs,tlsValidTo,error:null}
+ }catch(error:any){
+  return {status:'offline',httpStatus:null,latencyMs:Date.now()-started,dnsMs,tlsValidTo,error:String(error?.message||'Ошибка соединения').slice(0,240)}
+ }
+}
+
+export function diagnosticsRoutes(app:Express){
+ const count=sql.prepare('SELECT count(*) n FROM diagnostics_targets').get() as {n:number}
+ if(count.n===0){
+  const insert=sql.prepare('INSERT OR IGNORE INTO diagnostics_targets(name,url,created) VALUES(?,?,?)')
+  for(const [name,url] of defaults)insert.run(name,url,Date.now())
+ }
+ app.get('/api/admin/diagnostics/targets',(_req,res)=>{
+  res.json(sql.prepare('SELECT id,name,url,created FROM diagnostics_targets ORDER BY id').all())
+ })
+ app.post('/api/admin/diagnostics/targets',(req,res)=>{
+  const p=z.object({name:z.string().trim().min(1).max(80),url:z.string().trim().url().max(2048)}).strict().safeParse(req.body)
+  if(!p.success){res.status(400).json({message:'Укажите название и корректный URL.'});return}
+  let url:URL
+  try{url=safeUrl(p.data.url)}catch(e:any){res.status(400).json({message:e.message});return}
+  try{
+   const result=sql.prepare('INSERT INTO diagnostics_targets(name,url,created) VALUES(?,?,?)').run(p.data.name,url.toString(),Date.now())
+   res.status(201).json({id:Number(result.lastInsertRowid),name:p.data.name,url:url.toString(),created:Date.now()})
+  }catch{res.status(409).json({message:'Этот адрес уже добавлен.'})}
+ })
+ app.delete('/api/admin/diagnostics/targets/:id',(req,res)=>{
+  const id=Number(req.params.id)
+  if(!Number.isSafeInteger(id)||id<1){res.sendStatus(400);return}
+  sql.prepare('DELETE FROM diagnostics_targets WHERE id=?').run(id)
+  res.json({ok:true})
+ })
+ app.post('/api/admin/diagnostics/run',async(req,res)=>{
+  const p=z.object({id:z.number().int().positive().optional()}).strict().safeParse(req.body||{})
+  if(!p.success){res.sendStatus(400);return}
+  const targets=(p.data.id?sql.prepare('SELECT id,name,url FROM diagnostics_targets WHERE id=?').all(p.data.id):sql.prepare('SELECT id,name,url FROM diagnostics_targets ORDER BY id').all()) as {id:number,name:string,url:string}[]
+  if(!targets.length){res.status(404).json({message:'Адрес не найден.'});return}
+  const results=[]
+  for(const target of targets){
+   let result:any
+   try{result=await probe(safeUrl(target.url))}catch(e:any){result={status:'offline',httpStatus:null,latencyMs:0,dnsMs:null,tlsValidTo:null,error:String(e?.message||'Недопустимый адрес').slice(0,240)}}
+   const stamp=Date.now()
+   sql.prepare('INSERT INTO diagnostics_history(target_id,name,url,status,http_status,latency_ms,dns_ms,tls_valid_to,error,stamp) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .run(target.id,target.name,target.url,result.status,result.httpStatus,result.latencyMs,result.dnsMs,result.tlsValidTo,result.error,stamp)
+   results.push({...target,...result,stamp})
+  }
+  sql.prepare('DELETE FROM diagnostics_history WHERE id NOT IN (SELECT id FROM diagnostics_history ORDER BY id DESC LIMIT 500)').run()
+  res.json({results,checkedAt:Date.now()})
+ })
+ app.get('/api/admin/diagnostics/history',(_req,res)=>{
+  res.json(sql.prepare('SELECT id,target_id targetId,name,url,status,http_status httpStatus,latency_ms latencyMs,dns_ms dnsMs,tls_valid_to tlsValidTo,error,stamp FROM diagnostics_history ORDER BY id DESC LIMIT 150').all())
+ })
+}
