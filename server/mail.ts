@@ -26,14 +26,44 @@ function readHaskimail(){
  return row?{config:JSON.parse(row.settings) as HaskimailConfig,secret:String(row.secret),webhookSecret:String(row.webhook_secret||'')}:null
 }
 function activeProvider(){return (sql.prepare('SELECT provider FROM mail_provider_settings WHERE id=1').get() as {provider:'smtp'|'haskimail'}|undefined)?.provider||'smtp'}
+type HaskimailFailure={httpStatus:number,errorCode?:number,providerMessage?:string}
+function safeHaskimailMessage(value:unknown){
+ return typeof value==='string'?value.replace(/[\\r\\n\\t]+/g,' ').replace(/[<>]/g,'').trim().slice(0,240):''
+}
 async function readHaskimailAcceptance(response:Response){
  const body=await response.text()
  let result:any
- try{result=JSON.parse(body)}catch{throw Error('Haskimail API returned invalid JSON')}
- if(!response.ok)throw Error('Haskimail API returned '+response.status+(body?' · '+body.slice(0,300):''))
- if(result?.ErrorCode!==0||typeof result?.MessageID!=='string'||!result.MessageID.trim())
-  throw Error('Haskimail API did not accept the message'+(result?.Message?' · '+String(result.Message).slice(0,200):''))
+ try{result=JSON.parse(body)}catch{
+  const error=Error('Haskimail API вернул некорректный JSON')
+  ;(error as any).haskimail={httpStatus:response.status}
+  throw error
+ }
+ if(!response.ok||result?.ErrorCode!==0||typeof result?.MessageID!=='string'||!result.MessageID.trim()){
+  const error=Error('Haskimail API отклонил запрос')
+  ;(error as any).haskimail={httpStatus:response.status,errorCode:Number.isFinite(result?.ErrorCode)?result.ErrorCode:undefined,providerMessage:safeHaskimailMessage(result?.Message||result?.Error||result?.Description)}
+  throw error
+ }
  return result as {ErrorCode:number,MessageID:string,Message?:string}
+}
+function describeHaskimailFailure(error:unknown){
+ const details=(error as any)?.haskimail as HaskimailFailure|undefined
+ if(!details){
+  const message=safeHaskimailMessage((error as any)?.message)
+  return message?'Не удалось связаться с Haskimail API: '+message+'. Проверьте доступность API и сетевое соединение сервера.':'Не удалось связаться с Haskimail API. Проверьте доступность API и сетевое соединение сервера.'
+ }
+ const hints:Record<number,string>={
+  6:'Проверьте корректность адреса получателя.',
+  35:'Проверьте, разрешена ли отправка писем для аккаунта и выбранного канала.',
+  52:'Подтвердите домен и адрес отправителя в Haskimail.',
+  400:'Проверьте подтверждение домена и адреса отправителя в Haskimail.',
+  1226:'Проверьте MessageStream: нужен существующий исходящий канал, доступный этому API Token.'
+ }
+ const httpHints:Record<number,string>={401:'Проверьте Server API Token: он должен быть действующим и иметь доступ к API.',403:'Проверьте ограничения доступа по IP в настройках безопасности Haskimail.',422:'Проверьте параметры отправителя, получателя и MessageStream.'}
+ const parts=['Haskimail API отклонил запрос','HTTP '+details.httpStatus]
+ if(details.errorCode!==undefined)parts.push('ErrorCode '+details.errorCode)
+ if(details.providerMessage)parts.push('ответ Haskimail: '+details.providerMessage)
+ const hint=(details.errorCode!==undefined?hints[details.errorCode]:undefined)||httpHints[details.httpStatus]||'Проверьте API Token, подтверждение отправителя, адреса и MessageStream.'
+ return parts.join(' · ')+'. '+hint
 }
 async function sendPlatformMail(to:string,subject:string,text:string,kind='system'){
  const provider=activeProvider()
@@ -123,7 +153,12 @@ export function mailRoutes(app:Express,audit:Log){
    if(action==='save')sql.prepare('INSERT OR REPLACE INTO haskimail_settings(id,settings,secret,webhook_secret) VALUES(1,?,?,?)').run(JSON.stringify(config),secret,webhookSecret)
    audit(action==='test'?'Тестовое письмо принято Haskimail API':'Обновлены настройки Haskimail API',action==='test'?'MessageID: '+accepted!.MessageID:undefined)
    res.json({ok:true})
-  }catch{audit('Ошибка Haskimail API',action==='test'?'Тестовое письмо':'Проверка API');res.status(422).send('Haskimail API отклонил запрос. Проверьте API Token, подтверждение домена отправителя и адреса.')}
+  }catch(error){
+   const details=(error as any)?.haskimail as HaskimailFailure|undefined
+   const auditDetail=details?'HTTP '+details.httpStatus+(details.errorCode!==undefined?' · ErrorCode '+details.errorCode:''):'Сетевая или внутренняя ошибка'
+   audit('Ошибка Haskimail API',(action==='test'?'Тестовое письмо · ':'Проверка API · ')+auditDetail)
+   res.status(422).type('text/plain').send(describeHaskimailFailure(error))
+  }
  })
 
  app.get('/api/admin/haskimail/events',(req,res)=>{
