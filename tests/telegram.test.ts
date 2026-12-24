@@ -45,7 +45,7 @@ test('/start opens a native inline menu instead of listing slash commands', asyn
 
 test('inline menu callbacks execute existing role-protected actions', async () => {
   const { db, service, sent } = setup()
-  const now = Date.UTC(2027, 0, 1, 12)
+  const now = Date.UTC(2027, 0, 2, 8)
   db.prepare('INSERT INTO telegram_team_links(account,role,staff_id,chat_id,username,first_name,consent_at,created,updated) VALUES(7,?,?,?,?,?,?,?,?)')
     .run('owner', 0, '9001', 'owner', 'Owner', now, now, now)
   await service.handleUpdate({
