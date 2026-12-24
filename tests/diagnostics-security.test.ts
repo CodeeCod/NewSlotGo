@@ -18,6 +18,6 @@ test('diagnostic URL validation accepts public HTTP and HTTPS',()=>{
 
 test('diagnostic URL validation rejects local and unsafe destinations',()=>{
  for(const value of ['file:///etc/passwd','ftp://example.com','http://localhost','http://127.0.0.1','http://192.168.0.2','http://service.local','http://[::1]','http://[fc00::1]','https://user:pass@example.com']){
-  assert.throws(()=>validateDiagnosticUrl(value),value)
+  assert.throws(()=>validateDiagnosticUrl(value),undefined,value)
  }
 })
