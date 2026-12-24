@@ -57,6 +57,8 @@ test('Haskimail webhook validates signature, deduplicates events and updates del
  row=sql.prepare('SELECT status FROM haskimail_messages WHERE message_id=?').get(messageId) as any
  assert.equal(row.status,'subscription_changed')
 
+ const subscriptionWithoutMessage={event:'subscriptionchange',recipient,message_id:'',event_time_utc:'2026-12-24T10:05:00.000Z',secret:createHash('md5').update(recipient+signingKey).digest('hex')}
+ assert.equal((await call('/api/webhooks/haskimail',subscriptionWithoutMessage)).status,200,'subscription changes without a message ID must be acknowledged')
  const feed=await (await call('/api/admin/haskimail/events?limit=30')).json() as any
  assert(feed.rows.some((item:any)=>item.messageId===messageId&&item.status==='subscription_changed'))
 })
