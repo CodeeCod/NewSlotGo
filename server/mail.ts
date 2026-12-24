@@ -13,7 +13,7 @@ sql.exec('CREATE TABLE IF NOT EXISTS haskimail_settings(id INTEGER PRIMARY KEY, 
 sql.exec("CREATE TABLE IF NOT EXISTS mail_provider_settings(id INTEGER PRIMARY KEY CHECK(id=1), provider TEXT NOT NULL CHECK(provider IN ('smtp','haskimail')))")
 sql.prepare("INSERT OR IGNORE INTO mail_provider_settings(id,provider) VALUES(1,'smtp')").run()
 const events={register:'Регистрация организации',created:'Новая запись',changed:'Изменение записи',cancelled:'Отмена записи'}
-const schema=z.object({host:z.string().trim().toLowerCase().max(253).regex(/^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/),port:z.union([z.literal(465),z.literal(587),z.literal(2525)]),user:z.string().trim().min(1).max(254),from:z.string().trim().email(),recipient:z.string().trim().email(),enabled:z.boolean(),register:z.boolean(),created:z.boolean(),changed:z.boolean(),cancelled:z.boolean()})
+const schema=z.object({host:z.string().trim().toLowerCase().max(253).regex(/^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/),port:z.union([z.literal(465),z.literal(587),z.literal(2525)]),user:z.string().trim().min(1).max(254),from:z.string().trim().email(),recipient:z.union([z.string().trim().email(),z.literal('')]),enabled:z.boolean(),register:z.boolean(),created:z.boolean(),changed:z.boolean(),cancelled:z.boolean()})
 type Config=z.infer<typeof schema>
 
 const haskimailSchema=z.object({from:z.string().trim().email(),senderName:z.string().trim().max(120).default(''),recipient:z.string().trim().email(),messageStream:z.string().trim().max(120).optional().default(''),enabled:z.boolean(),register:z.boolean(),created:z.boolean(),changed:z.boolean(),cancelled:z.boolean()})
