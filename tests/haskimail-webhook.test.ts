@@ -13,7 +13,8 @@ const {mailRoutes}=await import('../server/mail.ts')
 const {sql}=await import('../server/storage.ts')
 const app=express()
 app.use(express.json())
-mailRoutes(app,()=>{})
+const auditEvents:Array<{event:string,detail?:string}>=[]
+mailRoutes(app,(event,detail)=>auditEvents.push({event,detail}))
 const server=app.listen(0,'127.0.0.1')
 await new Promise<void>(resolve=>server.once('listening',resolve))
 const call=(path:string,body?:unknown)=>fetch('http://127.0.0.1:'+server.address()!.port+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
@@ -43,7 +44,12 @@ test('Haskimail webhook validates signature, deduplicates events and updates del
 
  const invalid=makeEvent('bounced','2026-12-24T10:01:00.000Z')
  invalid.secret='0'.repeat(32)
- assert.equal((await call('/api/webhooks/haskimail',invalid)).status,401)
+ assert.equal((await call('/api/webhooks/haskimail',invalid)).status,403)
+ const rejection=auditEvents.at(-1)!
+ assert.equal(rejection.event,'Отклонён Haskimail webhook')
+ assert.match(rejection.detail||'',/подпись не совпала/)
+ assert(!JSON.stringify(rejection).includes(signingKey))
+ assert(!JSON.stringify(rejection).includes(recipient))
 
  assert.equal((await call('/api/webhooks/haskimail',makeEvent('bounced','2026-12-24T10:02:00.000Z'))).status,200)
  row=sql.prepare('SELECT status FROM haskimail_messages WHERE message_id=?').get(messageId) as any
@@ -66,4 +72,14 @@ test('Haskimail webhook validates signature, deduplicates events and updates del
 test('Haskimail webhook refuses requests when no signing key is configured',async()=>{
  sql.prepare('DELETE FROM haskimail_settings WHERE id=1').run()
  assert.equal((await call('/api/webhooks/haskimail',makeEvent('delivered','2026-12-24T11:00:00.000Z'))).status,503)
+ assert.match(auditEvents.at(-1)?.detail||'',/ключ подписи не настроен/)
+})
+
+test('Haskimail webhook reports malformed payloads without exposing signed data',async()=>{
+ const config={from:'robot@example.com',senderName:'SlotGo',recipient:'admin@example.com',messageStream:'',enabled:false,register:false,created:true,changed:true,cancelled:true,token:'server-api-token-'+randomUUID(),webhookKey:signingKey}
+ assert.equal((await call('/api/admin/haskimail/save',config)).status,200)
+ const response=await call('/api/webhooks/haskimail',{event:'delivered',recipient:'client@example.com',message_id:messageId,event_time_utc:'2026-12-24T11:30:00.000Z',secret:'not-a-signature'})
+ assert.equal(response.status,400)
+ assert.match(auditEvents.at(-1)?.detail||'',/некорректный формат/)
+ assert(!JSON.stringify(auditEvents.at(-1)).includes(signingKey))
 })
