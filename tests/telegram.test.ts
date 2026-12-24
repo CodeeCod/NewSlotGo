@@ -543,3 +543,18 @@ test('/stats returns organization-wide monthly aggregates to owners and only ass
   assert.match(sent[sent.length - 1].text, /2[\s\u00a0\u202f]?500 ₽/)
   db.close()
 })
+
+
+test('Telegram diagnostics log meaningful delivery details without exposing message content', async () => {
+  const { db, service } = setup()
+  service.logEvent('incoming', 'today', 'received', 'Команда /today получена')
+  service.logEvent('outgoing', 'team_schedule', 'attempt', 'Вызов Telegram Bot API sendMessage')
+  const rows = db.prepare('SELECT category,event,status,message FROM telegram_event_logs ORDER BY id').all() as Array<{category:string;event:string;status:string;message:string}>
+  assert.deepEqual(rows.map(row => [row.category,row.event,row.status]), [
+    ['incoming','today','received'], ['outgoing','team_schedule','attempt'],
+  ])
+  assert.equal(rows[0].message, 'Команда /today получена')
+  assert.equal(rows[1].message, 'Вызов Telegram Bot API sendMessage')
+  assert.deepEqual(service.getDiagnostics().incoming, { pending: 0, due: 0, oldestReceivedAt: null, oldestAgeMs: 0 })
+  db.close()
+})
