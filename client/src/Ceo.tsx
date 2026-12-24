@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {Activity,Globe,ShieldCheck,Unplug,RefreshCw,Save,AlertTriangle,CheckCircle2,ExternalLink} from 'lucide-react'
+import {Activity,Globe,ShieldCheck,Unplug,RefreshCw,Save,CheckCircle2,ExternalLink} from 'lucide-react'
 import {request} from './Owner'
 
 type Settings={siteUrl:string,siteTitle:string,siteDescription:string,indexingEnabled:boolean,indexBookingPages:boolean,sitemapEnabled:boolean,metrikaEnabled:boolean,metrikaCounterId:string,metrikaWebvisor:boolean,metrikaClickmap:boolean,metrikaTrackLinks:boolean,metrikaAccurateTrackBounce:boolean}
@@ -7,7 +7,7 @@ type Host={hostId:string,asciiHostUrl:string}
 type Snapshot={settings:Settings,stats:{organizations:number,publicBookingPages:number,employees:number,appointments:number},webmaster:{connected:boolean,userId:string|null,hostId:string|null,clientId:string,redirectUri:string,secretConfigured:boolean}}
 type Report={summary:any,queries:any,excludedSamples:any,excludedSamplesUnavailable:boolean,dateFrom:string,dateTo:string,fetchedAt:string}
 const errorText=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
-const isoDate=(date:Date)=>date.toISOString().slice(0,10)
+const isoDate=(date:Date)=>date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0')
 const shiftDate=(days:number)=>{const date=new Date();date.setDate(date.getDate()+days);return isoDate(date)}
 const number=(value:any)=>typeof value==='number'&&Number.isFinite(value)?new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(value):'—'
 const problemLabels:[string,string,string][]=[['FATAL','Фатальные','Проблемы могут привести к исключению страниц или всего сайта из поиска.'],['CRITICAL','Критические','Проверьте SSL-сертификат, внутренние ссылки и скорость ответа сервера.'],['POSSIBLE_PROBLEM','Возможные','Проверьте sitemap.xml, robots.txt, дубли и перенаправления.'],['RECOMMENDATION','Рекомендации','Предложения Яндекса по улучшению представления сайта в поиске.']]
