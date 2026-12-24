@@ -190,7 +190,7 @@ export function ceoRoutes(app:Express,audit:Audit){
   }catch(error:any){res.status(error.status===401?401:422).send('Не удалось проверить сайт в Яндекс Вебмастере.')}
  })
  app.get('/api/admin/ceo/webmaster/data',async(req,res)=>{
-  const datePattern=/^\\d{4}-\\d{2}-\\d{2}$/
+  const datePattern=/^\d{4}-\d{2}-\d{2}$/
   const dateFrom=String(req.query.dateFrom||''),dateTo=String(req.query.dateTo||'')
   if(!datePattern.test(dateFrom)||!datePattern.test(dateTo)||!Number.isFinite(Date.parse(dateFrom+'T00:00:00Z'))||!Number.isFinite(Date.parse(dateTo+'T00:00:00Z'))||dateFrom>dateTo||Date.parse(dateTo+'T00:00:00Z')-Date.parse(dateFrom+'T00:00:00Z')>366*86400000){
    res.status(400).send('Укажите корректный период не более 367 календарных дней.');return
