@@ -37,7 +37,7 @@ export function Landing({enter,demo}:{enter:(a:Account)=>void,demo:()=>void}){
  function jump(id:string){document.getElementById(id)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}
  const start=()=>jump('signup')
  return <div className="sg">
- <div className="sg-top"><Brand/><div className="sg-links"><button onClick={()=>jump('features')}>Возможности</button><button onClick={()=>jump('plans')}>Тарифы</button></div>
+ <div className="sg-top"><Brand/><div className="sg-links"><button onClick={()=>jump('features')}>Возможности</button><button onClick={()=>jump('plans')}>Тарифы</button><a href="/help">Руководство</a></div>
  <button onClick={()=>{open(true);window.scrollTo(0,0)}}>Войти</button>{site.registration&&<button className="sg-action" onClick={start}>Регистрация</button>}</div>
  <div className="sg-hero">
  <h1>Онлайн-запись<br/><em>для вашего бизнеса</em></h1>
@@ -59,6 +59,6 @@ export function Landing({enter,demo}:{enter:(a:Account)=>void,demo:()=>void}){
  <h2>{site.registration?'Регистрация организации':'Кабинет владельца'}</h2>
  <p>{site.registration?'Филиалы, отчёты и кабинеты сотрудников доступны на всех тарифах прототипа. После регистрации добавьте сотрудников и настройте расписание. В прототипе оплата не взимается.':'Войдите в свой аккаунт, чтобы управлять записями.'}</p></div>
  <Owner {...auth} embedded plan={plan} choose={choose}/></div>
- <div className="sg-bottom"><Brand/><button onClick={()=>window.scrollTo(0,0)}>Наверх ↑</button></div>
+ <div className="sg-bottom"><Brand/><a href="/help">Руководство пользователя</a><button onClick={()=>window.scrollTo(0,0)}>Наверх ↑</button></div>
  </div>
 }
