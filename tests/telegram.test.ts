@@ -264,13 +264,15 @@ test('outgoing Telegram messages log attempts and success without storing messag
   db.close()
 })
 
-test('help command lists role-aware Telegram bot commands', async () => {
+test('help command opens the role-aware inline menu', async () => {
   const { db, service, sent } = setup()
   await service.handleUpdate({ message: { text: '/help', chat: { id: 9401 }, from: { id: 9401 } } }, 1_000)
-  assert.match(sent[0].text, /\/today/)
-  assert.match(sent[0].text, /\/tomorrow/)
-  assert.match(sent[0].text, /\/next/)
-  assert.match(sent[0].text, /\/stop/)
+  assert.match(sent[0].text, /SLOTGO/)
+  const buttons = sent[0].replyMarkup?.inline_keyboard.flat().map(button => button.callback_data)
+  assert.ok(buttons?.includes('menu:book'))
+  assert.ok(buttons?.includes('menu:help'))
+  assert.ok(buttons?.includes('menu:stop'))
+  assert.ok(!sent[0].text.includes('/today'))
   db.close()
 })
 
@@ -393,9 +395,9 @@ test('client must explicitly confirm cancellation and can cancel only their link
   await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9501 }, from: { id: 9501 } } }, now - 1_000)
   await service.handleUpdate({ message: { text: '/cancel 41', chat: { id: 9501 }, from: { id: 9501 } } }, now)
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
-  const code = sent[sent.length - 1].text.match(/\/confirm ([A-Za-z0-9_-]+)/)?.[1]
+  const code = sent[sent.length - 1].replyMarkup?.inline_keyboard.flat().find(button => button.callback_data?.startsWith('confirm:'))?.callback_data?.slice('confirm:'.length)
   assert.ok(code)
-  await service.handleUpdate({ message: { text: '/confirm ' + code, chat: { id: 9501 }, from: { id: 9501 } } }, now + 1_000)
+  await service.handleUpdate({ callback_query: { id: 'confirm-client-cancel', data: 'confirm:' + code, from: { id: 9501 }, message: { chat: { id: 9501, type: 'private' } } } }, now + 1_000)
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 0)
   assert.equal((db.prepare("SELECT count(*) AS n FROM telegram_event_logs WHERE category='action' AND event='booking_cancelled' AND status='success'").get() as { n: number }).n, 1)
   assert.match(sent[sent.length - 1].text, /отменена/)
@@ -418,11 +420,11 @@ test('client reschedule validates availability and changes booking only after co
   await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9503 }, from: { id: 9503 } } }, 2_000)
   const now = Date.UTC(2027, 0, 1, 21)
   await service.handleUpdate({ message: { text: '/move 41 2027-01-03 10:00', chat: { id: 9503 }, from: { id: 9503 } } }, now)
-  const code = sent[sent.length - 1].text.match(/\/confirm ([A-Za-z0-9_-]+)/)?.[1]
+  const code = sent[sent.length - 1].replyMarkup?.inline_keyboard.flat().find(button => button.callback_data?.startsWith('confirm:'))?.callback_data?.slice('confirm:'.length)
   assert.ok(code)
   const before = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
   assert.equal(before.day, '2027-01-02')
-  await service.handleUpdate({ message: { text: '/confirm ' + code, chat: { id: 9503 }, from: { id: 9503 } } }, now + 1)
+  await service.handleUpdate({ callback_query: { id: 'confirm-client-move', data: 'confirm:' + code, from: { id: 9503 }, message: { chat: { id: 9503, type: 'private' } } } }, now + 1)
   const after = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
   assert.equal(after.day, '2027-01-03')
   assert.equal(after.start, 600)
@@ -436,9 +438,9 @@ test('pending Telegram booking actions expire and cannot be confirmed later', as
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9504 }, from: { id: 9504 } } }, 2_000)
   await service.handleUpdate({ message: { text: '/cancel 41', chat: { id: 9504 }, from: { id: 9504 } } }, 3_000)
-  const code = sent[sent.length - 1].text.match(/\/confirm ([A-Za-z0-9_-]+)/)?.[1]
+  const code = sent[sent.length - 1].replyMarkup?.inline_keyboard.flat().find(button => button.callback_data?.startsWith('confirm:'))?.callback_data?.slice('confirm:'.length)
   assert.ok(code)
-  await service.handleUpdate({ message: { text: '/confirm ' + code, chat: { id: 9504 }, from: { id: 9504 } } }, 3_000 + 5 * 60_000 + 1)
+  await service.handleUpdate({ callback_query: { id: 'confirm-expired', data: 'confirm:' + code, from: { id: 9504 }, message: { chat: { id: 9504, type: 'private' } } } }, 3_000 + 5 * 60_000 + 1)
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
   assert.match(sent[sent.length - 1].text, /срок действия истёк/)
   db.close()
@@ -452,9 +454,9 @@ test('Telegram cancellation confirmation is rejected after the appointment has s
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9505 }, from: { id: 9505 } } }, now - 1_000)
   await service.handleUpdate({ message: { text: '/cancel 41', chat: { id: 9505 }, from: { id: 9505 } } }, now)
-  const code = sent[sent.length - 1].text.match(/\/confirm ([A-Za-z0-9_-]+)/)?.[1]
+  const code = sent[sent.length - 1].replyMarkup?.inline_keyboard.flat().find(button => button.callback_data?.startsWith('confirm:'))?.callback_data?.slice('confirm:'.length)
   assert.ok(code)
-  await service.handleUpdate({ message: { text: '/confirm ' + code, chat: { id: 9505 }, from: { id: 9505 } } }, Date.UTC(2027, 0, 2, 12, 1))
+  await service.handleUpdate({ callback_query: { id: 'confirm-started', data: 'confirm:' + code, from: { id: 9505 }, message: { chat: { id: 9505, type: 'private' } } } }, Date.UTC(2027, 0, 2, 12, 1))
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 1)
   assert.match(sent[sent.length - 1].text, /уже началась/)
   db.close()
