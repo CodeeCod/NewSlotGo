@@ -49,6 +49,7 @@ async function probe(url:URL){
  const hostname=(url.hostname.startsWith('[')&&url.hostname.endsWith(']')?url.hostname.slice(1,-1):url.hostname)
  let dnsMs:number|null=null
  let tlsValidTo:string|null=null
+ let pingResult={pingStatus:'unavailable' as 'online'|'no_response'|'unavailable',pingMs:null as number|null,pingError:'DNS ещё не выполнен.' as string|null}
  try{
   const dnsStart=Date.now()
   const records=isIP(hostname)?[{address:hostname,family:isIP(hostname)}]:await lookup(hostname,{all:true,verbatim:true})
