@@ -105,6 +105,11 @@ test('Webmaster OAuth credentials are managed in CEO UI and stored safely',async
  assert.equal(snapshot.webmaster.redirectUri,'https://oauth.yandex.ru/verification_code')
  assert.equal(snapshot.webmaster.clientSecretConfigured,true)
  assert.equal(JSON.stringify(snapshot).includes('ui-secret-fixture'),false)
+ const seoSaved=await api('/api/admin/ceo/settings',snapshot.settings,auth)
+ assert.equal(seoSaved.status,200)
+ const afterSeoSave=await (await api('/api/admin/ceo',undefined,auth)).json() as any
+ assert.equal(afterSeoSave.webmaster.clientId,'ui-configured-client-id')
+ assert.equal(afterSeoSave.webmaster.clientSecretConfigured,true)
  const stored=sql.prepare('SELECT webmaster_client_secret FROM ceo_settings WHERE id=1').get() as any
  assert.ok(stored.webmaster_client_secret)
  assert.ok(!stored.webmaster_client_secret.includes('ui-secret-fixture'))
