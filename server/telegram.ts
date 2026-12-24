@@ -510,7 +510,12 @@ export function createTelegramClientService(
     const company = (db.prepare('SELECT company FROM owners WHERE id=?').get(account) as { company: string } | undefined)?.company || 'SlotGo'
     const lines = appointments.slice(0, 20).map((item, index) => (index + 1) + ') №' + item.id + '\n' + commandAppointmentText(account, item, role))
     const more = appointments.length > 20 ? '\n\nПоказаны первые 20 из ' + appointments.length + ' записей.' : ''
-    await trackedSendMessage(chatId, company + ' — ' + label + ' (' + dateLabel(day) + ')\n\n' + lines.join('\n\n') + more, 'team_schedule')
+    const keyboard = appointments.slice(0, 20).map(item => [
+      { text: '✖ Отменить №' + item.id, callback_data: 'cancel:' + item.id },
+      { text: '↔ Перенести №' + item.id, callback_data: 'move:' + item.id },
+    ])
+    await trackedSendMessage(chatId, company + ' — ' + label + ' (' + dateLabel(day) + ')\n\n' + lines.join('\n\n') + more,
+      'team_schedule', { inline_keyboard: [...keyboard, [{ text: '🏠 Главное меню', callback_data: 'menu:menu' }]] })
   }
 
   async function sendTeamWeek(chatId: number, role: 'owner' | 'staff', account: number, staffId: number, now: number) {
