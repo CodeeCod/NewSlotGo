@@ -154,7 +154,7 @@ function MailPanel({token}:{token:string}){
 
 
 function HaskimailAdminPanel({token}:{token:string}){
- const [cfg,set]=useState<any>(),[from,F]=useState(''),[senderName,N]=useState(''),[recipient,R]=useState(''),[stream,S]=useState(''),[apiToken,T]=useState(''),[webhookKey,WK]=useState(''),[enabled,E]=useState(false),[flags,G]=useState({register:false,created:true,changed:true,cancelled:true}),[busy,B]=useState(false),[error,X]=useState(''),[notice,Q]=useState(''),[confirm,C]=useState(false),[messages,SM]=useState<any[]>([])
+ const [cfg,set]=useState<any>(),[from,F]=useState(''),[senderName,N]=useState(''),[recipient,R]=useState(''),[stream,S]=useState(''),[apiToken,T]=useState(''),[webhookKey,WK]=useState(''),[enabled,E]=useState(false),[flags,G]=useState({register:false,created:true,changed:true,cancelled:true}),[busy,B]=useState(false),[error,X]=useState(''),[notice,Q]=useState(''),[confirm,C]=useState(false),[messages,SM]=useState<any[]>([]),[requestDump,RD]=useState<any>(null)
  async function load(){
   const [r,activity]=await Promise.all([request('admin/haskimail',token),request('admin/haskimail/events?limit=30',token)])
   set(r);F(r.from||'');N(r.senderName||'');R(r.recipient||'');S(r.messageStream||'');E(!!r.enabled);WK('')
@@ -163,11 +163,12 @@ function HaskimailAdminPanel({token}:{token:string}){
  useEffect(()=>{load().catch(e=>X(msg(e)))},[])
  async function action(path:string){
   B(true);X('');Q('');C(false)
+  if(path==='test')RD(null)
   try{
-   if(path==='disconnect'){await request('admin/haskimail/disconnect',token,{});T('');WK('');await load();Q('Настройки Haskimail удалены.')}
+   if(path==='disconnect'){await request('admin/haskimail/disconnect',token,{});T('');WK('');RD(null);await load();Q('Настройки Haskimail удалены.')}
    else if(path==='disable'){await request('admin/haskimail/disable',token,{});await load();Q('Уведомления Haskimail отключены.')}
-   else{await request('admin/haskimail/'+path,token,{from,senderName,recipient,messageStream:stream,enabled,...flags,token:apiToken,webhookKey});if(path==='save'){T('');WK('');await load();Q('Настройки сохранены.')}else Q('Haskimail принял тестовое письмо.')}
-  }catch(e){X(msg(e))}finally{B(false)}
+   else{const result=await request('admin/haskimail/'+path,token,{from,senderName,recipient,messageStream:stream,enabled,...flags,token:apiToken,webhookKey});if(path==='save'){T('');WK('');await load();Q('Настройки сохранены.')}else{RD(result.request||null);Q('Тестовое письмо обработано. Ниже показан фактический запрос к Haskimail с замаскированным токеном.')}} 
+  }catch(e:any){if(path==='test'&&e.details?.request)RD(e.details.request);X(path==='test'&&e.details?.error?e.details.error:msg(e))}finally{B(false)}
  }
  if(!cfg)return <div className="mailSettings"><p>{error||'Загрузка настроек Haskimail…'}</p></div>
  const flag=(key:keyof typeof flags,label:string)=><label className="switch" key={key}><input type="checkbox" checked={flags[key]} onChange={e=>G({...flags,[key]:e.target.checked})}/>{label}</label>
@@ -184,6 +185,11 @@ function HaskimailAdminPanel({token}:{token:string}){
    <button className="border wide" disabled={busy||(!cfg.saved&&!apiToken)||!from||!recipient} onClick={()=>action('test')}><Send/>Отправить тестовое письмо</button>
    {cfg.saved&&<><button className="link wide" disabled={busy} onClick={()=>action('disable')}>Остановить отправку</button><button className="danger wide" disabled={busy} onClick={()=>C(true)}>Отключить и удалить настройки</button></>}
    <p role="status">{notice}</p>{error&&<p role="alert">{error}</p>}
+   {requestDump&&<section className="rateAssign haskimailRequest" aria-live="polite">
+    <div className="row"><h3>Фактический HTTP-запрос к Haskimail</h3><button type="button" className="border" onClick={()=>navigator.clipboard.writeText(JSON.stringify(requestDump,null,2)).then(()=>Q('Диагностика запроса скопирована.')).catch(()=>X('Не удалось скопировать. Выделите текст вручную.'))}>Скопировать запрос</button></div>
+    <p>Показаны все параметры запроса, кроме секретного Server API Token — он заменён на [СКРЫТ].</p>
+    <pre>{JSON.stringify(requestDump,null,2)}</pre>
+   </section>}
   </div>
   <div><h2><Mail/>Уведомления</h2><p>Выберите события, которые должны отправляться на служебный адрес.</p>
    <label className="switch"><input type="checkbox" checked={enabled} onChange={e=>E(e.target.checked)}/>Включить автоматические уведомления Haskimail</label>

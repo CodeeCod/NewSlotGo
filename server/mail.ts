@@ -8,6 +8,7 @@ import {z} from 'zod'
 import {sql} from './storage'
 import {publicSite} from './config'
 import {createNotificationOutbox} from './notification-outbox'
+import {buildHaskimailRequestDiagnostic} from './haskimail-request'
 sql.exec('CREATE TABLE IF NOT EXISTS smtp_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT)')
 sql.exec('CREATE TABLE IF NOT EXISTS haskimail_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT, webhook_secret TEXT)')
 try{sql.exec('ALTER TABLE haskimail_settings ADD COLUMN webhook_secret TEXT')}catch{}
@@ -140,6 +141,7 @@ export function mailRoutes(app:Express,audit:Log){
   if(token!==undefined&&(typeof token!=='string'||token.length>2048)){res.status(400).send('Некорректный API Token.');return}
   const webhookKey=req.body.webhookKey
   if(webhookKey!==undefined&&(typeof webhookKey!=='string'||webhookKey.length>2048)){res.status(400).send('Некорректный ключ подписи вебхука.');return}
+  let requestDiagnostic:any=null
   try{
    let accepted:{MessageID:string}|undefined
    const secret=token?.trim()?seal(token.trim()):old!.secret
@@ -148,17 +150,20 @@ export function mailRoutes(app:Express,audit:Log){
    if(action==='test'){
     const payload={From:config.senderName?config.senderName+' <'+config.from+'>':config.from,To:config.recipient,Subject:publicSite.name+' · Проверка Haskimail API',TextBody:'Это тестовое письмо '+publicSite.name+'. Haskimail API принял запрос.'}
     if(config.messageStream)(payload as any).MessageStream=config.messageStream
-    const response=await fetch('https://api.haskimail.ru/email',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Haskimail-Server-Token':open(secret)},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)})
+    const requestHeaders={'Content-Type':'application/json','Accept':'application/json','X-Haskimail-Server-Token':open(secret)}
+    requestDiagnostic=buildHaskimailRequestDiagnostic(payload)
+    const response=await fetch('https://api.haskimail.ru/email',{method:'POST',headers:requestHeaders,body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)})
     accepted=await readHaskimailAcceptance(response)
    }
    if(action==='save')sql.prepare('INSERT OR REPLACE INTO haskimail_settings(id,settings,secret,webhook_secret) VALUES(1,?,?,?)').run(JSON.stringify(config),secret,webhookSecret)
    audit(action==='test'?'Тестовое письмо принято Haskimail API':'Обновлены настройки Haskimail API',action==='test'?'MessageID: '+accepted!.MessageID:undefined)
-   res.json({ok:true})
+   res.json({ok:true,...(action==='test'?{request:requestDiagnostic,response:{httpStatus:200,errorCode:0,messageId:accepted!.MessageID}}:{})})
   }catch(error){
    const details=(error as any)?.haskimail as HaskimailFailure|undefined
    const auditDetail=details?'HTTP '+details.httpStatus+(details.errorCode!==undefined?' · ErrorCode '+details.errorCode:''):'Сетевая или внутренняя ошибка'
    audit('Ошибка Haskimail API',(action==='test'?'Тестовое письмо · ':'Проверка API · ')+auditDetail)
-   res.status(422).type('text/plain').send(describeHaskimailFailure(error))
+   if(action==='test')res.status(422).json({error:describeHaskimailFailure(error),request:requestDiagnostic,response:details?{httpStatus:details.httpStatus,errorCode:details.errorCode,providerMessage:details.providerMessage}:null})
+   else res.status(422).type('text/plain').send(describeHaskimailFailure(error))
   }
  })
 
