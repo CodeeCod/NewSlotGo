@@ -11,8 +11,8 @@ import {Layers,Crown} from 'lucide-react'
 import {CeoPanel} from './Ceo'
 import {Rates} from './Rates'
 import type {Pricing} from '@shared/plans'
-const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram']
-const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send]
+const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram','Haskimail API']
+const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send,Plug]
 import {Brand} from './Site'
 const brand=<Brand/>
 const msg=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
@@ -92,6 +92,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  {tab===6&&<CeoPanel token={token}/>}
  {tab===7&&<PushAdminPanel token={token}/>}
  {tab===8&&<TelegramAdminPanel token={token}/>}
+ {tab===9&&<HaskimailAdminPanel token={token}/>}
  {tab===4&&<div className="registry log">{data.log.map(l=><div key={l.id}><small>{new Date(l.stamp).toLocaleString('ru',{timeZone:'Europe/Moscow'})} МСК</small><b>{l.event}</b><span>{l.detail}</span></div>)}</div>}
  </main></div>
  {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>
@@ -114,9 +115,9 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  {alert}</article></div>}</div>
 }
 function MailPanel({token}:{token:string}){
- const [config,set]=useState<any>(),[message,tell]=useState(''),[busy,wait]=useState(false),[error,fail]=useState(''),[ask,confirm]=useState('')
+ const [config,set]=useState<any>(),[provider,setProvider]=useState<'smtp'|'haskimail'>('smtp'),[message,tell]=useState(''),[busy,wait]=useState(false),[error,fail]=useState(''),[ask,confirm]=useState('')
  const defaults={host:'',port:465,from:'',user:'',recipient:'',password:'',enabled:false,created:true,changed:true,cancelled:true,register:false}
- async function load(){set({...defaults,...await request('admin/mail',token)})}
+ async function load(){const [mail,p]=await Promise.all([request('admin/mail',token),request('admin/mail-provider',token)]);set({...defaults,...mail});setProvider(p.provider)}
  useEffect(()=>{load().catch(e=>fail(msg(e)))},[])
  function edit(k:string,v:any){set({...config,[k]:v});tell('');fail('')}
  async function action(op:string){
@@ -128,10 +129,12 @@ function MailPanel({token}:{token:string}){
  }catch(e){fail(msg(e))}finally{wait(false)}
  }
  if(!config)return <p>{error||'Загрузка…'}</p>
+ const chooseProvider=async(value:'smtp'|'haskimail')=>{wait(true);fail('');tell('');try{await request('admin/mail-provider',token,{provider:value});setProvider(value);tell('Активный почтовый провайдер изменён.')}catch(e){fail(msg(e))}finally{wait(false)}}
  const input=(k:string,label:string,type='text',placeholder='')=><label>{label}<input type={type} autoComplete={type==='password'?'new-password':'off'} placeholder={placeholder} value={config[k]} onChange={e=>edit(k,e.target.value)}/></label>
  const toggle=(k:string,title:string)=><label key={k} className="switch"><input type="checkbox" checked={config[k]} onChange={e=>edit(k,e.target.checked)}/>{title}</label>
  return <div className="mailSettings">
- <div><h2><Plug/>Почтовый сервер</h2><p>{config.saved?'Подключение сохранено. Оставьте пароль пустым, чтобы не менять его.':'Укажите параметры почтового провайдера. Сохранение проверит доступ без отправки письма.'}</p>
+ <div className="rateAssign"><h2>Активный почтовый провайдер</h2><p>Все системные письма SlotGo — уведомления, восстановление пароля и приглашения сотрудников — отправляются через выбранный канал. Автоматического переключения на другой канал при ошибке нет.</p><label>Использовать для отправки<select value={provider} disabled={busy} onChange={e=>chooseProvider(e.target.value as "smtp"|"haskimail")}><option value="smtp">SMTP</option><option value="haskimail">Haskimail API</option></select></label><p>Настройки SMTP и Haskimail хранятся независимо. Смена активного канала не удаляет параметры другого.</p></div>
+ <div><h2><Plug/>Почтовый сервер SMTP</h2><p>{config.saved?'Подключение сохранено. Оставьте пароль пустым, чтобы не менять его.':'Укажите параметры почтового провайдера. Сохранение проверит доступ без отправки письма.'}</p>
  {input('host','SMTP-сервер','text','smtp.example.com')}
  <label>Порт и шифрование<select value={config.port} onChange={e=>edit('port',+e.target.value)}><option value={465}>465 · TLS</option><option value={587}>587 · STARTTLS</option><option value={2525}>2525 · STARTTLS</option></select></label>
  {input('user','Логин')}{input('password','Пароль приложения','password',config.saved?'Сохранён':'')}{input('from','Адрес отправителя','email')}
@@ -148,6 +151,43 @@ function MailPanel({token}:{token:string}){
  </div>
 }
 
+
+
+function HaskimailAdminPanel({token}:{token:string}){
+ const [cfg,set]=useState<any>(),[from,F]=useState(''),[senderName,N]=useState(''),[recipient,R]=useState(''),[stream,S]=useState(''),[apiToken,T]=useState(''),[enabled,E]=useState(false),[flags,G]=useState({register:false,created:true,changed:true,cancelled:true}),[busy,B]=useState(false),[error,X]=useState(''),[notice,Q]=useState(''),[confirm,C]=useState(false)
+ async function load(){const r=await request('admin/haskimail',token);set(r);F(r.from||'');N(r.senderName||'');R(r.recipient||'');S(r.messageStream||'');E(!!r.enabled);G({register:!!r.register,created:r.created!==false,changed:r.changed!==false,cancelled:r.cancelled!==false})}
+ useEffect(()=>{load().catch(e=>X(msg(e)))},[])
+ async function action(path:string){
+  B(true);X('');Q('');C(false)
+  try{
+   if(path==='disconnect'){await request('admin/haskimail/disconnect',token,{});T('');await load();Q('Настройки Haskimail удалены.')}
+   else if(path==='disable'){await request('admin/haskimail/disable',token,{});await load();Q('Уведомления Haskimail отключены.')}
+   else{await request('admin/haskimail/'+path,token,{from,senderName,recipient,messageStream:stream,enabled,...flags,token:apiToken});if(path==='save'){T('');await load();Q('Настройки сохранены.')}else Q('Haskimail принял тестовое письмо.')}
+  }catch(e){X(msg(e))}finally{B(false)}
+ }
+ if(!cfg)return <div className="mailSettings"><p>{error||'Загрузка настроек Haskimail…'}</p></div>
+ const flag=(key:keyof typeof flags,label:string)=><label className="switch" key={key}><input type="checkbox" checked={flags[key]} onChange={e=>G({...flags,[key]:e.target.checked})}/>{label}</label>
+ return <div className="mailSettings">
+  <div><h2><Plug/>Haskimail API</h2>
+   <p>Отправка через серверный API Token Haskimail. Токен шифруется на сервере и никогда не возвращается в браузер. Укажите подтверждённый адрес отправителя.</p>
+   <label>Server API Token<input type="password" autoComplete="new-password" value={apiToken} onChange={e=>T(e.target.value)} placeholder={cfg.tokenSaved?'Сохранён — оставьте пустым без изменений':'Вставьте серверный API Token'}/></label>
+   <label>Адрес отправителя<input type="email" value={from} onChange={e=>F(e.target.value)} placeholder="noreply@example.com"/></label>
+   <label>Имя отправителя<input value={senderName} maxLength={120} onChange={e=>N(e.target.value)} placeholder="SlotGo"/></label>
+   <label>MessageStream (необязательно)<input value={stream} maxLength={120} onChange={e=>S(e.target.value)} placeholder="По умолчанию — транзакционный"/></label>
+   <label>Получатель служебных уведомлений<input type="email" value={recipient} onChange={e=>R(e.target.value)} placeholder="admin@example.com"/></label>
+   <button className="primary wide" disabled={busy} onClick={()=>action('save')}>Сохранить настройки API</button>
+   <button className="border wide" disabled={busy||(!cfg.saved&&!apiToken)||!from||!recipient} onClick={()=>action('test')}><Send/>Отправить тестовое письмо</button>
+   {cfg.saved&&<><button className="link wide" disabled={busy} onClick={()=>action('disable')}>Остановить отправку</button><button className="danger wide" disabled={busy} onClick={()=>C(true)}>Отключить и удалить настройки</button></>}
+   <p role="status">{notice}</p>{error&&<p role="alert">{error}</p>}
+  </div>
+  <div><h2><Mail/>Уведомления</h2><p>Выберите события, которые должны отправляться на служебный адрес.</p>
+   <label className="switch"><input type="checkbox" checked={enabled} onChange={e=>E(e.target.checked)}/>Включить автоматические уведомления Haskimail</label>
+   <div className="divider">{flag('register','Регистрация организации')}{flag('created','Новая запись')}{flag('changed','Изменение записи')}{flag('cancelled','Отмена записи')}</div>
+   <div className="rateAssign"><b>Состояние</b><p>{cfg.saved?'Настройки API сохранены.':'Haskimail ещё не настроен.'}</p><p>Активный провайдер выбирается во вкладке «Почта SMTP». Пока выбран SMTP, письма продолжают отправляться через SMTP.</p></div>
+  </div>
+  {confirm&&<div className="veil"><article role="dialog"><h2>Удалить настройки Haskimail?</h2><p>API Token и параметры отправителя будут удалены. Настройки SMTP останутся без изменений.</p><button className="danger wide" disabled={busy} onClick={()=>action('disconnect')}>Подтвердить</button><button className="wide" onClick={()=>C(false)}>Отмена</button></article></div>}
+ </div>
+}
 
 function TelegramAdminPanel({token}:{token:string}){
  const [cfg,set]=useState<any>(),[username,U]=useState(''),[botToken,T]=useState(''),[secret,S]=useState(''),[enabled,E]=useState(false),[busy,B]=useState(false),[error,F]=useState(''),[notice,N]=useState(''),[confirm,C]=useState(false),[diagnostics,D]=useState<any>(null),[queue,Q]=useState<any>(null),[logs,L]=useState<any[]>([]),[logCategory,LC]=useState(''),[logStatus,LS]=useState(''),[logSearch,LQ]=useState(''),[logFrom,LF]=useState(''),[logTo,LTo]=useState(''),[logTotal,LT]=useState(0)

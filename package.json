@@ -14,7 +14,8 @@
     "start:amvera": "NODE_ENV=production SLOTGO_DB=/data/slotgo.db SLOTGO_KEY_FILE=/data/.slotgo-mail-key node dist/index.cjs",
     "test": "tsx --test tests/*.test.ts",
     "db:backup": "node script/backup.mjs",
-    "test:e2e": "tsx --test tests/e2e/*.test.ts"
+    "test:e2e": "tsx --test tests/e2e/*.test.ts",
+    "test:mail": "node --import tsx script/mail-check.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
