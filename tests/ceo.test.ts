@@ -87,6 +87,8 @@ test('Yandex Webmaster validates OAuth, encrypts credentials and loads site metr
  const report=await api('/api/admin/ceo/webmaster/data?dateFrom=2026-12-16&dateTo=2026-12-22',undefined,auth);assert.equal(report.status,200)
  const result=await report.json() as any;assert.equal(result.summary.sqi,1650);assert.equal(result.summary.excluded_pages_count,11);assert.equal(result.queries.queries[0].query_text,'онлайн запись');assert.equal(result.queries.queries[0].indicators.TOTAL_CLICKS,3);assert.equal(result.excludedSamples.samples[0].excluded_url_status,'HTTP_ERROR');assert.equal(result.dateFrom,'2026-12-16');assert.ok(result.fetchedAt)
  assert.equal((await api('/api/admin/ceo/webmaster/data?dateFrom=bad&dateTo=2026-12-22',undefined,auth)).status,400)
+ assert.equal((await api('/api/admin/ceo/webmaster/data?dateFrom=2025-01-01&dateTo=2026-12-22',undefined,auth)).status,400)
+ assert.equal((await api('/api/admin/ceo/webmaster/data?dateFrom=2026-12-23&dateTo=2026-12-22',undefined,auth)).status,400)
  assert.equal((await api('/api/admin/ceo/webmaster/disconnect',{},auth)).status,200)
  assert.equal((await api('/api/admin/ceo/webmaster/data?dateFrom=2026-12-16&dateTo=2026-12-22',undefined,auth)).status,409)
 })
