@@ -23,6 +23,15 @@ function readHaskimail(){
  return row?{config:JSON.parse(row.settings) as HaskimailConfig,secret:String(row.secret)}:null
 }
 function activeProvider(){return (sql.prepare('SELECT provider FROM mail_provider_settings WHERE id=1').get() as {provider:'smtp'|'haskimail'}|undefined)?.provider||'smtp'}
+async function readHaskimailAcceptance(response:Response){
+ const body=await response.text()
+ let result:any
+ try{result=JSON.parse(body)}catch{throw Error('Haskimail API returned invalid JSON')}
+ if(!response.ok)throw Error('Haskimail API returned '+response.status+(body?' · '+body.slice(0,300):''))
+ if(result?.ErrorCode!==0||typeof result?.MessageID!=='string'||!result.MessageID.trim())
+  throw Error('Haskimail API did not accept the message'+(result?.Message?' · '+String(result.Message).slice(0,200):''))
+ return result as {ErrorCode:number,MessageID:string,Message?:string}
+}
 async function sendPlatformMail(to:string,subject:string,text:string){
  const provider=activeProvider()
  if(provider==='haskimail'){
@@ -31,7 +40,8 @@ async function sendPlatformMail(to:string,subject:string,text:string){
   const payload:{From:string,To:string,Subject:string,TextBody:string,MessageStream?:string}={From:setting.config.senderName?setting.config.senderName+' <'+setting.config.from+'>':setting.config.from,To:to,Subject:subject,TextBody:text}
   if(setting.config.messageStream)payload.MessageStream=setting.config.messageStream
   const response=await fetch('https://api.haskimail.ru/email',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Haskimail-Server-Token':open(setting.secret)},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)})
-  if(!response.ok){const body=await response.text().catch(()=> '');throw Error('Haskimail API returned '+response.status+(body?' · '+body.slice(0,300):''))}
+  const accepted=await readHaskimailAcceptance(response)
+  record('Письмо принято Haskimail API','MessageID: '+accepted.MessageID)
   return
  }
  const setting=read()
@@ -100,10 +110,10 @@ export function mailRoutes(app:Express,audit:Log){
     const payload={From:config.senderName?config.senderName+' <'+config.from+'>':config.from,To:config.recipient,Subject:publicSite.name+' · Проверка Haskimail API',TextBody:'Это тестовое письмо '+publicSite.name+'. Haskimail API принял запрос.'}
     if(config.messageStream)(payload as any).MessageStream=config.messageStream
     const response=await fetch('https://api.haskimail.ru/email',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Haskimail-Server-Token':open(secret)},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)})
-    if(!response.ok)throw Error('Haskimail API returned '+response.status)
+    const accepted=await readHaskimailAcceptance(response)
    }
    if(action==='save')sql.prepare('INSERT OR REPLACE INTO haskimail_settings VALUES(1,?,?)').run(JSON.stringify(config),secret)
-   audit(action==='test'?'Тестовое письмо принято Haskimail API':'Обновлены настройки Haskimail API')
+   audit(action==='test'?'Тестовое письмо принято Haskimail API':'Обновлены настройки Haskimail API',action==='test'?'MessageID: '+accepted.MessageID:undefined)
    res.json({ok:true})
   }catch{audit('Ошибка Haskimail API',action==='test'?'Тестовое письмо':'Проверка API');res.status(422).send('Haskimail API отклонил запрос. Проверьте API Token, подтверждение домена отправителя и адреса.')}
  })
