@@ -1,4 +1,5 @@
 import {useState,useEffect} from 'react'
+declare const __SLOTGO_BUILD_VERSION__: string
 import {ArrowLeft,Building2,Users,Tags,Mail,History,LogOut,ShieldCheck,ChevronRight,RefreshCw,X,Send,Plug,Search,Bell,Activity} from 'lucide-react'
 import {request} from './Owner'
 import {Services} from './Services'
@@ -74,7 +75,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  function manage(action:string,extra:object={}){run(async()=>{await api('manage',{id:o.id,action,...extra});await reload();M('')})}
  return <div className="platform"><header>{brand}<span><ShieldCheck/>Суперадминистратор</span><button onClick={()=>run(async()=>{await api('logout',{});clear();state(true)})}><LogOut/>Выйти</button></header>
  <div className="adminLayout"><aside><small>УПРАВЛЕНИЕ</small><nav>{tabs.map((name,i)=>{const Icon=icons[i];return <button key={name} className={tab===i?'marked':''} onClick={()=>{go(i);run(()=>reload())}}><Icon/>{name}</button>})}</nav>
- <div className="divider"><small>АДМИНИСТРАТОР</small><p>{data.email}</p></div></aside>
+ <div className="divider"><small>АДМИНИСТРАТОР</small><p>{data.email}</p></div><div className="adminBuildVersion">SlotGo · {__SLOTGO_BUILD_VERSION__}</div></aside>
  <main><div className="row"><h1>{tabs[tab]}</h1><button className="border" title="Обновить" disabled={loading} onClick={()=>run(()=>reload())}><RefreshCw/>Обновить</button></div>
  {!modal&&alert}
  {tab<2&&<>
