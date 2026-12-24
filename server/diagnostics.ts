@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS diagnostics_targets(
  url TEXT NOT NULL UNIQUE,
  created INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS diagnostics_state(id INTEGER PRIMARY KEY CHECK(id=1), initialized INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS diagnostics_history(
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  target_id INTEGER,
@@ -38,11 +39,12 @@ const defaults = [
 
 async function probe(url:URL){
  const started=Date.now()
+ const hostname=url.hostname.replace(/^\\[|\\]$/g,'')
  let dnsMs:number|null=null
  let tlsValidTo:string|null=null
  try{
   const dnsStart=Date.now()
-  const records=isIP(url.hostname)?[{address:url.hostname,family:isIP(url.hostname)}]:await lookup(url.hostname,{all:true,verbatim:true})
+  const records=isIP(hostname)?[{address:hostname,family:isIP(hostname)}]:await lookup(hostname,{all:true,verbatim:true})
   dnsMs=Date.now()-dnsStart
   if(!records.length||records.some(r=>!isPublicDiagnosticAddress(r.address)))throw new Error('Домен разрешается в частный или служебный IP-адрес; проверка заблокирована.')
   const transport=url.protocol==='https:'?httpsRequest:httpRequest
@@ -65,10 +67,11 @@ async function probe(url:URL){
 }
 
 export function diagnosticsRoutes(app:Express){
- const count=sql.prepare('SELECT count(*) n FROM diagnostics_targets').get() as {n:number}
- if(count.n===0){
+ const seeded=sql.prepare('SELECT initialized FROM diagnostics_state WHERE id=1').get() as {initialized:number}|undefined
+ if(!seeded){
   const insert=sql.prepare('INSERT OR IGNORE INTO diagnostics_targets(name,url,created) VALUES(?,?,?)')
   for(const [name,url] of defaults)insert.run(name,url,Date.now())
+  sql.prepare('INSERT INTO diagnostics_state(id,initialized) VALUES(1,1)').run()
  }
  app.get('/api/admin/diagnostics/targets',(_req,res)=>{
   res.json(sql.prepare('SELECT id,name,url,created FROM diagnostics_targets ORDER BY id').all())
@@ -79,6 +82,8 @@ export function diagnosticsRoutes(app:Express){
   let url:URL
   try{url=validateDiagnosticUrl(p.data.url)}catch(e:any){res.status(400).json({message:e.message});return}
   try{
+   const count=sql.prepare('SELECT count(*) n FROM diagnostics_targets').get() as {n:number}
+   if(count.n>=30){res.status(409).json({message:'Можно отслеживать не более 30 адресов.'});return}
    const result=sql.prepare('INSERT INTO diagnostics_targets(name,url,created) VALUES(?,?,?)').run(p.data.name,url.toString(),Date.now())
    res.status(201).json({id:Number(result.lastInsertRowid),name:p.data.name,url:url.toString(),created:Date.now()})
   }catch{res.status(409).json({message:'Этот адрес уже добавлен.'})}
@@ -102,6 +107,7 @@ export function diagnosticsRoutes(app:Express){
    sql.prepare('INSERT INTO diagnostics_history(target_id,name,url,status,http_status,latency_ms,dns_ms,tls_valid_to,error,stamp) VALUES(?,?,?,?,?,?,?,?,?,?)')
     .run(target.id,target.name,target.url,result.status,result.httpStatus,result.latencyMs,result.dnsMs,result.tlsValidTo,result.error,stamp)
    results.push({...target,...result,stamp})
+   }
   }
   sql.prepare('DELETE FROM diagnostics_history WHERE id NOT IN (SELECT id FROM diagnostics_history ORDER BY id DESC LIMIT 500)').run()
   res.json({results,checkedAt:Date.now()})
