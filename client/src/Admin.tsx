@@ -1,5 +1,5 @@
 import {useState,useEffect} from 'react'
-import {ArrowLeft,Building2,Users,Tags,Mail,History,LogOut,ShieldCheck,ChevronRight,RefreshCw,X,Send,Plug,Search,Bell} from 'lucide-react'
+import {ArrowLeft,Building2,Users,Tags,Mail,History,LogOut,ShieldCheck,ChevronRight,RefreshCw,X,Send,Plug,Search,Bell,Activity} from 'lucide-react'
 import {request} from './Owner'
 import {Services} from './Services'
 import {profiles} from "@shared/model"
@@ -11,9 +11,10 @@ import {Layers,Crown} from 'lucide-react'
 import {CeoPanel} from './Ceo'
 import {Rates} from './Rates'
 import type {Pricing} from '@shared/plans'
-const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram','Haskimail API']
-const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send,Plug]
+const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram','Haskimail API','Диагностика']
+const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send,Plug,Activity]
 import {Brand} from './Site'
+import {DiagnosticsPanel} from './Diagnostics'
 const brand=<Brand/>
 const msg=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
 const count=(o:Org)=>o.catalog.filter(s=>s.active).length
@@ -93,6 +94,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  {tab===7&&<PushAdminPanel token={token}/>}
  {tab===8&&<TelegramAdminPanel token={token}/>}
  {tab===9&&<HaskimailAdminPanel token={token}/>}
+ {tab===10&&<DiagnosticsPanel token={token}/>}
  {tab===4&&<div className="registry log">{data.log.map(l=><div key={l.id}><small>{new Date(l.stamp).toLocaleString('ru',{timeZone:'Europe/Moscow'})} МСК</small><b>{l.event}</b><span>{l.detail}</span></div>)}</div>}
  </main></div>
  {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>
