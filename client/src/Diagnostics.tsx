@@ -3,7 +3,8 @@ import {Activity,Plus,RefreshCw,Trash2,Globe,Clock3,ShieldCheck,AlertTriangle,Wi
 import {request} from './Owner'
 
 type Target={id:number,name:string,url:string,created:number}
-type TraceHop={hop:number,address:string|null,latencyMs:number|null}\ntype Result=Target&{traceStatus:'complete'|'partial'|'unavailable'|null,traceHops:TraceHop[]|string,traceError:string|null,status:'online'|'degraded'|'offline',httpStatus:number|null,latencyMs:number,dnsMs:number|null,tlsValidTo:string|null,pingStatus:'online'|'no_response'|'unavailable'|null,pingMs:number|null,pingError:string|null,error:string|null,stamp:number}
+type TraceHop={hop:number,address:string|null,latencyMs:number|null}
+type Result=Target&{traceStatus:'complete'|'partial'|'unavailable'|null,traceHops:TraceHop[]|string,traceError:string|null,status:'online'|'degraded'|'offline',httpStatus:number|null,latencyMs:number,dnsMs:number|null,tlsValidTo:string|null,pingStatus:'online'|'no_response'|'unavailable'|null,pingMs:number|null,pingError:string|null,error:string|null,stamp:number}
 const label=(s:string)=>s==='online'?'Доступен':s==='degraded'?'Ответ с ошибкой':'Недоступен'
 const stamp=(n:number)=>new Date(n).toLocaleString('ru-RU')
 export function DiagnosticsPanel({token}:{token:string}){
