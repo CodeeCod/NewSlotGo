@@ -253,14 +253,15 @@ test('Telegram event log records safe operational events without client identifi
 })
 
 test('outgoing Telegram messages log attempts and success without storing message content', async () => {
-  const { db, service } = setup()
+  const { db, service, sent } = setup()
   const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } } }, 2_000)
   const rows = db.prepare("SELECT status,message FROM telegram_event_logs WHERE category='outgoing'").all() as any[]
   assert.ok(rows.some(row => row.status === 'attempt'))
   assert.ok(rows.some(row => row.status === 'success'))
-  assert.ok(rows.every(row => row.message === null))
+  assert.ok(rows.every(row => typeof row.message === 'string'))
+  assert.ok(rows.every(row => ![sent[0]?.text, '+7 999 123-45-67', 'Клиент', token, 'test-token'].some(secret => secret && row.message.includes(secret))))
   db.close()
 })
 
@@ -541,5 +542,20 @@ test('/stats returns organization-wide monthly aggregates to owners and only ass
   await service.handleUpdate({ message: { text: '/stats', chat: { id: 9001 }, from: { id: 9001 } } }, now)
   assert.match(sent[sent.length - 1].text, /Записей: 1/)
   assert.match(sent[sent.length - 1].text, /2[\s\u00a0\u202f]?500 ₽/)
+  db.close()
+})
+
+
+test('Telegram diagnostics log meaningful delivery details without exposing message content', async () => {
+  const { db, service } = setup()
+  service.logEvent('incoming', 'today', 'received', 'Команда /today получена')
+  service.logEvent('outgoing', 'team_schedule', 'attempt', 'Вызов Telegram Bot API sendMessage')
+  const rows = db.prepare('SELECT category,event,status,message FROM telegram_event_logs ORDER BY id').all() as Array<{category:string;event:string;status:string;message:string}>
+  assert.deepEqual(rows.map(row => [row.category,row.event,row.status]), [
+    ['incoming','today','received'], ['outgoing','team_schedule','attempt'],
+  ])
+  assert.equal(rows[0].message, 'Команда /today получена')
+  assert.equal(rows[1].message, 'Вызов Telegram Bot API sendMessage')
+  assert.deepEqual(service.getDiagnostics().incoming, { pending: 0, due: 0, oldestReceivedAt: null, oldestAgeMs: 0 })
   db.close()
 })

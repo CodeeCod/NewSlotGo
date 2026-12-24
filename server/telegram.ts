@@ -179,9 +179,16 @@ export function createTelegramClientService(
   }
 
   async function trackedSendMessage(chatId: number, messageText: string, event = 'bot_reply', replyMarkup?: TelegramReplyMarkup) {
-    logEvent('outgoing', event, 'attempt')
-    try { await sendMessage(chatId, messageText, replyMarkup); logEvent('outgoing', event, 'success') }
-    catch (error) { logEvent('outgoing', event, 'error', error instanceof Error ? error.message : 'Telegram send failed'); throw error }
+    logEvent('outgoing', event, 'attempt', 'Вызов Telegram Bot API sendMessage')
+    const startedAt = Date.now()
+    try {
+      await sendMessage(chatId, messageText, replyMarkup)
+      logEvent('outgoing', event, 'success', `Telegram принял сообщение; ${Date.now() - startedAt} мс`)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Telegram send failed'
+      logEvent('outgoing', event, 'error', reason)
+      throw error
+    }
   }
 
   let draining = false
@@ -318,8 +325,8 @@ export function createTelegramClientService(
     const result = db.prepare(`INSERT OR IGNORE INTO telegram_incoming_updates
       (update_id,payload,received_at,next_attempt) VALUES(?,?,?,?)`)
       .run(update.update_id!, JSON.stringify(update), now, now)
-    if (result.changes > 0) logEvent('webhook', 'update_queued', 'success')
-    else logEvent('webhook', 'update_duplicate', 'reused')
+    if (result.changes > 0) logEvent('webhook', 'update_queued', 'success', `Обновление ${update.update_id} сохранено в SQLite`)
+    else logEvent('webhook', 'update_duplicate', 'reused', `Повтор update_id ${update.update_id} проигнорирован`)
     return result.changes > 0
   }
 
@@ -334,7 +341,7 @@ export function createTelegramClientService(
       try {
         await handleUpdate(JSON.parse(row.payload) as TelegramUpdate)
         db.prepare('DELETE FROM telegram_incoming_updates WHERE update_id=?').run(row.update_id)
-        logEvent('webhook', 'update_processed', 'success')
+        logEvent('webhook', 'update_processed', 'success', `Обновление ${row.update_id} обработано`)
         return 'processed'
       } catch (error) {
         const attempts = row.attempts + 1
@@ -788,7 +795,7 @@ export function createTelegramClientService(
       try { await answerCallbackQuery(callback.id) } catch {}
     }
     const command = text.match(/^\/([a-z0-9_]+)/i)?.[1]?.toLowerCase() || 'unknown'
-    logEvent('incoming', command, 'received')
+    logEvent('incoming', command, 'received', `Команда /${command} получена${callback?.id ? ' через inline-кнопку' : ''}`)
 
     if (command === 'help' || command === 'menu') {
       await sendMainMenu(chatId!)
