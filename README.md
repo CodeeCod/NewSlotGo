@@ -167,7 +167,7 @@ PWA работает по HTTPS (или на localhost в режиме разр�
 | Слой | Технологии |
 |---|---|
 | Клиентское приложение | React, TypeScript, Vite |
-| Сервер | Node.js 20, Express 5 |
+| Сервер | Node.js 26.15.1, Express 5 |
 | База данных | SQLite, better-sqlite3, Drizzle ORM |
 | Авторизация | Express Session, Passport, Yandex ID OAuth |
 | Интерфейс | Tailwind CSS, Radix UI, React Query |
@@ -178,7 +178,7 @@ PWA работает по HTTPS (или на localhost в режиме разр�
 
 ### Требования
 
-- Node.js 20
+- Node.js 26.15.1
 - npm
 - Git
 
@@ -313,7 +313,7 @@ npm run db:backup
 
 ## Развёртывание на Amvera
 
-В корне репозитория находится [`amvera.yml`](amvera.yml). Конфигурация использует Node.js 20, выполняет `npm run build` и запускает `npm run start:amvera`. Постоянное хранилище подключается в `/data`.
+В корне репозитория находится [`amvera.yml`](amvera.yml). Конфигурация использует Node.js 26.15.1, выполняет `npm run build` и запускает `npm run start:amvera`. Постоянное хранилище подключается в `/data`.
 
 1. Создайте Node.js-приложение в Amvera и подключите репозиторий `CodeeCod/NewSlotGo`, ветку `main`.
 2. Используйте конфигурацию из `amvera.yml` и запустите сборку.

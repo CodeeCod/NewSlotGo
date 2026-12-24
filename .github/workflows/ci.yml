@@ -26,8 +26,13 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 26.15.1
           cache: npm
+
+      - name: Verify Node.js and npm versions
+        run: |
+          test "$(node --version)" = "v26.15.1"
+          test "$(npm --version)" = "11.21.3"
 
       - name: Install dependencies
         run: npm ci
