@@ -1,5 +1,6 @@
 import type {Express} from 'express'
 import {lookup} from 'node:dns/promises'
+import {isIP} from 'node:net'
 import {request as httpRequest} from 'node:http'
 import {request as httpsRequest} from 'node:https'
 import {z} from 'zod'
@@ -100,13 +101,16 @@ export function diagnosticsRoutes(app:Express){
   const targets=(p.data.id?sql.prepare('SELECT id,name,url FROM diagnostics_targets WHERE id=?').all(p.data.id):sql.prepare('SELECT id,name,url FROM diagnostics_targets ORDER BY id').all()) as {id:number,name:string,url:string}[]
   if(!targets.length){res.status(404).json({message:'Адрес не найден.'});return}
   const results=[]
-  for(const target of targets){
-   let result:any
-   try{result=await probe(validateDiagnosticUrl(target.url))}catch(e:any){result={status:'offline',httpStatus:null,latencyMs:0,dnsMs:null,tlsValidTo:null,error:String(e?.message||'Недопустимый адрес').slice(0,240)}}
-   const stamp=Date.now()
-   sql.prepare('INSERT INTO diagnostics_history(target_id,name,url,status,http_status,latency_ms,dns_ms,tls_valid_to,error,stamp) VALUES(?,?,?,?,?,?,?,?,?,?)')
-    .run(target.id,target.name,target.url,result.status,result.httpStatus,result.latencyMs,result.dnsMs,result.tlsValidTo,result.error,stamp)
-   results.push({...target,...result,stamp})
+  for(let offset=0;offset<targets.length;offset+=5){
+   const batch=await Promise.all(targets.slice(offset,offset+5).map(async target=>{
+    let result:any
+    try{result=await probe(validateDiagnosticUrl(target.url))}catch(e:any){result={status:'offline',httpStatus:null,latencyMs:0,dnsMs:null,tlsValidTo:null,error:String(e?.message||'Недопустимый адрес').slice(0,240)}}
+    return {target,result,stamp:Date.now()}
+   }))
+   for(const {target,result,stamp} of batch){
+    sql.prepare('INSERT INTO diagnostics_history(target_id,name,url,status,http_status,latency_ms,dns_ms,tls_valid_to,error,stamp) VALUES(?,?,?,?,?,?,?,?,?,?)')
+     .run(target.id,target.name,target.url,result.status,result.httpStatus,result.latencyMs,result.dnsMs,result.tlsValidTo,result.error,stamp)
+    results.push({...target,...result,stamp})
    }
   }
   sql.prepare('DELETE FROM diagnostics_history WHERE id NOT IN (SELECT id FROM diagnostics_history ORDER BY id DESC LIMIT 500)').run()
