@@ -20,7 +20,7 @@ mock.method(dns,'lookup',async()=>({address:'1.1.1.1',family:4}))
 syncBuiltinESMExports()
 mock.method(nodemailer,'createTransport',cfg=>{
  assert(cfg.auth.pass===password&&cfg.requireTLS&&cfg.tls.rejectUnauthorized)
- return {verify:async()=>{verified++},sendMail:async mail=>{messages.push(mail)}}
+ return {verify:async()=>{verified++},sendMail:async mail=>{messages.push(mail)},close:()=>{}}
 })
 const {mailRoutes,notify,sendRecoveryMail,sendStaffInvitationMail}=await import('../server/mail.ts')
 const {sql}=await import('../server/storage.ts')
