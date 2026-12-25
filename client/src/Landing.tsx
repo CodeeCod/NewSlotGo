@@ -48,7 +48,7 @@ export function Landing({enter,demo}:{enter:(a:Account)=>void,demo:()=>void}){
  <div className="sg-block" id="features"><h2>Всё для работы с записями</h2>
  <div className="sg-cards">{benefits.map(([Icon,title,body])=><div key={title}><Icon/><h3>{title}</h3><p>{body}</p></div>)}</div></div>
  <div className="sg-block" id="plans"><h2>Тарифы</h2>
- <p className="sg-planIntro">Каждой новой организации автоматически назначается тариф «Профессиональный» на первые 30 дней. По окончании пробного периода он продлится при достаточном балансе. Если средств не хватит, система автоматически выберет «Бизнес», если на него хватает средств, или бесплатный «Старт». При таком переходе частичного списания и новой задолженности не возникает.</p>
+ <p className="sg-planIntro">Филиалы, отчёты и кабинеты сотрудников доступны на всех тарифах прототипа. После регистрации добавьте сотрудников и настройте расписание. В прототипе оплата не взимается.</p>
  <div className="sg-plans">{plans.map(p=><div key={p.id} className={p.id==='professional'?'sg-planProfessional':''}><h3>{p.name}</h3>
  <b>{p.price.toLocaleString('ru')} ₽</b> / месяц
  <p>{p.description}</p>
@@ -58,7 +58,7 @@ export function Landing({enter,demo}:{enter:(a:Account)=>void,demo:()=>void}){
  {p.status==='soon'?<strong>В разработке</strong>:site.registration&&<button className="sg-action" onClick={()=>{choose(p.id);start()}}>Выбрать «{p.name}»</button>}</div>)}</div></div>
  <div id="signup"><div><div className="sg-types"><Scissors/>Салоны красоты и барбершопы</div><div className="sg-types"><CarFront/>СТО, шиномонтаж и автомойки</div>
  <h2>{site.registration?'Регистрация организации':'Кабинет владельца'}</h2>
- <p>{site.registration?'Филиалы, отчёты и кабинеты сотрудников доступны на всех тарифах прототипа. После регистрации добавьте сотрудников и настройте расписание. В прототипе оплата не взимается.':'Войдите в свой аккаунт, чтобы управлять записями.'}</p></div>
+ <p>{site.registration?'Каждой новой организации автоматически назначается тариф «Профессиональный» на первые 30 дней. По окончании пробного периода он продлится при достаточном балансе. Если средств не хватит, система автоматически выберет «Бизнес», если на него хватает средств, или бесплатный «Старт». При таком переходе частичного списания и новой задолженности не возникает.':'Войдите в свой аккаунт, чтобы управлять записями.'}</p></div>
  <Owner {...auth} embedded plan={plan} choose={choose}/></div>
  <div className="sg-bottom"><Brand/><a href="/help">Руководство пользователя</a><button onClick={()=>window.scrollTo(0,0)}>Наверх ↑</button></div>
  </div>
