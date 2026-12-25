@@ -3,6 +3,7 @@
 ## Пользовательская документация
 
 - [Руководство владельца](docs/USER-GUIDE-OWNER.md)
+- [Удаление аккаунта владельца](docs/ACCOUNT-DELETION.md)
 - [Руководство сотрудника](docs/USER-GUIDE-EMPLOYEE.md)
 - [Настройка почты SMTP и Haskimail API](docs/HASKIMAIL.md)
 - [Подключение Яндекс Вебмастера](docs/YANDEX-WEBMASTER.md)
