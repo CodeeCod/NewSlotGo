@@ -116,7 +116,7 @@ test('landing page opens the owner login and displays validation feedback', asyn
   }
 });
 
-test('landing places the prototype notice in tariffs and the 30-day trial terms at registration', async () => {
+test('landing omits the prototype notice from tariffs and keeps the 30-day trial terms at registration', async () => {
   const { context, page: current, diagnostics } = await openPage();
   try {
     await waitForLanding(current, diagnostics);
@@ -126,8 +126,8 @@ test('landing places the prototype notice in tariffs and the 30-day trial terms 
     await plans.getByRole('heading', { name: 'Профессиональный' }).waitFor();
     assert.equal(await plans.locator('.sg-plans > div').count(), 3);
     const plansCopy = await plans.innerText();
-    assert.match(plansCopy, /Филиалы, отчёты и кабинеты сотрудников доступны на всех тарифах прототипа/i);
-    assert.match(plansCopy, /В прототипе оплата не взимается/i);
+    assert.doesNotMatch(plansCopy, /Филиалы, отчёты и кабинеты сотрудников доступны на всех тарифах прототипа/i);
+    assert.doesNotMatch(plansCopy, /В прототипе оплата не взимается/i);
     assert.doesNotMatch(plansCopy, /автоматически назначается тариф «Профессиональный» на первые 30 дней/i);
 
     const signupCopy = await signup.innerText();
