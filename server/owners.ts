@@ -10,7 +10,9 @@ import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
 import {notify,enqueueNotification} from './mail'
 import {telegramRoutes} from './telegram'
-import {publicSite} from './config'
+import {publicSite,avatarDir} from './config'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import {assignedPlan,hasOption} from './plans'
 import {startProfessionalTrial,billingSummary,ledger,changeOwnerPlan} from './billing'
 import {time} from '../shared/model'
@@ -369,6 +371,34 @@ app.post('/api/private/password',async(req,res)=>{
  audit('Изменены данные организации','№ '+id)
  res.json({owner,company})
  })
+
+ app.post('/api/private/delete-account',async(req,res)=>{
+  if(res.locals.impersonation){res.status(403).send('Удаление аккаунта недоступно в режиме имперсонации.');return}
+  const parsed=z.object({password:z.string().min(1).max(128),company:z.string().trim().min(1).max(60)}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Укажите пароль и точное название организации.');return}
+  const id=res.locals.id
+  const owner=sql.prepare('SELECT email,company,salt,pass FROM owners WHERE id=?').get(id) as {email:string,company:string,salt:string,pass:Buffer}|undefined
+  if(!owner){res.sendStatus(401);return}
+  if(parsed.data.company!==owner.company){res.status(400).send('Название организации не совпадает.');return}
+  const candidate=await derive(parsed.data.password,owner.salt,64) as Buffer
+  if(candidate.length!==owner.pass.length||!timingSafeEqual(candidate,owner.pass)){res.status(400).send('Пароль указан неверно.');return}
+  const avatarRows=sql.prepare('SELECT filename FROM staff_avatars WHERE account=?').all(id) as {filename:string}[]
+  const tables=sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as {name:string}[]
+  sql.transaction(()=>{
+   for(const {name:table} of tables){
+    const columns=sql.prepare('PRAGMA table_info("'+table.replace(/"/g,'""')+'")').all() as {name:string}[]
+    if(columns.some(column=>column.name==='account'))sql.prepare('DELETE FROM "'+table.replace(/"/g,'""')+'" WHERE account=?').run(id)
+   }
+   sql.prepare('DELETE FROM owners WHERE id=?').run(id)
+  }).immediate()
+  for(const item of avatarRows){
+   const filename=path.basename(item.filename)
+   if(filename===item.filename)await fs.unlink(path.join(avatarDir,filename)).catch(()=>{})
+  }
+  audit('Владелец удалил аккаунт',`Организация № ${id} · ${owner.company} · ${owner.email}`)
+  res.json({ok:true})
+ })
+
  app.post('/api/private/logout',(_,res)=>{
  if(res.locals.impersonation){
   sql.prepare('DELETE FROM sessions WHERE key=?').run(res.locals.key)
