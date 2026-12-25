@@ -54,7 +54,7 @@ export function Landing({enter,demo}:{enter:(a:Account)=>void,demo:()=>void}){
  <p>{p.description}</p>
  <div><Check/>{p.limit?'Активных сотрудников: до '+p.limit:'Без лимита сотрудников'}</div>
  {p.online&&<div><Check/>Страница записи и QR-код</div>}
- {options.filter(o=>p.options.includes(o.id)).map(o=><div key={o.id}><Check/>{o.name}{o.id==='branches'&&p.optionLimits?.branches?`: до ${p.optionLimits.branches} филиалов`:''}</div>)}
+ {options.filter(o=>p.options.includes(o.id)).map(o=><div key={o.id}><Check/>{o.name}{o.id==='branches'?(p.optionLimits?.branches?`: до ${p.optionLimits.branches} филиалов`:': без ограничений'):''}</div>)}
  {p.status==='soon'?<strong>В разработке</strong>:site.registration&&<button className="sg-action" onClick={()=>{choose(p.id);start()}}>Выбрать «{p.name}»</button>}</div>)}</div></div>
  <div id="signup"><div><div className="sg-types"><Scissors/>Салоны красоты и барбершопы</div><div className="sg-types"><CarFront/>СТО, шиномонтаж и автомойки</div>
  <h2>{site.registration?'Регистрация организации':'Кабинет владельца'}</h2>
