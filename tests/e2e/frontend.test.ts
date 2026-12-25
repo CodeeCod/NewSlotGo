@@ -177,35 +177,24 @@ test('landing shows the configured branch limit in tariff features', async () =>
   }
 });
 
-test('owner can register, enter the workspace, open the calendar and log out', async () => {
+test('owner registration requires email confirmation and offers a resend action', async () => {
   const { context, page: current } = await openPage();
   try {
     await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
+    await current.route('**/api/account/register', async route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ verificationRequired: true, email: 'frontend.owner@example.test', message: 'Организация создана. Проверьте почту и перейдите по ссылке подтверждения.' }) }));
+    await current.route('**/api/account/email/resend', async route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, message: 'Если для этого адреса ожидается подтверждение, письмо будет отправлено.' }) }));
     await current.getByRole('button', { name: /начать бесплатно/i }).click();
     await current.getByLabel('Ваше имя').fill('Frontend Test Owner');
     await current.getByLabel('Название организации').fill('Frontend Test Studio');
     await current.getByLabel('Электронная почта').fill('frontend.owner@example.test');
     await current.getByLabel('Пароль').fill('Frontend-test-password-2026');
     await current.getByRole('button', { name: 'Создать кабинет' }).click();
+    await current.getByRole('alert').filter({ hasText: /организация создана/i }).waitFor();
+    await current.getByRole('button', { name: 'Отправить письмо повторно' }).waitFor();
 
-    await current.getByRole('heading', { name: 'Сотрудники' }).waitFor({ timeout: 15_000 });
-    await current.getByText('Frontend Test Studio').first().waitFor();
-    await current.getByRole('button', { name: 'Сменить тариф' }).click();
-    await current.getByRole('heading', { name: 'Смена тарифа' }).waitFor();
-    await current.getByText('Текущий тариф').waitFor();
-    await current.getByRole('button', { name: 'Закрыть' }).last().click();
-    await current.getByRole('button', { name: /календарь/i }).click();
-    await current.getByRole('heading', { name: 'В команде пока нет сотрудников' }).waitFor();
-    await current.getByRole('button', { name: 'Управление командой' }).waitFor();
-    await current.getByRole('button', { name: 'Моя команда' }).click();
-    await current.getByRole('button', { name: /выйти/i }).click();
-    await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
-    const storage = await current.evaluate(() => ({
-      token: localStorage.getItem('slotgo_token'),
-      account: localStorage.getItem('slotgo_account'),
-    }));
-    assert.equal(storage.token, null);
-    assert.equal(storage.account, null);
+    await current.getByRole('button', { name: 'Отправить письмо повторно' }).click();
+    await current.getByRole('alert').filter({ hasText: /если для этого адреса ожидается подтверждение/i }).waitFor({ timeout: 10_000 });
+    assert.equal(await current.getByRole('heading', { name: 'Сотрудники' }).count(), 0);
   } finally {
     await context.close();
   }

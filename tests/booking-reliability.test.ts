@@ -11,6 +11,7 @@ process.env.SLOTGO_DB = join(directory, 'booking.sqlite');
 process.env.NODE_ENV = 'test';
 const { registerRoutes } = await import('../server/routes');
 const { sql } = await import('../server/storage');
+import { registerVerifiedOwner } from './verified-owner';
 const app = express();
 app.use(express.json());
 const server = createServer(app);
@@ -38,12 +39,7 @@ after(async () => {
 });
 
 test('parallel booking, branch isolation, move and cancellation', async () => {
-  const registration = await api('/api/account/register', {
-    email: 'booking-reliability@example.test', password: 'Booking-reliability-2026',
-    owner: 'Тестовый владелец', company: 'Надёжность бронирования', biz: 0,
-  });
-  assert.equal(registration.status, 200);
-  const { token } = await registration.json() as { token: string };
+  const { token } = await registerVerifiedOwner(base,'booking-reliability@example.test','Booking-reliability-2026','Тестовый владелец','Надёжность бронирования');
   // This scenario explicitly tests multi-branch booking, so enable that plan option.
   const pricingRow = sql.prepare('SELECT document FROM pricing WHERE id=1').get() as { document: string };
   const pricing = JSON.parse(pricingRow.document);

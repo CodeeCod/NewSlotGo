@@ -92,6 +92,7 @@ test('owner registration, authentication, workspace and public booking flow', as
   const email = 'owner.integration@example.test';
   const password = 'Integration-password-2026';
   let token = '';
+  let verificationUrl = '';
   let branchId = 0;
   let staffId = 0;
   let slug = '';
@@ -102,22 +103,21 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(response.status, 401);
   });
 
-  await t.test('registers a new owner and creates a session', async () => {
+  await t.test('registers a new owner and requires email confirmation', async () => {
     const response = await api('/api/account/register', json({
       email, password, owner: 'Тестовый владелец',
       company: 'Тестовая организация', biz: 0,
     }));
     assert.equal(response.status, 200);
-    const result = await response.json() as {
-      token: string; email: string; company: string; plan: { id: string };
-    };
-    assert.ok(result.token.length >= 32);
+    const result = await response.json() as { verificationRequired: boolean; email: string; message: string };
+    assert.equal(result.verificationRequired, true);
     assert.equal(result.email, email);
-    assert.equal(result.company, 'Тестовая организация');
-    assert.equal(result.plan.id, 'professional')
-    assert.equal(result.billing.trialActive, true)
-    assert.equal(result.billing.trialEndsAt, result.billing.nextChargeAt);
-    token = result.token;
+    assert.match(result.message, /подтверждения/i);
+    const denied = await api('/api/account/login', json({ email, password }));
+    assert.equal(denied.status, 403);
+    const mail = await import('../server/mail');
+    verificationUrl = mail.getLastVerificationLinkForTests();
+    assert.ok(verificationUrl.includes('/api/account/email/verify?token='));
     // This flow exercises branch management; grant that capability in its fixture plan.
     const pricingRow = sql.prepare('SELECT document FROM pricing WHERE id=1').get() as { document: string };
     const pricing = JSON.parse(pricingRow.document);
@@ -125,6 +125,44 @@ test('owner registration, authentication, workspace and public booking flow', as
       plan.id === 'start' ? { ...plan, options: [...new Set([...plan.options, 'branches', 'reports'])] } : plan,
     );
     sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing));
+  });
+
+  await t.test('throttles resend, expires old links and verifies the latest one only once', async () => {
+    assert.ok(verificationUrl);
+    const original = verificationUrl;
+    const throttled = await api('/api/account/email/resend', json({ email }));
+    assert.equal(throttled.status, 200);
+    const mail = await import('../server/mail');
+    assert.equal(mail.getLastVerificationLinkForTests(), original);
+    const owner = sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number };
+    sql.prepare('UPDATE owner_email_verifications SET last_sent=? WHERE account=?').run(Date.now()-61_000,owner.id);
+    const resent = await api('/api/account/email/resend', json({ email }));
+    assert.equal(resent.status, 200);
+    const latest = mail.getLastVerificationLinkForTests();
+    assert.notEqual(latest, original);
+    const oldLink = new URL(original);
+    assert.equal((await api(oldLink.pathname+oldLink.search)).status,410);
+    const parsed = new URL(latest);
+    sql.prepare('UPDATE owner_email_verifications SET expires=? WHERE account=?').run(Date.now()-1,owner.id);
+    assert.equal((await api(parsed.pathname+parsed.search)).status,410);
+    sql.prepare('UPDATE owner_email_verifications SET last_sent=? WHERE account=?').run(Date.now()-61_000,owner.id);
+    const finalResend = await api('/api/account/email/resend',json({email}));
+    assert.equal(finalResend.status,200);
+    const finalLink = new URL(mail.getLastVerificationLinkForTests());
+    const verified = await api(finalLink.pathname+finalLink.search);
+    assert.equal(verified.status,200);
+    const replay = await api(finalLink.pathname+finalLink.search);
+    assert.equal(replay.status,410);
+    const login = await api('/api/account/login', json({ email, password }));
+    assert.equal(login.status, 200);
+    const result = await login.json() as { token: string; email: string; company: string; plan: { id: string }; billing: { trialActive: boolean; trialEndsAt: number; nextChargeAt: number } };
+    assert.ok(result.token.length >= 32);
+    assert.equal(result.email, email);
+    assert.equal(result.company, 'Тестовая организация');
+    assert.equal(result.plan.id, 'professional');
+    assert.equal(result.billing.trialActive, true);
+    assert.equal(result.billing.trialEndsAt, result.billing.nextChargeAt);
+    token = result.token;
   });
 
   const ownerHeaders = { 'X-Slot': token };
@@ -386,7 +424,7 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(newOwnerLogin.status, 200);
 
     const staffResetToken = 'staff-reset-integration-token-2026';
-    sql.prepare('INSERT OR REPLACE INTO staff_login(staff,account,email,invite,until,salt,pass) VALUES(?,?,?,NULL,NULL,NULL,NULL)')
+    sql.prepare('INSERT OR REPLACE INTO staff_login(staff,account,email,invite,until,salt,pass,email_verified) VALUES(?,?,?,NULL,NULL,NULL,NULL,0)')
       .run(staffId, owner.id, 'employee.integration@example.test');
     sql.prepare('INSERT INTO password_resets VALUES(?,?,?,?,?)')
       .run(digest(staffResetToken), 'staff', owner.id, staffId, Date.now() + 60000);

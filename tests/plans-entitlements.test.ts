@@ -12,6 +12,7 @@ process.env.NODE_ENV = 'test'
 
 const { registerRoutes } = await import('../server/routes')
 const { sql } = await import('../server/storage')
+import { registerVerifiedOwner } from './verified-owner'
 const { pricingRoutes } = await import('../server/plans')
 const pricingApp = express()
 pricingApp.use(express.json())
@@ -58,15 +59,7 @@ after(async () => {
 })
 
 test('assigned plan options and limits are enforced by owner APIs', async t => {
-  const registered = await api('/api/account/register', json({
-    email: 'plans@example.test',
-    password: 'Plans-integration-password-2026',
-    owner: 'Владелец теста',
-    company: 'Тест тарифов',
-    biz: 0,
-  }))
-  assert.equal(registered.status, 200)
-  const account = await registered.json() as { token: string }
+  const account = await registerVerifiedOwner(baseUrl,'plans@example.test','Plans-integration-password-2026','Владелец теста','Тест тарифов')
   const headers = { 'X-Slot': account.token }
 
   await t.test('subscription debt pauses public booking but preserves owner cabinet access and restores after repayment', async () => {

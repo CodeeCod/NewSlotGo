@@ -16,6 +16,7 @@ process.env.SUPERADMIN_URL='/control.html'
 
 const {registerRoutes}=await import('../server/routes')
 const {sql}=await import('../server/storage')
+import {registerVerifiedOwner} from './verified-owner'
 const app=express()
 app.use(express.json())
 const server=createServer(app)
@@ -41,9 +42,7 @@ async function adminLogin(){
  return (await json(response)).token as string
 }
 async function registerOwner(email:string){
- const response=await api('account/register',{owner:'Имя владельца',company:'Организация для проверки',email,password:'Owner-test-password-2026',biz:0})
- assert.equal(response.status,200)
- return (await json(response)) as {token:string}
+ return await registerVerifiedOwner(base,email,'Owner-test-password-2026','Имя владельца','Организация для проверки')
 }
 async function addTeamMember(token:string){
  const response=await api('private/team',{id:0,name:'Тестовый сотрудник',role:'Мастер',days:[0,1,2,3,4,5,6],from:540,to:1200,active:true},token)

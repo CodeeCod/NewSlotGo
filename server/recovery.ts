@@ -46,7 +46,7 @@ export async function resetPassword(req:Request,res:any,kind:'owner'|'staff'){
    sql.prepare('DELETE FROM password_resets WHERE kind=? AND account=?').run(kind,row.account)
   }else{
    if(row.staff===null)return false
-   const result=sql.prepare('UPDATE staff_login SET salt=?,pass=?,invite=NULL,until=NULL WHERE account=? AND staff=?').run(salt,pass,row.account,row.staff)
+   const result=sql.prepare('UPDATE staff_login SET salt=?,pass=?,invite=NULL,until=NULL,email_verified=1 WHERE account=? AND staff=?').run(salt,pass,row.account,row.staff)
    if(!result.changes)return false
    sql.prepare('DELETE FROM staff_session WHERE account=? AND staff=?').run(row.account,row.staff)
    sql.prepare('DELETE FROM password_resets WHERE kind=? AND account=? AND staff=?').run(kind,row.account,row.staff)

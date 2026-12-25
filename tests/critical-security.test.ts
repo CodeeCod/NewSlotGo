@@ -13,6 +13,7 @@ process.env.NODE_ENV = 'test';
 
 const { registerRoutes } = await import('../server/routes');
 const { sql } = await import('../server/storage');
+import { registerVerifiedOwner } from './verified-owner';
 
 const app = express();
 app.use(express.json());
@@ -39,15 +40,7 @@ function json(body: unknown): RequestInit {
 }
 
 async function register(email: string, company: string) {
-  const response = await api('/api/account/register', json({
-    email,
-    password: 'Critical-test-password-2026',
-    owner: 'Тестовый владелец',
-    company,
-    biz: 0,
-  }));
-  assert.equal(response.status, 200);
-  return (await response.json()) as { token: string };
+  return await registerVerifiedOwner(baseUrl,email,'Critical-test-password-2026','Тестовый владелец',company);
 }
 
 async function createVisit(token: string, name: string, staff: number) {
