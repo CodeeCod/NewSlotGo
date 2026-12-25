@@ -15,6 +15,7 @@ process.env.SUPERADMIN_URL='/control.html'
 
 const {registerRoutes}=await import('../server/routes')
 const {sql}=await import('../server/storage')
+import {registerVerifiedOwner} from './verified-owner'
 const app=express()
 app.use(express.json())
 const server=createServer(app)
@@ -35,9 +36,7 @@ async function api(path:string,body?:unknown,token=''){
 }
 const json=async(response:Response)=>response.json() as Promise<any>
 async function registerOwner(email:string,company:string){
- const response=await api('account/register',{owner:'Тестовый владелец',company,email,password:'Owner-delete-test-password-2026',biz:0})
- assert.equal(response.status,200)
- return await json(response) as {token:string}
+ return await registerVerifiedOwner(base,email,'Owner-delete-test-password-2026','Тестовый владелец',company)
 }
 async function addStaff(token:string){
  const response=await api('private/team',{id:0,name:'Сотрудник для удаления',role:'Мастер',days:[0,1,2,3,4,5,6],from:540,to:1200,active:true},token)
