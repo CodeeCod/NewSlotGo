@@ -18,6 +18,7 @@ if(missingOptions.length){
  storedDocument.revision++
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))
 }
+const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram'])
 export function pricing():Pricing{
  return JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
 }
@@ -71,6 +72,8 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
    const old=pricing()
    if(c.revision!==old.revision)return {status:409 as const,message:'Тарифы уже изменены. Обновите страницу и повторите правку.'}
    if(old.plans.some(p=>!c.plans.some(q=>q.id===p.id)))return {status:400 as const,message:'Оставьте хотя бы один доступный тариф. Ненужные тарифы можно скрыть.'}
+   const removedSystemOption=old.options.find(option=>protectedOptionIds.has(option.id)&&!c.options.some(next=>next.id===option.id))
+   if(removedSystemOption)return {status:400 as const,message:'Системную опцию «'+removedSystemOption.name+'» удалить нельзя.'}
    const organizations=sql.prepare("SELECT owners.id AS account,COALESCE(subscriptions.plan,'start') AS plan FROM owners LEFT JOIN subscriptions ON subscriptions.account=owners.id").all() as {account:number,plan:string}[]
    for(const organization of organizations){
     const target=c.plans.find(p=>p.id===organization.plan)
