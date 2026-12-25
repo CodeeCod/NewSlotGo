@@ -18,7 +18,8 @@ export function Rates({rates,orgs,save}:Props){
  function savePlan(form:HTMLFormElement){
   const f=new FormData(form),value=(key:string)=>String(f.get(key)??'').trim()
   const p:Plan={id:plan!.id||crypto.randomUUID(),name:value('name'),price:+value('price'),limit:+value('limit'),
-   status:value('status') as Plan['status'],description:value('description'),online:f.has('online'),options:f.getAll('option').map(String)}
+   status:value('status') as Plan['status'],description:value('description'),online:f.has('online'),options:f.getAll('option').map(String),
+   optionLimits:{branches:f.getAll('option').map(String).includes('branches')?Number(value('branchLimit')||0):0}}
   submit({...rates,plans:plan!.id?plans.map(x=>x.id===p.id?p:x):[...plans,p]})
  }
  const used=plans.filter(p=>option&&p.options.includes(option.id))
@@ -40,12 +41,12 @@ export function Rates({rates,orgs,save}:Props){
  <div><b>{p.price.toLocaleString('ru')} ₽</b> / месяц</div>
  <p>{p.description}</p>
  <span>Сотрудники: {p.limit||'без лимита'}</span><span>Онлайн-запись: {p.online?'включена':'выключена'}</span>
- {options.filter(o=>p.options.includes(o.id)).map(o=><span key={o.id}><Check/>{o.name}{o.id==='branches'&&o.limit?` · до ${o.limit} филиалов`:''}</span>)}
+ {options.filter(o=>p.options.includes(o.id)).map(o=><span key={o.id}><Check/>{o.name}{o.id==='branches'?` · ${p.optionLimits?.branches?`до ${p.optionLimits.branches} филиалов`:'без лимита филиалов'}`:''}</span>)}
  <div className="row"><small>Организаций: {count(p.id)}</small><button className="link" onClick={()=>edit(p)}><Pencil/>Изменить</button></div>
  </div>)}</div>
  <div className="row"><h2>Опции · {options.length}</h2><button className="border" onClick={()=>rename({id:'',name:''})}><Plus/>Добавить опцию</button></div>
- <p>Системные опции управляют доступом к функциям. Для «Управление несколькими филиалами» можно отдельно задать максимальное количество активных филиалов; 0 означает отсутствие ограничения.</p>
- <div className="rateOptions">{options.map(o=><button key={o.id} onClick={()=>rename(o)}>{o.name}<small>{o.id==='branches'&&o.limit?`Лимит: ${o.limit} филиалов · `:''}Тарифов: {plans.filter(p=>p.options.includes(o.id)).length}</small><Pencil/></button>)}</div>
+ <p>Системные опции управляют доступом к функциям. Лимит активных филиалов задаётся отдельно в редакторе каждого тарифа с включённой опцией «Управление несколькими филиалами».</p>
+ <div className="rateOptions">{options.map(o=><button key={o.id} onClick={()=>rename(o)}>{o.name}<small>Тарифов: {plans.filter(p=>p.options.includes(o.id)).length}</small><Pencil/></button>)}</div>
  {(plan||option)&&<div className="veil"><article role="dialog" aria-label={plan?'Настройки тарифа':'Настройки опции'}>
  <div className="row"><h2>{plan?plan.id?'Изменить тариф':'Новый тариф':option?.id?'Изменить опцию':'Новая опция'}</h2><button disabled={busy} aria-label="Закрыть" onClick={close}><X/></button></div>
  {plan&&<form onSubmit={e=>{e.preventDefault();savePlan(e.currentTarget)}}>
@@ -54,6 +55,7 @@ export function Rates({rates,orgs,save}:Props){
  <label>Цена в месяц, ₽<input type="number" name="price" required min="0" max="9999999" defaultValue={plan.price}/></label>
  <label>Публикация<select name="status" defaultValue={plan.status}>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  <label>Лимит сотрудников (0 = без лимита)<input name="limit" type="number" required min="0" max="10000" defaultValue={plan.limit}/></label>
+ {plan.options.includes('branches')&&<label>Максимум активных филиалов (0 = без лимита)<input name="branchLimit" type="number" required min="0" max="10000" step="1" defaultValue={plan.optionLimits?.branches??0}/></label>}
  <label className="switch"><input name="online" type="checkbox" defaultChecked={plan.online}/>Онлайн-запись и QR-код</label>
  <b>Опции в описании</b>
  {options.map(o=><label key={o.id} className="switch"><input type="checkbox" name="option" value={o.id} defaultChecked={plan.options.includes(o.id)}/>{o.name}</label>)}
@@ -62,11 +64,10 @@ export function Rates({rates,orgs,save}:Props){
  {option&&<form onSubmit={e=>{
  e.preventDefault()
  const f=new FormData(e.currentTarget),id=option.id||crypto.randomUUID()
- const o:PricingOption={id,name:String(f.get('name')).trim(),...(id==='branches'?{limit:Number(f.get('limit')||0)}:{})}
+ const o:PricingOption={id,name:String(f.get('name')).trim()}
  submit({...rates,options:option.id?options.map(x=>x.id===o.id?o:x):[...options,o]})
  }}>
  <label>Название опции<input autoFocus required name="name" maxLength={90} defaultValue={option.name}/></label>
- {option.id==='branches'&&<label>Максимум активных филиалов (0 = без лимита)<input name="limit" type="number" min="0" max="10000" step="1" defaultValue={option.limit??0}/></label>}
  <p>{used.length?'Входит в тарифы: '+used.map(x=>x.name).join(', '):'Добавьте опцию в нужные тарифы через «Изменить».'}</p>
  {error&&<p role="alert">{error}</p>}<button className="primary wide" disabled={busy}>Сохранить опцию</button>
  {customOption&&<button type="button" className="wide danger" disabled={busy} onClick={deleteOption}><Trash2/>Удалить пользовательскую опцию</button>}

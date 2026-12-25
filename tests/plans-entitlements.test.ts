@@ -86,13 +86,13 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     })
     assert.equal(response.status, 401)
   })
-  const setPlan = (plan: { id: string; name: string; price: number; description: string; status: 'active'; limit: number; online: boolean; options: string[] }) => {
+  const setPlan = (plan: { id: string; name: string; price: number; description: string; status: 'active'; limit: number; online: boolean; options: string[]; optionLimits?: {branches?:number} }) => {
     const document = {
       revision: 2,
       options: [
         { id: 'calendar', name: 'Календарь' },
         { id: 'services', name: 'Услуги' },
-        { id: 'branches', name: 'Филиалы', limit: 1 },
+        { id: 'branches', name: 'Филиалы' },
         { id: 'reports', name: 'Отчёты' },
       ],
       plans: [plan],
@@ -158,7 +158,7 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
   await t.test('enforces the active branch limit on creation and restoration', async () => {
     setPlan({
       id: 'branch-capped', name: 'С филиалами', price: 0, description: '',
-      status: 'active', limit: 0, online: true, options: ['calendar', 'services', 'branches'],
+      status: 'active', limit: 0, online: true, options: ['calendar', 'services', 'branches'], optionLimits: { branches: 1 },
     })
     const branch = { id: -1, name: 'Вторая точка', address: 'Тестовый адрес', active: true }
     const blocked = await api('/api/private/branches', { ...json(branch), headers })
@@ -166,14 +166,14 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.match(await blocked.text(), /лимит филиалов/i)
 
     const currentPricing = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
-    currentPricing.options.find((option: {id:string}) => option.id === 'branches').limit = 2
+    currentPricing.plans[0].optionLimits = { branches: 2 }
     sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(currentPricing))
     const created = await api('/api/private/branches', { ...json(branch), headers })
     assert.equal(created.status, 200)
-    const lowered = { ...currentPricing, plans: [...currentPricing.plans,
+    const lowered = { ...currentPricing, plans: [...currentPricing.plans.map((plan: {id:string,optionLimits?:{branches?:number}}) => plan.id === 'branch-capped' ? { ...plan, optionLimits: { branches: 1 } } : plan),
       { id: 'start', name: 'Старт', price: 0, description: '', status: 'active', limit: 0, online: true, options: ['calendar', 'services'] },
-      { id: 'professional', name: 'Профессиональный', price: 1990, description: '', status: 'active', limit: 0, online: true, options: ['calendar', 'services', 'branches'] },
-    ], options: currentPricing.options.map((option: {id:string,limit?:number}) => option.id === 'branches' ? { ...option, limit: 1 } : option) }
+      { id: 'professional', name: 'Профессиональный', price: 1990, description: '', status: 'active', limit: 0, online: true, options: ['calendar', 'services', 'branches'], optionLimits: { branches: 1 } },
+    ] }
     const refusedLimit = await pricingApi('/api/admin/pricing', json(lowered))
     assert.equal(refusedLimit.status, 409)
     assert.match(await refusedLimit.text(), /активно филиалов 2/i)
@@ -194,6 +194,11 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
   })
 
   await t.test('enforces the active employee limit, including archive restoration', async () => {
+    // Give this test an isolated, explicit plan instead of relying on the previous subtest cleanup.
+    setPlan({
+      id: 'employee-capped', name: 'С лимитом сотрудников', price: 0, description: '',
+      status: 'active', limit: 1, online: true, options: ['calendar', 'services'],
+    })
     const employee = {
       id: 0, name: 'Первый мастер', role: 'Мастер',
       days: [0, 1, 2, 3, 4, 5, 6], from: 540, to: 1200,
