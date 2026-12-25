@@ -65,11 +65,20 @@ for(const row of sql.prepare('SELECT id,details FROM appointments').all() as {id
 sql.exec(`CREATE TABLE IF NOT EXISTS owner_email_verifications(account INTEGER PRIMARY KEY,token_hash TEXT NOT NULL UNIQUE,expires INTEGER NOT NULL,last_sent INTEGER NOT NULL)`)
 const ownerColumns=sql.prepare('PRAGMA table_info(owners)').all() as {name:string}[]
 if(!ownerColumns.some(c=>c.name==='email_verified'))sql.exec('ALTER TABLE owners ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1')
-async function issueOwnerEmailVerification(account:number,email:string){
+async function issueOwnerEmailVerification(account:number,email:string,minInterval=0){
  const token=randomBytes(32).toString('hex'),now=Date.now()
- sql.prepare(`INSERT INTO owner_email_verifications(account,token_hash,expires,last_sent) VALUES(?,?,?,?) ON CONFLICT(account) DO UPDATE SET token_hash=excluded.token_hash,expires=excluded.expires,last_sent=excluded.last_sent`).run(account,digest(token),now+24*60*60*1000,now)
- const origin=publicSite.url||'http://localhost'
- await sendVerificationMail(email,origin+'/api/account/email/verify?token='+encodeURIComponent(token))
+ const claimed=sql.transaction(()=>{
+  const previous=sql.prepare('SELECT last_sent FROM owner_email_verifications WHERE account=?').get(account) as {last_sent:number}|undefined
+  if(previous&&now-previous.last_sent<minInterval)return false
+  sql.prepare(`INSERT INTO owner_email_verifications(account,token_hash,expires,last_sent) VALUES(?,?,?,?) ON CONFLICT(account) DO UPDATE SET token_hash=excluded.token_hash,expires=excluded.expires,last_sent=excluded.last_sent`).run(account,digest(token),now+24*60*60*1000,now)
+  return true
+ }).immediate()
+ if(!claimed)return false
+ const origin=publicSite.url||(process.env.NODE_ENV==='test'?'http://localhost':'')
+ if(!origin)throw Error('SITE_URL is required to send email verification links')
+ try{await sendVerificationMail(email,origin+'/api/account/email/verify?token='+encodeURIComponent(token))}
+ catch(error){sql.prepare('UPDATE owner_email_verifications SET last_sent=0 WHERE account=?').run(account);throw error}
+ return true
 }
 const ownerProfileColumns=[['yandex_login','TEXT'],['yandex_first_name','TEXT'],['yandex_last_name','TEXT'],['yandex_sex','TEXT'],['yandex_phone','TEXT'],['yandex_avatar','TEXT'],['yandex_email','TEXT']] as const
 const existingOwnerColumns=sql.prepare('PRAGMA table_info(owners)').all() as {name:string}[]
@@ -214,10 +223,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const parsed=z.object({email:z.string().trim().toLowerCase().email().max(200)}).safeParse(req.body)
   if(!parsed.success){res.status(400).send('Укажите корректный адрес электронной почты.');return}
   const row=sql.prepare('SELECT id,email,email_verified FROM owners WHERE email=?').get(parsed.data.email) as {id:number,email:string,email_verified:number}|undefined
-  if(row&&!row.email_verified){
-   const previous=sql.prepare('SELECT last_sent FROM owner_email_verifications WHERE account=?').get(row.id) as {last_sent:number}|undefined
-   if(!previous||Date.now()-previous.last_sent>=60_000){try{await issueOwnerEmailVerification(row.id,row.email)}catch{res.status(503).send('Не удалось отправить письмо. Повторите попытку позже.');return}}
-  }
+  if(row&&!row.email_verified){try{await issueOwnerEmailVerification(row.id,row.email,60_000)}catch{res.status(503).send('Не удалось отправить письмо. Повторите попытку позже.');return}}
   res.json({ok:true,message:'Если для этого адреса ожидается подтверждение, письмо будет отправлено.'})
  })
  app.post('/api/account/password/request',async(req,res)=>{
@@ -288,9 +294,10 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(!reg&&!row.email_verified){res.status(403).json({code:'EMAIL_NOT_VERIFIED',message:'Подтвердите электронную почту по ссылке из письма. Если письмо не пришло, запросите его повторно.'});return}
  if(access(row.id).blocked){audit('Заблокированная попытка входа владельца','№ '+row.id);res.status(403).send('Доступ приостановлен администратором.');return}
  if(reg){
-  try{await issueOwnerEmailVerification(row.id,row.email)}catch{audit('Не удалось отправить письмо подтверждения email','№ '+row.id)}
+  let mailSent=true
+  try{await issueOwnerEmailVerification(row.id,row.email)}catch{mailSent=false;audit('Не удалось отправить письмо подтверждения email','№ '+row.id)}
   notify('register',row.id)
-  res.json({verificationRequired:true,email:row.email,message:'Организация создана. Проверьте почту и перейдите по ссылке подтверждения. Ссылка действует 24 часа.'})
+  res.json({verificationRequired:true,email:row.email,mailSent,message:mailSent?'Организация создана. Проверьте почту и перейдите по ссылке подтверждения. Ссылка действует 24 часа.':'Организация создана, но письмо пока не отправлено. Проверьте настройки почты или попробуйте отправить письмо повторно.'})
   return
  }
  const token=randomBytes(32).toString('hex')
