@@ -251,18 +251,21 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  app.get('/api/staff/telegram',(req,res)=>{
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
   if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
+   if(!hasOption(user.account,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}
   res.json(telegram.getTeamSettings(user.account,'staff',user.staff))
  })
  app.post('/api/staff/telegram',(req,res)=>{
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
   const parsed=z.object({enabled:z.boolean()}).safeParse(req.body)
   if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
+   if(!hasOption(user.account,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}
   if(!parsed.success){res.status(400).send('Проверьте настройки уведомлений.');return}
   res.json(telegram.saveTeamSettings(user.account,'staff',user.staff,parsed.data.enabled))
  })
  app.post('/api/staff/telegram/link',(req,res)=>{
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
   if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
+   if(!hasOption(user.account,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}
   const link=telegram.issueTeamLink(user.account,'staff',user.staff)
   if(!link){res.status(503).send('Telegram-бот не настроен или отключён. Обратитесь к владельцу организации.');return}
   res.json(link)
@@ -283,7 +286,7 @@ app.get('/api/staff/agenda',(req,res)=>{
   const rows=visits(user.account).filter(v=>v.staff===e.id&&v.day===day.data).sort((a,b)=>a.start-b.start).map(v=>({
    id:v.id,start:v.start,name:v.name,price:items[v.service].price,detail:v.detail,service:items[v.service].name,minutes:items[v.service].minutes,branch:locations.find(x=>x.id===(v.branch??0))?.name
   }))
-  res.json({company:user.company,person:{...e,avatar:avatar(user.account,e.id)},location:locations.find(x=>x.id===(e.branch??0)),rows})
+  res.json({company:user.company,person:{...e,avatar:avatar(user.account,e.id)},location:locations.find(x=>x.id===(e.branch??0)),rows,features:{push:hasOption(user.account,'push'),telegram:hasOption(user.account,'telegram')}})
  })
  // Yandex ID OAuth: bind a stable Yandex account to an existing owner or invited staff login.
  sql.exec(`CREATE TABLE IF NOT EXISTS yandex_auth_states(state TEXT PRIMARY KEY,role TEXT NOT NULL,expires INTEGER NOT NULL);

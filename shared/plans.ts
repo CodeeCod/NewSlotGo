@@ -4,7 +4,9 @@ export const initialPricing:Pricing={revision:1,options:[
  {id:'calendar',name:'Общий календарь и расписания'},
  {id:'services',name:'Каталог услуг с ценами'},
  {id:'branches',name:'Управление несколькими филиалами'},
- {id:'reports',name:'Отчёты по загрузке команды'}
+ {id:'reports',name:'Отчёты по загрузке команды'},
+ {id:'push',name:'Push-уведомления'},
+ {id:'telegram',name:'Telegram-бот SlotGo'}
 ],plans:[
  {id:'start',name:'Старт',price:0,description:'Для салонов, барбершопов и автосервисов.',status:'active',limit:0,online:true,options:['calendar','services']},
  {id:'business',name:'Бизнес',price:990,description:'Планируемый тариф. Цена предварительная.',status:'soon',limit:0,online:true,options:['calendar','services','branches','reports']}

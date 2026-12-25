@@ -137,6 +137,24 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal((await api('/api/private/load?from=2026-12-22&to=2026-12-22', { headers })).status, 403)
   })
 
+  await t.test('Push and Telegram are independently controlled by plan options on authenticated APIs', async () => {
+    setPlan({
+      id: 'locked-integrations', name: 'Без интеграций', price: 0, description: '',
+      status: 'active', limit: 1, online: true, options: ['calendar', 'services'],
+    })
+    assert.equal((await api('/api/push/subscription', { headers })).status, 403)
+    assert.equal((await api('/api/private/telegram-notifications', { headers })).status, 403)
+    assert.equal((await api('/api/private/telegram-team', { headers })).status, 403)
+
+    setPlan({
+      id: 'integrations', name: 'С интеграциями', price: 0, description: '',
+      status: 'active', limit: 1, online: true, options: ['calendar', 'services', 'push', 'telegram'],
+    })
+    assert.equal((await api('/api/push/subscription', { headers })).status, 200)
+    assert.equal((await api('/api/private/telegram-notifications', { headers })).status, 200)
+    assert.equal((await api('/api/private/telegram-team', { headers })).status, 200)
+  })
+
   await t.test('enforces the active employee limit, including archive restoration', async () => {
     const employee = {
       id: 0, name: 'Первый мастер', role: 'Мастер',

@@ -283,7 +283,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  next()
  })
  const telegram=telegramRoutes(app,sql,audit)
- app.get('/api/private/telegram-notifications',(_,res)=>res.json(telegram.getSettings(res.locals.id)))
+ app.get('/api/private/telegram-notifications',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getSettings(res.locals.id))})
  app.post('/api/private/telegram-notifications',(req,res)=>{
   const parsed=z.object({enabled:z.boolean(),confirmations:z.boolean(),reminders24h:z.boolean(),reminders2h:z.boolean()}).safeParse(req.body)
   if(!parsed.success){res.status(400).send('Проверьте настройки Telegram-уведомлений.');return}
@@ -291,7 +291,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   audit('Изменены настройки Telegram-уведомлений','Организация № '+res.locals.id)
   res.json(settings)
  })
- app.get('/api/private/telegram-team',(_,res)=>res.json(telegram.getTeamSettings(res.locals.id,'owner')))
+ app.get('/api/private/telegram-team',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getTeamSettings(res.locals.id,'owner'))})
  app.post('/api/private/telegram-team',(req,res)=>{
   const parsed=z.object({enabled:z.boolean()}).safeParse(req.body)
   if(!parsed.success){res.status(400).send('Проверьте настройки уведомлений владельца.');return}

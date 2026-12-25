@@ -6,6 +6,7 @@ import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { publicSite } from './config'
 import { assigned } from '../shared/model'
 import { working } from '../shared/team'
+import { hasOption } from './plans'
 
 type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
 type TelegramUpdate = {
@@ -68,6 +69,7 @@ export function createTelegramClientService(
   sendMessage: SendMessage,
   auditAction?: (event: string, detail?: string) => void,
   answerCallbackQuery?: AnswerCallbackQuery,
+  featureEnabled: (account: number) => boolean = () => true,
 ) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS telegram_client_link_tokens(
@@ -200,6 +202,7 @@ export function createTelegramClientService(
   }
 
   function issueTeamLink(account: number, role: 'owner' | 'staff', staff = 0, now = Date.now()) {
+    if (!featureEnabled(account)) return null;
     if (!config.enabled || !config.token || !config.webhookSecret || !config.username ||
         !Number.isSafeInteger(account) || account <= 0 ||
         (role === 'staff' && (!Number.isSafeInteger(staff) || staff <= 0))) return null
@@ -226,6 +229,7 @@ export function createTelegramClientService(
   }
 
   function saveTeamSettings(account: number, role: 'owner' | 'staff', staff: number | undefined, enabled: boolean) {
+    if (!featureEnabled(account)) return getTeamSettings(account, role, staff);
     const staffId = teamIdentity(role, staff)
     db.prepare(`INSERT INTO telegram_team_notification_settings(account,role,staff_id,enabled)
       VALUES(?,?,?,?) ON CONFLICT(account,role,staff_id) DO UPDATE SET enabled=excluded.enabled`)
@@ -253,6 +257,7 @@ export function createTelegramClientService(
   }
 
   function notifyTeamAppointment(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled', now = Date.now()) {
+    if (!featureEnabled(account)) return;
     for (const [role, staffId] of [['owner', 0], ['staff', appointment.staff]] as const) {
       const preference = db.prepare('SELECT enabled FROM telegram_team_notification_settings WHERE account=? AND role=? AND staff_id=?')
         .get(account, role, staffId) as { enabled: number } | undefined
@@ -279,6 +284,7 @@ export function createTelegramClientService(
           staff_id: number; appointment_id: number; payload: string; attempts: number
         } | undefined
       if (!row) return 'empty'
+      if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id); return 'sent' }
       const link = db.prepare('SELECT chat_id FROM telegram_team_links WHERE account=? AND role=? AND staff_id=?')
         .get(row.account, row.role, row.staff_id) as { chat_id: string } | undefined
       const preference = db.prepare('SELECT enabled FROM telegram_team_notification_settings WHERE account=? AND role=? AND staff_id=?')
@@ -365,6 +371,7 @@ export function createTelegramClientService(
   }
 
   function issueLink(account: number, phone: string, appointmentId: number, now = Date.now()) {
+    if (!featureEnabled(account)) return null;
     if (!config.enabled || !config.token || !config.webhookSecret || !config.username || !/^[A-Za-z0-9_]{5,32}$/.test(config.username) || !readSettings(account).enabled) return null
     if (!Number.isSafeInteger(account) || account <= 0 ||
         !Number.isSafeInteger(appointmentId) || appointmentId <= 0 ||
@@ -397,6 +404,7 @@ export function createTelegramClientService(
   }
 
   function saveSettings(account: number, input: { enabled: boolean; confirmations: boolean; reminders24h: boolean; reminders2h: boolean }) {
+    if (!featureEnabled(account)) return readSettings(account);
     db.prepare(`INSERT INTO telegram_notification_settings(account,enabled,confirmations,reminders_24h,reminders_2h)
       VALUES(?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET
       enabled=excluded.enabled,confirmations=excluded.confirmations,
@@ -474,6 +482,7 @@ export function createTelegramClientService(
   }
 
   function notifyAppointment(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled', now = Date.now()) {
+    if (!featureEnabled(account)) return;
     if (event === 'cancelled') {
       db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND appointment_id=? AND event LIKE 'reminder_%'")
         .run(account, appointment.id)
@@ -796,6 +805,15 @@ export function createTelegramClientService(
     }
     const command = text.match(/^\/([a-z0-9_]+)/i)?.[1]?.toLowerCase() || 'unknown'
     logEvent('incoming', command, 'received', `Команда /${command} получена${callback?.id ? ' через inline-кнопку' : ''}`)
+    const teamCommand = ['today','tomorrow','week','stats','cancel','move','movehelp','confirm'].includes(command)
+    if (teamCommand) {
+      const linkedAccounts = db.prepare('SELECT DISTINCT account FROM telegram_team_links WHERE chat_id=?')
+        .all(String(chatId)) as { account: number }[]
+      if (linkedAccounts.some(link => !featureEnabled(link.account))) {
+        await trackedSendMessage(chatId!, 'Функции Telegram для вашей организации не входят в подключённый тариф. Обратитесь к владельцу или администратору SlotGo.', 'plan_restriction')
+        return
+      }
+    }
 
     if (command === 'help' || command === 'menu') {
       await sendMainMenu(chatId!)
@@ -1044,6 +1062,7 @@ export function createTelegramClientService(
           phone: string; payload: string; attempts: number
         } | undefined
       if (!row) return 'empty'
+      if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id); return 'sent' }
       const client = linkedClient(row.account, row.phone)
       const preferences = readSettings(row.account)
       const allowed = preferences.enabled && (row.event === 'reminder_24h' ? preferences.reminders24h : row.event === 'reminder_2h' ? preferences.reminders2h : preferences.confirmations)
@@ -1202,7 +1221,7 @@ export function telegramRoutes(
     })
     if (!response.ok) throw new Error('Telegram callback acknowledgement failed')
   }
-  const service = createTelegramClientService(db, config, sendMessage, audit, answerCallbackQuery)
+  const service = createTelegramClientService(db, config, sendMessage, audit, answerCallbackQuery, account => hasOption(account, 'telegram'))
   service.start()
 
   async function telegramApi(token: string, method: string, body?: object) {
