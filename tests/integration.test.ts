@@ -92,6 +92,7 @@ test('owner registration, authentication, workspace and public booking flow', as
   const email = 'owner.integration@example.test';
   const password = 'Integration-password-2026';
   let token = '';
+  let verificationUrl = '';
   let branchId = 0;
   let staffId = 0;
   let slug = '';
@@ -102,22 +103,21 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(response.status, 401);
   });
 
-  await t.test('registers a new owner and creates a session', async () => {
+  await t.test('registers a new owner and requires email confirmation', async () => {
     const response = await api('/api/account/register', json({
       email, password, owner: 'Тестовый владелец',
       company: 'Тестовая организация', biz: 0,
     }));
     assert.equal(response.status, 200);
-    const result = await response.json() as {
-      token: string; email: string; company: string; plan: { id: string };
-    };
-    assert.ok(result.token.length >= 32);
+    const result = await response.json() as { verificationRequired: boolean; email: string; message: string };
+    assert.equal(result.verificationRequired, true);
     assert.equal(result.email, email);
-    assert.equal(result.company, 'Тестовая организация');
-    assert.equal(result.plan.id, 'professional')
-    assert.equal(result.billing.trialActive, true)
-    assert.equal(result.billing.trialEndsAt, result.billing.nextChargeAt);
-    token = result.token;
+    assert.match(result.message, /подтверждения/i);
+    const denied = await api('/api/account/login', json({ email, password }));
+    assert.equal(denied.status, 403);
+    const mail = await import('../server/mail');
+    verificationUrl = mail.getLastVerificationLinkForTests();
+    assert.ok(verificationUrl.includes('/api/account/email/verify?token='));
     // This flow exercises branch management; grant that capability in its fixture plan.
     const pricingRow = sql.prepare('SELECT document FROM pricing WHERE id=1').get() as { document: string };
     const pricing = JSON.parse(pricingRow.document);
