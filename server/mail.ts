@@ -270,6 +270,13 @@ export function enqueueNotification(event:keyof typeof events,id:number,detail='
 }
 export const notify=enqueueNotification
 
+let lastTestVerificationLink=''
+export function getLastVerificationLinkForTests(){return lastTestVerificationLink}
+export async function sendVerificationMail(to:string,link:string){
+ if(process.env.NODE_ENV==='test'){lastTestVerificationLink=link;return}
+ await sendPlatformMail(to,publicSite.name+' · Подтверждение электронной почты',['Для завершения регистрации подтвердите адрес электронной почты.','Откройте ссылку:',link,'Ссылка действует 24 часа и может быть использована один раз.','Если вы не создавали аккаунт SlotGo, проигнорируйте это письмо.'].join('\\n'),'email_verification')
+}
+
 export async function sendRecoveryMail(to:string,link:string){
  await sendPlatformMail(to,publicSite.name+' · Восстановление пароля',
  ['Получен запрос на восстановление пароля.','Чтобы задать новый пароль, откройте ссылку:',link,'Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали восстановление, просто проигнорируйте это письмо.'].join('\\n'),'password_recovery')
