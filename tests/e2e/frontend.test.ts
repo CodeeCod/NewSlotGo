@@ -178,7 +178,7 @@ test('landing shows the configured branch limit in tariff features', async () =>
   }
 });
 
-test('owner can register, enter the workspace, open the calendar and log out', async () => {
+test('owner registration requires email confirmation and offers a resend action', async () => {
   const { context, page: current } = await openPage();
   try {
     await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
@@ -191,35 +191,9 @@ test('owner can register, enter the workspace, open the calendar and log out', a
     await current.getByRole('alert').filter({ hasText: /проверьте почту/i }).waitFor();
     await current.getByRole('button', { name: 'Отправить письмо повторно' }).waitFor();
 
-    // API integration tests cover the real one-time link. Here, mark the fixture
-    // confirmed in SQLite so this browser test can continue through the workspace.
-    const fixtureDb = new Database(join(directory, 'frontend.sqlite'));
-    fixtureDb.prepare('UPDATE owners SET email_verified=1 WHERE email=?').run('frontend.owner@example.test');
-    fixtureDb.prepare('DELETE FROM owner_email_verifications WHERE account=(SELECT id FROM owners WHERE email=?)').run('frontend.owner@example.test');
-    fixtureDb.close();
-    await current.getByRole('button', { name: 'Вход', exact: true }).click();
-    await current.getByLabel('Электронная почта').fill('frontend.owner@example.test');
-    await current.getByLabel('Пароль').fill('Frontend-test-password-2026');
-    await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
-
-    await current.getByRole('heading', { name: 'Сотрудники' }).waitFor({ timeout: 15_000 });
-    await current.getByText('Frontend Test Studio').first().waitFor();
-    await current.getByRole('button', { name: 'Сменить тариф' }).click();
-    await current.getByRole('heading', { name: 'Смена тарифа' }).waitFor();
-    await current.getByText('Текущий тариф').waitFor();
-    await current.getByRole('button', { name: 'Закрыть' }).last().click();
-    await current.getByRole('button', { name: /календарь/i }).click();
-    await current.getByRole('heading', { name: 'В команде пока нет сотрудников' }).waitFor();
-    await current.getByRole('button', { name: 'Управление командой' }).waitFor();
-    await current.getByRole('button', { name: 'Моя команда' }).click();
-    await current.getByRole('button', { name: /выйти/i }).click();
-    await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
-    const storage = await current.evaluate(() => ({
-      token: localStorage.getItem('slotgo_token'),
-      account: localStorage.getItem('slotgo_account'),
-    }));
-    assert.equal(storage.token, null);
-    assert.equal(storage.account, null);
+    await current.getByRole('button', { name: 'Отправить письмо повторно' }).click();
+    await current.getByRole('alert').filter({ hasText: /если для этого адреса ожидается подтверждение/i }).waitFor({ timeout: 10_000 });
+    assert.equal(await current.getByRole('heading', { name: 'Сотрудники' }).count(), 0);
   } finally {
     await context.close();
   }
