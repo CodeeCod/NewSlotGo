@@ -92,7 +92,7 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
       options: [
         { id: 'calendar', name: 'Календарь' },
         { id: 'services', name: 'Услуги' },
-        { id: 'branches', name: 'Филиалы' },
+        { id: 'branches', name: 'Филиалы', limit: 1 },
         { id: 'reports', name: 'Отчёты' },
       ],
       plans: [plan],
@@ -153,6 +153,37 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal((await api('/api/push/subscription', { headers })).status, 200)
     assert.equal((await api('/api/private/telegram-notifications', { headers })).status, 200)
     assert.equal((await api('/api/private/telegram-team', { headers })).status, 200)
+  })
+
+  await t.test('enforces the active branch limit on creation and restoration', async () => {
+    setPlan({
+      id: 'branch-capped', name: 'С филиалами', price: 0, description: '',
+      status: 'active', limit: 0, online: true, options: ['calendar', 'services', 'branches'],
+    })
+    const branch = { id: -1, name: 'Вторая точка', address: 'Тестовый адрес', active: true }
+    const blocked = await api('/api/private/branches', { ...json(branch), headers })
+    assert.equal(blocked.status, 409)
+    assert.match(await blocked.text(), /лимит филиалов/i)
+
+    const currentPricing = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    currentPricing.options.find((option: {id:string}) => option.id === 'branches').limit = 2
+    sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(currentPricing))
+    const created = await api('/api/private/branches', { ...json(branch), headers })
+    assert.equal(created.status, 200)
+    const lowered = { ...currentPricing, plans: [...currentPricing.plans,
+      { id: 'start', name: 'Старт', price: 0, description: '', status: 'active', limit: 0, online: true, options: ['calendar', 'services'] },
+      { id: 'professional', name: 'Профессиональный', price: 1990, description: '', status: 'active', limit: 0, online: true, options: ['calendar', 'services', 'branches'] },
+    ], options: currentPricing.options.map((option: {id:string,limit?:number}) => option.id === 'branches' ? { ...option, limit: 1 } : option) }
+    const refusedLimit = await pricingApi('/api/admin/pricing', json(lowered))
+    assert.equal(refusedLimit.status, 409)
+    assert.match(await refusedLimit.text(), /активно филиалов 2/i)
+    const third = await api('/api/private/branches', { ...json({ ...branch, name: 'Третья точка' }), headers })
+    assert.equal(third.status, 409)
+
+    const archived = await api('/api/private/branches', { ...json({ ...branch, id: 1, active: false }), headers })
+    assert.equal(archived.status, 200)
+    const restored = await api('/api/private/branches', { ...json({ ...branch, id: 1, active: true }), headers })
+    assert.equal(restored.status, 200)
   })
 
   await t.test('enforces the active employee limit, including archive restoration', async () => {

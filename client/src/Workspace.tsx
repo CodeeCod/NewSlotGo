@@ -12,19 +12,21 @@ const hours=(m:number)=>Math.floor(m/60)+' ч'+(m%60?' '+m%60+' мин':'')
 const week=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
 export function Branches({a,update}:{a:Account,update:(b:Branch[])=>void}){
  const [draft,edit]=useState<Branch>(),[error,fail]=useState(''),[busy,wait]=useState(false)
+ const branchLimit=a.plan.optionLimits?.branches??0,activeBranches=a.branches.filter(b=>b.active).length,atBranchLimit=branchLimit>0&&activeBranches>=branchLimit
  async function save(b:Branch){
   wait(true);fail('')
   try{update(await request('private/branches',a.token,b));edit(undefined)}catch(e){fail(message(e))}finally{wait(false)}
  }
  return <section className="workPanel">
- <div className="row"><h1>Филиалы</h1><button className="primary" onClick={()=>{fail('');edit({id:-1,name:'',address:'',active:true})}}><Plus/>Добавить филиал</button></div>
+ <div className="row"><h1>Филиалы</h1><button className="primary" disabled={atBranchLimit} title={atBranchLimit?'Достигнут лимит филиалов по тарифу':''} onClick={()=>{fail('');edit({id:-1,name:'',address:'',active:true})}}><Plus/>Добавить филиал</button></div>
+ <p>Активных филиалов: {activeBranches}{branchLimit?` из ${branchLimit}`:' · без лимита'}</p>
  <p>Назначьте сотрудников или посты в разделе «Сотрудники», а в разделе «Услуги» выберите филиалы для каждой услуги. Клиент увидит адрес, когда в нём есть доступные услуги с исполнителями.</p>
  {!draft&&error&&<p role="alert">{error}</p>}
  <div className="locationGrid">{a.branches.map(b=><div key={b.id} className="workCard">
  <h2><MapPin/>{b.name}</h2><p>{b.address||'Адрес не указан'}</p>
  <small>{b.active?'В команде: '+a.team.filter(e=>e.active&&(e.branch??0)===b.id).length:'В архиве'}</small>
  <div className="row"><button className="border" onClick={()=>{fail('');edit(b)}}>Изменить</button>
- {b.id!==0&&<button disabled={busy} onClick={()=>save({...b,active:!b.active})}>{b.active?'В архив':'Восстановить'}</button>}</div>
+ {b.id!==0&&<button disabled={busy||(!b.active&&atBranchLimit)} title={!b.active&&atBranchLimit?'Достигнут лимит филиалов по тарифу':''} onClick={()=>save({...b,active:!b.active})}>{b.active?'В архив':'Восстановить'}</button>}</div>
  </div>)}</div>
  {draft&&<div className="veil"><article role="dialog"><div className="row"><h2>{draft.id===-1?'Новый филиал':'Изменить филиал'}</h2><button aria-label="Закрыть" disabled={busy} onClick={()=>{edit(undefined);fail('')}}><X/></button></div>
  <form onSubmit={e=>{e.preventDefault();save(draft)}}>
