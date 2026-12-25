@@ -181,6 +181,8 @@ test('owner registration requires email confirmation and offers a resend action'
   const { context, page: current } = await openPage();
   try {
     await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
+    await current.route('**/api/account/register', async route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ verificationRequired: true, email: 'frontend.owner@example.test', message: 'Организация создана. Проверьте почту и перейдите по ссылке подтверждения.' }) }));
+    await current.route('**/api/account/email/resend', async route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, message: 'Если для этого адреса ожидается подтверждение, письмо будет отправлено.' }) }));
     await current.getByRole('button', { name: /начать бесплатно/i }).click();
     await current.getByLabel('Ваше имя').fill('Frontend Test Owner');
     await current.getByLabel('Название организации').fill('Frontend Test Studio');
