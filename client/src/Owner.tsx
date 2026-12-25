@@ -70,7 +70,7 @@ export function initials(name:string){return name.trim().split(/\s+/).slice(0,2)
 import {Brand,site} from './Site'
 const brand=<Brand/>
 type Props={showServices:boolean,account:Account|null,set:(a:Account|null)=>void,back:()=>void,embedded?:boolean,login?:boolean,plan?:string,choose?:(id:string)=>void}
-export function Owner({account:a,set,back,showServices,embedded,login,plan,choose}:Props){
+export function Owner({account:a,set,back,showServices,embedded,login}:Props){
  const yandexRegistration=new URLSearchParams(window.location.hash.slice(1)),yandexGrant=yandexRegistration.get('yandex')==='register'?yandexRegistration.get('token')||'':'',yandexEmail=yandexRegistration.get('email')||'',yandexName=yandexRegistration.get('name')||''
  const [extra,view]=useState(''),[staff,portal]=useState(new URLSearchParams(window.location.search).get('recover')==='staff'||new URLSearchParams(window.location.hash.slice(1)).get('yandex')==='staff'||!!localStorage.getItem('slotgo_staff_token'))
  const [services,tab]=useState(showServices),[share,show]=useState(false),[planDialog,setPlanDialog]=useState(false)

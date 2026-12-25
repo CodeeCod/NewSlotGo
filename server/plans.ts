@@ -76,6 +76,9 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
   if(!c.plans.some(p=>p.id==='professional'&&p.status==='active')){
    res.status(400).send('Тариф «Профессиональный» должен оставаться активным для новых регистраций.');return
   }
+  if(!c.plans.some(p=>p.id==='start'&&p.status==='active')){
+   res.status(400).send('Бесплатный тариф «Старт» должен оставаться активным.');return
+  }
   if(c.plans.some(p=>!unique(p.options)||p.options.some(k=>!c.options.some(o=>o.id===k)))){
    res.status(400).send('Проверьте набор опций.');return
   }
