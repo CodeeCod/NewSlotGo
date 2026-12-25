@@ -67,7 +67,10 @@ function describeHaskimailFailure(error:unknown){
  const hint=(details.errorCode!==undefined?hints[details.errorCode]:undefined)||httpHints[details.httpStatus]||'Проверьте API Token, подтверждение отправителя, адреса и MessageStream.'
  return parts.join(' · ')+'. '+hint
 }
+let lastTestMail:{to:string,subject:string,text:string,kind:string}|null=null
+export function getLastTestMailForTests(){return lastTestMail}
 async function sendPlatformMail(to:string,subject:string,text:string,kind='system'){
+ if(process.env.NODE_ENV==='test'){lastTestMail={to,subject,text,kind};return}
  const provider=activeProvider()
  if(provider==='haskimail'){
   const setting=readHaskimail()
@@ -91,13 +94,13 @@ async function sendConfiguredNotification(row:any,company:string){
   const setting=readHaskimail()
   if(!setting?.config.enabled||!setting.config[row.event as keyof HaskimailConfig])throw Error('Haskimail notifications are disabled')
   const title=events[row.event as keyof typeof events]
-  await sendPlatformMail(setting.config.recipient,publicSite.name+' · '+title,[title,'Организация № '+row.account+': '+company,row.detail,'Подробности доступны в кабинете '+publicSite.name+'.'].join('\\n'))
+  await sendPlatformMail(setting.config.recipient,publicSite.name+' · '+title,[title,'Организация № '+row.account+': '+company,row.detail,'Подробности доступны в кабинете '+publicSite.name+'.'].join('\n'))
   return
  }
  const setting=read()
  if(!setting?.config.enabled||!setting.config[row.event as keyof Config])throw Error('SMTP notifications are disabled')
  const title=events[row.event as keyof typeof events]
- await sendPlatformMail(setting.config.recipient,publicSite.name+' · '+title,[title,'Организация № '+row.account+': '+company,row.detail,'Подробности доступны в кабинете '+publicSite.name+'.'].join('\\n'))
+ await sendPlatformMail(setting.config.recipient,publicSite.name+' · '+title,[title,'Организация № '+row.account+': '+company,row.detail,'Подробности доступны в кабинете '+publicSite.name+'.'].join('\n'))
 }
 
 function read(){
@@ -271,15 +274,18 @@ export function enqueueNotification(event:keyof typeof events,id:number,detail='
 export const notify=enqueueNotification
 
 let lastTestVerificationLink=''
+let lastTestVerificationMailBody=''
+export function getLastVerificationMailBodyForTests(){return lastTestVerificationMailBody}
 export function getLastVerificationLinkForTests(){return lastTestVerificationLink}
 export async function sendVerificationMail(to:string,link:string){
- if(process.env.NODE_ENV==='test'){lastTestVerificationLink=link;return}
- await sendPlatformMail(to,publicSite.name+' · Подтверждение электронной почты',['Для завершения регистрации подтвердите адрес электронной почты.','Откройте ссылку:',link,'Ссылка действует 24 часа и может быть использована один раз.','Если вы не создавали аккаунт SlotGo, проигнорируйте это письмо.'].join('\\n'),'email_verification')
+ const body=['Для завершения регистрации подтвердите адрес электронной почты.','Откройте ссылку:',link,'Ссылка действует 24 часа и может быть использована один раз.','Если вы не создавали аккаунт SlotGo, проигнорируйте это письмо.'].join('\n')
+ if(process.env.NODE_ENV==='test'){lastTestVerificationLink=link;lastTestVerificationMailBody=body;return}
+ await sendPlatformMail(to,publicSite.name+' · Подтверждение электронной почты',body,'email_verification')
 }
 
 export async function sendRecoveryMail(to:string,link:string){
  await sendPlatformMail(to,publicSite.name+' · Восстановление пароля',
- ['Получен запрос на восстановление пароля.','Чтобы задать новый пароль, откройте ссылку:',link,'Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали восстановление, просто проигнорируйте это письмо.'].join('\\n'),'password_recovery')
+ ['Получен запрос на восстановление пароля.','Чтобы задать новый пароль, откройте ссылку:',link,'Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали восстановление, просто проигнорируйте это письмо.'].join('\n'),'password_recovery')
 }
 
 export async function sendStaffInvitationMail(to:string,company:string,employee:string,code:string){
@@ -290,5 +296,5 @@ export async function sendStaffInvitationMail(to:string,company:string,employee:
   'Чтобы активировать доступ: откройте '+publicSite.name+', выберите «Я сотрудник» и укажите свою почту, придумайте пароль и введите код приглашения.',
   'Код действует 24 часа и может быть использован один раз.','',
   'Если вы не ожидали приглашение, проигнорируйте это письмо.'
- ].join('\\n'),'staff_invitation')
+ ].join('\n'),'staff_invitation')
 }
