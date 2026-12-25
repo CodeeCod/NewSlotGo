@@ -310,7 +310,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    res.status(400).send('Выбранный тариф недоступен.');return
   }
   audit('Владелец изменил тариф','№ '+res.locals.id+' · '+result.plan.name+' · списано '+result.plan.price+' ₽')
-  res.json({plan:result.plan,billing:result.billing})
+  res.json({plan:assignedPlan(res.locals.id),billing:result.billing})
  })
  app.get('/api/private/me',(_,res)=>{
  const id=res.locals.id
