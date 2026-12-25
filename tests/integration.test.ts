@@ -127,6 +127,25 @@ test('owner registration, authentication, workspace and public booking flow', as
     sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing));
   });
 
+  await t.test('verifies the one-time email link before allowing owner login', async () => {
+    assert.ok(verificationUrl);
+    const parsed = new URL(verificationUrl);
+    const verified = await api(parsed.pathname + parsed.search);
+    assert.equal(verified.status, 200);
+    const replay = await api(parsed.pathname + parsed.search);
+    assert.equal(replay.status, 410);
+    const login = await api('/api/account/login', json({ email, password }));
+    assert.equal(login.status, 200);
+    const result = await login.json() as { token: string; email: string; company: string; plan: { id: string }; billing: { trialActive: boolean; trialEndsAt: number; nextChargeAt: number } };
+    assert.ok(result.token.length >= 32);
+    assert.equal(result.email, email);
+    assert.equal(result.company, 'Тестовая организация');
+    assert.equal(result.plan.id, 'professional');
+    assert.equal(result.billing.trialActive, true);
+    assert.equal(result.billing.trialEndsAt, result.billing.nextChargeAt);
+    token = result.token;
+  });
+
   const ownerHeaders = { 'X-Slot': token };
 
   await t.test('rejects duplicate registration and incorrect password', async () => {
