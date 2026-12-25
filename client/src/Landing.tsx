@@ -48,7 +48,6 @@ export function Landing({enter,demo}:{enter:(a:Account)=>void,demo:()=>void}){
  <div className="sg-block" id="features"><h2>Всё для работы с записями</h2>
  <div className="sg-cards">{benefits.map(([Icon,title,body])=><div key={title}><Icon/><h3>{title}</h3><p>{body}</p></div>)}</div></div>
  <div className="sg-block" id="plans"><h2>Тарифы</h2>
- <p className="sg-planIntro">Филиалы, отчёты и кабинеты сотрудников доступны на всех тарифах прототипа. После регистрации добавьте сотрудников и настройте расписание. В прототипе оплата не взимается.</p>
  <div className="sg-plans">{plans.map(p=><div key={p.id} className={p.id==='professional'?'sg-planProfessional':''}><h3>{p.name}</h3>
  <b>{p.price.toLocaleString('ru')} ₽</b> / месяц
  <p>{p.description}</p>
