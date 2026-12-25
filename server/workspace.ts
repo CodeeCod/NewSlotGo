@@ -18,8 +18,10 @@ import type {TelegramTeamService} from './telegram'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS staff_avatars(account INTEGER NOT NULL,staff INTEGER NOT NULL,filename TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account,staff));
  CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
- CREATE TABLE IF NOT EXISTS staff_login(staff INTEGER PRIMARY KEY, account INTEGER, email TEXT UNIQUE, invite TEXT, until INTEGER, salt TEXT, pass BLOB);
+ CREATE TABLE IF NOT EXISTS staff_login(staff INTEGER PRIMARY KEY, account INTEGER, email TEXT UNIQUE, invite TEXT, until INTEGER, salt TEXT, pass BLOB, email_verified INTEGER NOT NULL DEFAULT 1);
  CREATE TABLE IF NOT EXISTS staff_session(key TEXT PRIMARY KEY, account INTEGER, staff INTEGER, expires INTEGER)`)
+const staffLoginColumns=sql.prepare('PRAGMA table_info(staff_login)').all() as {name:string}[]
+if(!staffLoginColumns.some(c=>c.name==='email_verified'))sql.exec('ALTER TABLE staff_login ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1')
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex')
 const derive=promisify(scrypt)
 const email=z.string().trim().toLowerCase().email().max(200)
@@ -212,7 +214,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   const code=randomBytes(16).toString('hex')
   sql.transaction(()=>{
    revoke(u.staff)
-   sql.prepare('INSERT INTO staff_login(account,staff,email,invite,until) VALUES(?,?,?,?,?)').run(id,u.staff,u.email,hash(code),Date.now()+86400000)
+   sql.prepare('INSERT INTO staff_login(account,staff,email,invite,until,email_verified) VALUES(?,?,?,?,?,0)').run(id,u.staff,u.email,hash(code),Date.now()+86400000)
   }).immediate()
   let mailSent=false
   try{
@@ -241,10 +243,10 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   const pass=await derive(u.password,salt,64) as Buffer
   const row=read()
   if(!row||!before||row.staff!==before.staff||blocked(row.account)||!team(row.account).some(e=>e.active&&e.id===row.staff)||
-    (u.code?row.invite!==hash(u.code)||row.until<=Date.now():!row.pass||!timingSafeEqual(row.pass,pass))){
+    (u.code?row.invite!==hash(u.code)||row.until<=Date.now():!row.pass||!row.email_verified||!timingSafeEqual(row.pass,pass))){
    audit('Неудачный вход сотрудника',hash(u.email).slice(0,16));res.status(401).send('Неверные данные или доступ закрыт. Проверьте приглашение.');return
   }
-  if(u.code)sql.prepare('UPDATE staff_login SET pass=?,salt=?,invite=NULL,until=NULL WHERE staff=?').run(pass,salt,row.staff)
+  if(u.code)sql.prepare('UPDATE staff_login SET pass=?,salt=?,invite=NULL,until=NULL,email_verified=1 WHERE staff=?').run(pass,salt,row.staff)
   const token=randomBytes(32).toString('hex')
   sql.prepare('INSERT INTO staff_session VALUES(?,?,?,?)').run(hash(token),row.account,row.staff,Date.now()+12*3600000)
   audit('Вход сотрудника','№ '+row.account+' / сотрудник '+row.staff)
