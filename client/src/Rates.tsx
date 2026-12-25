@@ -46,7 +46,7 @@ export function Rates({rates,orgs,save}:Props){
  </div>)}</div>
  <div className="row"><h2>Опции · {options.length}</h2><button className="border" onClick={()=>rename({id:'',name:''})}><Plus/>Добавить опцию</button></div>
  <p>Системные опции управляют доступом к функциям. Лимит активных филиалов задаётся отдельно в редакторе каждого тарифа с включённой опцией «Управление несколькими филиалами».</p>
- <div className="rateOptions">{options.map(o=><button key={o.id} onClick={()=>rename(o)}>{o.name}<small>{o.id==='branches'&&o.limit?`Лимит: ${o.limit} филиалов · `:''}Тарифов: {plans.filter(p=>p.options.includes(o.id)).length}</small><Pencil/></button>)}</div>
+ <div className="rateOptions">{options.map(o=><button key={o.id} onClick={()=>rename(o)}>{o.name}<small>Тарифов: {plans.filter(p=>p.options.includes(o.id)).length}</small><Pencil/></button>)}</div>
  {(plan||option)&&<div className="veil"><article role="dialog" aria-label={plan?'Настройки тарифа':'Настройки опции'}>
  <div className="row"><h2>{plan?plan.id?'Изменить тариф':'Новый тариф':option?.id?'Изменить опцию':'Новая опция'}</h2><button disabled={busy} aria-label="Закрыть" onClick={close}><X/></button></div>
  {plan&&<form onSubmit={e=>{e.preventDefault();savePlan(e.currentTarget)}}>
