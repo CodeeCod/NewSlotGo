@@ -67,7 +67,10 @@ function describeHaskimailFailure(error:unknown){
  const hint=(details.errorCode!==undefined?hints[details.errorCode]:undefined)||httpHints[details.httpStatus]||'Проверьте API Token, подтверждение отправителя, адреса и MessageStream.'
  return parts.join(' · ')+'. '+hint
 }
+let lastTestMail:{to:string,subject:string,text:string,kind:string}|null=null
+export function getLastTestMailForTests(){return lastTestMail}
 async function sendPlatformMail(to:string,subject:string,text:string,kind='system'){
+ if(process.env.NODE_ENV==='test'){lastTestMail={to,subject,text,kind};return}
  const provider=activeProvider()
  if(provider==='haskimail'){
   const setting=readHaskimail()
