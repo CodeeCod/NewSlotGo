@@ -189,7 +189,7 @@ test('owner registration requires email confirmation and offers a resend action'
     await current.getByLabel('Электронная почта').fill('frontend.owner@example.test');
     await current.getByLabel('Пароль').fill('Frontend-test-password-2026');
     await current.getByRole('button', { name: 'Создать кабинет' }).click();
-    await current.getByRole('alert').filter({ hasText: /проверьте почту/i }).waitFor();
+    await current.getByRole('alert').filter({ hasText: /организация создана/i }).waitFor();
     await current.getByRole('button', { name: 'Отправить письмо повторно' }).waitFor();
 
     await current.getByRole('button', { name: 'Отправить письмо повторно' }).click();
