@@ -158,7 +158,7 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
   await t.test('enforces the active branch limit on creation and restoration', async () => {
     setPlan({
       id: 'branch-capped', name: 'С филиалами', price: 0, description: '',
-      status: 'active', limit: 0, online: true, options: ['calendar', 'services', 'branches'],
+      status: 'active', limit: 0, online: true, options: ['calendar', 'services', 'branches'], optionLimits: { branches: 1 },
     })
     const branch = { id: -1, name: 'Вторая точка', address: 'Тестовый адрес', active: true }
     const blocked = await api('/api/private/branches', { ...json(branch), headers })
