@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
+import Database from 'better-sqlite3';
 
 const port = 4179;
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -187,6 +188,19 @@ test('owner can register, enter the workspace, open the calendar and log out', a
     await current.getByLabel('Электронная почта').fill('frontend.owner@example.test');
     await current.getByLabel('Пароль').fill('Frontend-test-password-2026');
     await current.getByRole('button', { name: 'Создать кабинет' }).click();
+    await current.getByRole('alert').filter({ hasText: /проверьте почту/i }).waitFor();
+    await current.getByRole('button', { name: 'Отправить письмо повторно' }).waitFor();
+
+    // API integration tests cover the real one-time link. Here, mark the fixture
+    // confirmed in SQLite so this browser test can continue through the workspace.
+    const fixtureDb = new Database(join(directory, 'frontend.sqlite'));
+    fixtureDb.prepare('UPDATE owners SET email_verified=1 WHERE email=?').run('frontend.owner@example.test');
+    fixtureDb.prepare('DELETE FROM owner_email_verifications WHERE account=(SELECT id FROM owners WHERE email=?)').run('frontend.owner@example.test');
+    fixtureDb.close();
+    await current.getByRole('button', { name: 'Вход', exact: true }).click();
+    await current.getByLabel('Электронная почта').fill('frontend.owner@example.test');
+    await current.getByLabel('Пароль').fill('Frontend-test-password-2026');
+    await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
 
     await current.getByRole('heading', { name: 'Сотрудники' }).waitFor({ timeout: 15_000 });
     await current.getByText('Frontend Test Studio').first().waitFor();
