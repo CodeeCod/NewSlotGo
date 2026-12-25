@@ -6,6 +6,18 @@ import {initialPricing,type Pricing} from '../shared/plans'
 sql.exec(`CREATE TABLE IF NOT EXISTS pricing(id INTEGER PRIMARY KEY,document TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS subscriptions(account INTEGER PRIMARY KEY,plan TEXT NOT NULL)`)
 sql.prepare('INSERT OR IGNORE INTO pricing VALUES(1,?)').run(JSON.stringify(initialPricing))
+const storedPricing = sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}
+const storedDocument = JSON.parse(storedPricing.document) as Pricing
+const systemOptions = [
+ {id:'push',name:'Push-уведомления'},
+ {id:'telegram',name:'Telegram-бот SlotGo'}
+]
+const missingOptions = systemOptions.filter(option=>!storedDocument.options.some(item=>item.id===option.id))
+if(missingOptions.length){
+ storedDocument.options.push(...missingOptions)
+ storedDocument.revision++
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))
+}
 export function pricing():Pricing{
  return JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
 }
