@@ -15,7 +15,6 @@ import {audit} from './admin'
 import {hasOption} from './plans'
 import {sendStaffInvitationMail} from './mail'
 import type {TelegramTeamService} from './telegram'
-import {hasOption} from './plans'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS staff_avatars(account INTEGER NOT NULL,staff INTEGER NOT NULL,filename TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account,staff));
  CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
