@@ -184,6 +184,13 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal(archived.status, 200)
     const restored = await api('/api/private/branches', { ...json({ ...branch, id: 1, active: true }), headers })
     assert.equal(restored.status, 200)
+
+    // Reset the shared account and pricing fixture so following employee-limit tests
+    // do not inherit this branch-limit scenario's custom plan.
+    setPlan({
+      id: 'employee-capped', name: 'С лимитом сотрудников', price: 0, description: '',
+      status: 'active', limit: 1, online: true, options: ['calendar', 'services'],
+    })
   })
 
   await t.test('enforces the active employee limit, including archive restoration', async () => {
