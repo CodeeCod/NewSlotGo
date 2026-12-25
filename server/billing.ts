@@ -119,7 +119,7 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   const wallet=sql.prepare('SELECT balance_kop,debt_kop FROM billing_wallets WHERE account=?').get(account) as {balance_kop:number,debt_kop:number}
   const charge=target.price*100
   if(wallet.debt_kop>0||wallet.balance_kop<charge)return {ok:false as const,reason:'insufficient_funds',requiredKop:charge,balanceKop:wallet.balance_kop}
-  sql.prepare('UPDATE billing_wallets SET balance_kop=balance_kop-?,next_charge_at=?,trial_ends_at=NULL,updated_at=? WHERE account=?').run(charge,addMonth(now),now,account)
+  sql.prepare('UPDATE billing_wallets SET balance_kop=balance_kop-?,next_charge_at=?,trial_ends_at=CASE WHEN trial_ends_at>? THEN ? ELSE trial_ends_at END,updated_at=? WHERE account=?').run(charge,addMonth(now),now,now,now,account)
   assign(account,target.id)
   if(charge>0)sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'charge',?,?,?)")
    .run(account,-charge,'Смена тарифа · '+target.name,'plan-change:'+now,now)
