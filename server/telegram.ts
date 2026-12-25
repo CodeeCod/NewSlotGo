@@ -284,6 +284,7 @@ export function createTelegramClientService(
           staff_id: number; appointment_id: number; payload: string; attempts: number
         } | undefined
       if (!row) return 'empty'
+      if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id); return 'sent' }
       const link = db.prepare('SELECT chat_id FROM telegram_team_links WHERE account=? AND role=? AND staff_id=?')
         .get(row.account, row.role, row.staff_id) as { chat_id: string } | undefined
       const preference = db.prepare('SELECT enabled FROM telegram_team_notification_settings WHERE account=? AND role=? AND staff_id=?')
@@ -1052,7 +1053,6 @@ export function createTelegramClientService(
           phone: string; payload: string; attempts: number
         } | undefined
       if (!row) return 'empty'
-      if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id); return 'sent' }
       if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id); return 'sent' }
       const client = linkedClient(row.account, row.phone)
       const preferences = readSettings(row.account)
