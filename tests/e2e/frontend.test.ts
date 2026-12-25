@@ -97,7 +97,7 @@ async function waitForLanding(current: Page, diagnostics: string[]) {
   ]);
   if (await heading.isVisible().catch(() => false)) return;
   throw new Error('Landing did not render. Body: ' + (await current.locator('body').innerText()) +
-    '\\nBrowser diagnostics: ' + diagnostics.join('\\n'));
+    '\nBrowser diagnostics: ' + diagnostics.join('\n'));
 }
 
 test('landing page opens the owner login and displays validation feedback', async () => {
@@ -111,6 +111,24 @@ test('landing page opens the owner login and displays validation feedback', asyn
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
     await current.getByRole('alert').waitFor();
     assert.match(await current.getByRole('alert').innerText(), /невер|пользователь|парол/i);
+  } finally {
+    await context.close();
+  }
+});
+
+test('landing displays Professional and explains the automatic 30-day trial', async () => {
+  const { context, page: current, diagnostics } = await openPage();
+  try {
+    await waitForLanding(current, diagnostics);
+    const section = current.locator('#plans');
+    await section.getByRole('heading', { name: 'Тарифы' }).waitFor();
+    await section.getByRole('heading', { name: 'Профессиональный' }).waitFor();
+    const copy = await section.innerText();
+    assert.equal(await section.locator('.sg-plans > div').count(), 3);
+    assert.match(copy, /автоматически назначается тариф «Профессиональный» на первые 30 дней/i);
+    assert.match(copy, /автоматически выберет «Бизнес»/i);
+    assert.match(copy, /бесплатный «Старт»/i);
+    assert.deepEqual(diagnostics, []);
   } finally {
     await context.close();
   }

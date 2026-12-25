@@ -9,6 +9,11 @@ process.env.SLOTGO_DB=join(directory,'trial.sqlite')
 process.env.NODE_ENV='test'
 const {sql}=await import('../server/storage')
 sql.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,email TEXT,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB)')
+const {initialPricing}=await import('../shared/plans')
+const legacyPricing=structuredClone(initialPricing)
+legacyPricing.plans.find(plan=>plan.id==='professional')!.status='hidden'
+sql.exec('CREATE TABLE pricing(id INTEGER PRIMARY KEY,document TEXT NOT NULL)')
+sql.prepare('INSERT INTO pricing VALUES(1,?)').run(JSON.stringify(legacyPricing))
 const {pricing}=await import('../server/plans')
 const {startProfessionalTrial,ensureWallet,billingSummary,processDueSubscriptions}=await import('../server/billing')
 const DAY=24*60*60*1000
@@ -18,6 +23,11 @@ const plan=(id:string)=>pricing().plans.find(p=>p.id===id)!
 const subscription=(id:number)=>sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(id) as {plan:string}
 
 after(async()=>{sql.close();await rm(directory,{recursive:true,force:true})})
+
+test('legacy pricing restores Professional as an active public plan',()=>{
+ assert.equal(plan('professional').status,'active')
+ assert.equal(plan('professional').name,'Профессиональный')
+})
 
 test('new organizations receive one non-renewable 30-day Professional trial',()=>{
  owner(1)
