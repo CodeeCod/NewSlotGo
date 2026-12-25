@@ -5,7 +5,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
-import Database from 'better-sqlite3';
 
 const port = 4179;
 const baseUrl = `http://127.0.0.1:${port}`;
