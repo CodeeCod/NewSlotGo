@@ -1,7 +1,8 @@
 import {useState} from 'react'
-import {Plus,Pencil,X,Check} from 'lucide-react'
+import {Plus,Pencil,X,Check,Trash2} from 'lucide-react'
 import type {Pricing,Plan} from '@shared/plans'
 const labels={active:'Доступен',soon:'В разработке',hidden:'Скрыт'}
+const builtInOptionIds=new Set(['calendar','services','branches','reports','push','telegram'])
 type Props={rates:Pricing,orgs:{plan:string}[],save:(data:Pricing)=>Promise<void>}
 export function Rates({rates,orgs,save}:Props){
  const [plan,edit]=useState<Plan>(),[option,rename]=useState<{id:string,name:string}>()
@@ -20,6 +21,16 @@ export function Rates({rates,orgs,save}:Props){
   submit({...rates,plans:plan!.id?plans.map(x=>x.id===p.id?p:x):[...plans,p]})
  }
  const used=plans.filter(p=>option&&p.options.includes(option.id))
+ const customOption=!!option?.id&&!builtInOptionIds.has(option.id)
+ function deleteOption(){
+  if(!option||!customOption)return
+  const affected=used.map(p=>p.name)
+  const prompt=affected.length
+   ?'Удалить пользовательскую опцию «'+option.name+'»? Она также будет удалена из тарифов: '+affected.join(', ')+'. Организации на этих тарифах потеряют эту опцию в описании тарифа.'
+   :'Удалить пользовательскую опцию «'+option.name+'» из справочника?'
+  if(!window.confirm(prompt))return
+  submit({...rates,options:options.filter(x=>x.id!==option.id),plans:plans.map(p=>({...p,options:p.options.filter(id=>id!==option.id)}))})
+ }
  return <div className="rates">
  <div className="row"><h2>Тарифы · {plans.length}</h2><button className="primary" onClick={()=>edit({id:'',name:'',price:0,limit:0,description:'',status:'hidden',online:true,options:[]})}><Plus/>Добавить тариф</button></div>
  <p>Доступные тарифы можно выбрать при регистрации. Скрытые остаются у подключённых организаций. Списаний нет.</p>
@@ -55,7 +66,7 @@ export function Rates({rates,orgs,save}:Props){
  <label>Название опции<input autoFocus required name="name" maxLength={90} defaultValue={option.name}/></label>
  <p>{used.length?'Входит в тарифы: '+used.map(x=>x.name).join(', '):'Добавьте опцию в нужные тарифы через «Изменить».'}</p>
  {error&&<p role="alert">{error}</p>}<button className="primary wide" disabled={busy}>Сохранить опцию</button>
- {option.id&&!used.length&&<button type="button" className="wide danger" disabled={busy} onClick={()=>{if(window.confirm('Удалить опцию из справочника?'))submit({...rates,options:options.filter(x=>x.id!==option.id)})}}>Удалить опцию</button>}
+ {customOption&&<button type="button" className="wide danger" disabled={busy} onClick={deleteOption}><Trash2/>Удалить пользовательскую опцию</button>}
  </form>}
  </article></div>}
  </div>
