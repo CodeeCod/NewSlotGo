@@ -385,6 +385,7 @@ app.post('/api/private/password',async(req,res)=>{
   const avatarRows=sql.prepare('SELECT filename FROM staff_avatars WHERE account=?').all(id) as {filename:string}[]
   const tables=sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as {name:string}[]
   sql.transaction(()=>{
+   if(tables.some(table=>table.name==='push_outbox')&&tables.some(table=>table.name==='push_subscriptions'))sql.prepare('DELETE FROM push_outbox WHERE subscription IN (SELECT id FROM push_subscriptions WHERE account=?)').run(id)
    for(const {name:table} of tables){
     const columns=sql.prepare('PRAGMA table_info("'+table.replace(/"/g,'""')+'")').all() as {name:string}[]
     if(columns.some(column=>column.name==='account'))sql.prepare('DELETE FROM "'+table.replace(/"/g,'""')+'" WHERE account=?').run(id)
