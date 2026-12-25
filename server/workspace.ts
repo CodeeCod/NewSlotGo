@@ -56,7 +56,7 @@ export function revoke(staff:number){
  sql.prepare('DELETE FROM staff_session WHERE staff=?').run(staff)
  sql.prepare('DELETE FROM staff_login WHERE staff=?').run(staff)
 }
-type StaffLogin={account:number,staff:number,email:string,invite:string,until:number,salt:string,pass:Buffer}
+type StaffLogin={account:number,staff:number,email:string,invite:string,until:number,salt:string,pass:Buffer,email_verified:number}
 export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:number)=>Visit[],catalog:(id:number,biz:number)=>Service[],blocked:(id:number)=>boolean,telegram:TelegramTeamService){
  const directory=(id:number)=>sql.prepare('SELECT staff,email,pass IS NOT NULL AS ready,until FROM staff_login WHERE account=?').all(id)
  app.get('/api/private/directory',(_,res)=>res.json(directory(res.locals.id)))
