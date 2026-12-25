@@ -1,7 +1,7 @@
 import type {Express} from 'express'
 import {z} from 'zod'
 import {sql} from './storage'
-import {assignedPlan,assign,pricing,activeEmployeeCount} from './plans'
+import {assignedPlan,assign,pricing,activeEmployeeCount,activeBranchCount} from './plans'
 import type {Plan} from '../shared/plans'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS billing_wallets(
@@ -73,7 +73,7 @@ export function processDueSubscriptions(now=Date.now()){
      const current=assignedPlan(account),rates=pricing()
      const start=rates.plans.find(plan=>plan.id==='start')
      const business=rates.plans.find(plan=>plan.id==='business'&&plan.status==='active')
-     const affordable=(plan:Plan|undefined)=>!!plan&&plan.status==='active'&&(!plan.limit||activeEmployeeCount(account)<=plan.limit)&&debt===0&&balance>=plan.price*100
+     const affordable=(plan:Plan|undefined)=>!!plan&&plan.status==='active'&&(!plan.limit||activeEmployeeCount(account)<=plan.limit)&&(!plan.options.includes('branches')||!plan.optionLimits?.branches||activeBranchCount(account)<=plan.optionLimits.branches)&&debt===0&&balance>=plan.price*100
      let target:Plan|undefined=current
      if(current.id==='professional'&&!affordable(current))target=affordable(business)?business:start
      else if(!affordable(current))target=start
@@ -117,6 +117,9 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   if(current.id===target.id)return {ok:false as const,reason:'same_plan'}
   const activeEmployees=activeEmployeeCount(account)
   if(target.limit&&activeEmployees>target.limit)return {ok:false as const,reason:'employee_limit',activeEmployees,limit:target.limit}
+  const branchLimit=target.options.includes('branches')?Math.max(0,Number(target.optionLimits?.branches)||0):0
+  const activeBranches=activeBranchCount(account)
+  if(branchLimit&&activeBranches>branchLimit)return {ok:false as const,reason:'branch_limit',activeBranches,branchLimit}
   const wallet=sql.prepare('SELECT balance_kop,debt_kop FROM billing_wallets WHERE account=?').get(account) as {balance_kop:number,debt_kop:number}
   const charge=target.price*100
   if(wallet.debt_kop>0||wallet.balance_kop<charge)return {ok:false as const,reason:'insufficient_funds',requiredKop:charge,balanceKop:wallet.balance_kop}
