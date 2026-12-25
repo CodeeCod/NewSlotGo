@@ -2,6 +2,7 @@ import type {Express} from 'express'
 import {z} from 'zod'
 import {sql} from './storage'
 import {assignedPlan,assign,pricing,activeEmployeeCount} from './plans'
+import type {Plan} from '../shared/plans'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS billing_wallets(
  account INTEGER PRIMARY KEY REFERENCES owners(id), balance_kop INTEGER NOT NULL DEFAULT 0,
@@ -72,8 +73,8 @@ export function processDueSubscriptions(now=Date.now()){
      const current=assignedPlan(account),rates=pricing()
      const start=rates.plans.find(plan=>plan.id==='start')
      const business=rates.plans.find(plan=>plan.id==='business'&&plan.status==='active')
-     const affordable=(plan:typeof current|undefined)=>!!plan&&plan.status==='active'&&(!plan.limit||activeEmployeeCount(account)<=plan.limit)&&debt===0&&balance>=plan.price*100
-     let target:typeof current|undefined=current
+     const affordable=(plan:Plan|undefined)=>!!plan&&plan.status==='active'&&(!plan.limit||activeEmployeeCount(account)<=plan.limit)&&debt===0&&balance>=plan.price*100
+     let target:Plan|undefined=current
      if(current.id==='professional'&&!affordable(current))target=affordable(business)?business:start
      else if(!affordable(current))target=start
      if(!target)throw new Error('Не найден бесплатный тариф «Старт».')
