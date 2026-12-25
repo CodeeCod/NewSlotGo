@@ -190,7 +190,7 @@ function StaffTelegramSettings({token}:{token:string}){
  </>}
  </div>
 }
-type Agenda={company:string,person:Employee,location:Branch,rows:{id:number,name:string,price:number,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
+type Agenda={features?:{push:boolean,telegram:boolean},company:string,person:Employee,location:Branch,rows:{id:number,name:string,price:number,service:string,detail?:string,start:number,minutes:number,branch:string}[]}
 export function StaffPortal({back}:{back:()=>void}){
  const recoveryToken=new URLSearchParams(window.location.search).get('token')||''
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexToken=yandexParams.get('yandex')==='staff'?yandexParams.get('token')||'':''
