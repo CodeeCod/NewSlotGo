@@ -18,6 +18,14 @@ if(missingOptions.length){
  storedDocument.revision++
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))
 }
+const requiredPlans=initialPricing.plans.filter(plan=>plan.id==='business'||plan.id==='professional')
+let plansMigrated=false
+for(const required of requiredPlans){
+ const existing=storedDocument.plans.find(plan=>plan.id===required.id)
+ if(!existing){storedDocument.plans.push(required);plansMigrated=true}
+ else if(required.id==='business'&&existing.status==='soon'){existing.status='active';existing.description=required.description;plansMigrated=true}
+}
+if(plansMigrated){storedDocument.revision++;sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))}
 const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram'])
 export function pricing():Pricing{
  return JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
@@ -64,6 +72,9 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
   }
   if(!c.plans.some(p=>p.status==='active')){
    res.status(400).send('Оставьте хотя бы один доступный тариф. Ненужные тарифы можно скрыть.');return
+  }
+  if(!c.plans.some(p=>p.id==='professional'&&p.status==='active')){
+   res.status(400).send('Тариф «Профессиональный» должен оставаться активным для новых регистраций.');return
   }
   if(c.plans.some(p=>!unique(p.options)||p.options.some(k=>!c.options.some(o=>o.id===k)))){
    res.status(400).send('Проверьте набор опций.');return

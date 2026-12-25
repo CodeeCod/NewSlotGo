@@ -5,7 +5,8 @@ import {assignedPlan,assign,pricing,activeEmployeeCount} from './plans'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS billing_wallets(
  account INTEGER PRIMARY KEY REFERENCES owners(id), balance_kop INTEGER NOT NULL DEFAULT 0,
- debt_kop INTEGER NOT NULL DEFAULT 0, next_charge_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+ debt_kop INTEGER NOT NULL DEFAULT 0, next_charge_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+ trial_ends_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS billing_ledger(
  id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, amount_kop INTEGER NOT NULL,
@@ -13,15 +14,30 @@ CREATE TABLE IF NOT EXISTS billing_ledger(
  description TEXT NOT NULL, period TEXT, actor TEXT, created_at INTEGER NOT NULL,
  UNIQUE(account,kind,period)
 );`)
+const walletColumns=sql.prepare('PRAGMA table_info(billing_wallets)').all() as {name:string}[]
+if(!walletColumns.some(column=>column.name==='trial_ends_at'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN trial_ends_at INTEGER')
 
 const addMonth=(stamp:number)=>{const d=new Date(stamp);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+1);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return d.getTime()}
 export function ensureWallet(account:number,now=Date.now()){
- sql.prepare('INSERT OR IGNORE INTO billing_wallets(account,balance_kop,debt_kop,next_charge_at,updated_at) VALUES(?,0,0,?,?)').run(account,addMonth(now),now)
+ sql.prepare('INSERT OR IGNORE INTO billing_wallets(account,balance_kop,debt_kop,next_charge_at,updated_at,trial_ends_at) VALUES(?,0,0,?,?,NULL)').run(account,addMonth(now),now)
 }
-export function billingSummary(account:number){
- ensureWallet(account)
- const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at FROM billing_wallets WHERE account=?').get(account) as any
- return {balanceKop:wallet.balance_kop,debtKop:wallet.debt_kop,nextChargeAt:wallet.next_charge_at,overdue:wallet.debt_kop>0,currency:'RUB'}
+export function startProfessionalTrial(account:number,now=Date.now()){
+ const professional=pricing().plans.find(plan=>plan.id==='professional'&&plan.status==='active')
+ if(!professional)throw new Error('Тариф «Профессиональный» должен быть активен для регистрации новых организаций.')
+ ensureWallet(account,now)
+ return sql.transaction(()=>{
+  const wallet=sql.prepare('SELECT trial_ends_at FROM billing_wallets WHERE account=?').get(account) as {trial_ends_at:number|null}
+  if(wallet?.trial_ends_at)return wallet.trial_ends_at
+  const trialEndsAt=now+30*24*60*60*1000
+  assign(account,'professional')
+  sql.prepare('UPDATE billing_wallets SET next_charge_at=?,trial_ends_at=?,updated_at=? WHERE account=?').run(trialEndsAt,trialEndsAt,now,account)
+  return trialEndsAt
+ }).immediate()
+}
+export function billingSummary(account:number,now=Date.now()){
+ ensureWallet(account,now)
+ const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,trial_ends_at FROM billing_wallets WHERE account=?').get(account) as any
+ return {balanceKop:wallet.balance_kop,debtKop:wallet.debt_kop,nextChargeAt:wallet.next_charge_at,trialEndsAt:wallet.trial_ends_at??null,trialActive:!!wallet.trial_ends_at&&wallet.trial_ends_at>now,overdue:wallet.debt_kop>0,currency:'RUB'}
 }
 export function ledger(account:number){
  ensureWallet(account)
@@ -31,32 +47,36 @@ export function processDueSubscriptions(now=Date.now()){
  const existing=sql.prepare('SELECT id FROM owners WHERE id NOT IN (SELECT account FROM billing_wallets)').all() as {id:number}[]
  for(const row of existing)ensureWallet(row.id,now)
  const accounts=sql.prepare('SELECT account FROM billing_wallets WHERE next_charge_at<=?').all(now) as {account:number}[]
- let charged=0,debts=0
+ let charged=0,downgraded=0
  for(const {account} of accounts){
-  const result=sql.transaction(()=>{
+  sql.transaction(()=>{
    const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at FROM billing_wallets WHERE account=?').get(account) as any
    if(!wallet||wallet.next_charge_at>now)return
    let due=wallet.next_charge_at,balance=wallet.balance_kop,debt=wallet.debt_kop
    while(due<=now){
     const period=new Date(due).toISOString().slice(0,7)
-    const price=assignedPlan(account).price*100
+    const current=assignedPlan(account),rates=pricing()
+    const start=rates.plans.find(plan=>plan.id==='start')
+    const business=rates.plans.find(plan=>plan.id==='business'&&plan.status==='active')
+    const affordable=(plan:typeof current|undefined)=>!!plan&&plan.status==='active'&&(!plan.limit||activeEmployeeCount(account)<=plan.limit)&&debt===0&&balance>=plan.price*100
+    let target:typeof current|undefined=current
+    if(current.id==='professional'&&!affordable(current))target=affordable(business)?business:start
+    else if(!affordable(current))target=start
+    if(!target)throw new Error('Не найден бесплатный тариф «Старт».')
+    if(target.id!==current.id){assign(account,target.id);downgraded++}
+    const price=target.price*100
     if(price>0){
-     const paid=Math.min(balance,price),missing=price-paid
-     if(paid>0){
-      balance-=paid;charged++
-      sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'charge',?,?,?)").run(account,-paid,'Абонентская плата · '+assignedPlan(account).name,period,now)
-     }
-     if(missing>0){
-      debt+=missing;debts++
-      sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'debt',?,?,?)").run(account,missing,'Задолженность · '+assignedPlan(account).name,period,now)
-     }
+     balance-=price;charged++
+     sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'charge',?,?,?)").run(account,-price,'Абонентская плата · '+target.name,period,now)
+    }else if(target.id!==current.id){
+     sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,0,'charge',?,?,?)").run(account,'Автоматический переход на тариф «'+target.name+'»','autoplan:'+due,now)
     }
     due=addMonth(due)
    }
-   sql.prepare('UPDATE billing_wallets SET balance_kop=?,debt_kop=?,next_charge_at=?,updated_at=? WHERE account=?').run(balance,debt,due,now,account)
+   sql.prepare('UPDATE billing_wallets SET balance_kop=?,next_charge_at=?,updated_at=? WHERE account=?').run(balance,due,now,account)
   }).immediate()
  }
- return {charged,debts,processed:accounts.length}
+ return {charged,debts:0,downgraded,processed:accounts.length}
 }
 export function credit(account:number,amountKop:number,actor:string,now=Date.now()){
  ensureWallet(account,now)
@@ -84,7 +104,7 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   const wallet=sql.prepare('SELECT balance_kop,debt_kop FROM billing_wallets WHERE account=?').get(account) as {balance_kop:number,debt_kop:number}
   const charge=target.price*100
   if(wallet.debt_kop>0||wallet.balance_kop<charge)return {ok:false as const,reason:'insufficient_funds',requiredKop:charge,balanceKop:wallet.balance_kop}
-  sql.prepare('UPDATE billing_wallets SET balance_kop=balance_kop-?,updated_at=? WHERE account=?').run(charge,now,account)
+  sql.prepare('UPDATE billing_wallets SET balance_kop=balance_kop-?,next_charge_at=?,trial_ends_at=NULL,updated_at=? WHERE account=?').run(charge,addMonth(now),now,account)
   assign(account,target.id)
   if(charge>0)sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'charge',?,?,?)")
    .run(account,-charge,'Смена тарифа · '+target.name,'plan-change:'+now,now)
