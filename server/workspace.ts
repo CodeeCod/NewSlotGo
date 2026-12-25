@@ -263,9 +263,9 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   res.json(telegram.saveTeamSettings(user.account,'staff',user.staff,parsed.data.enabled))
  })
  app.post('/api/staff/telegram/link',(req,res)=>{
-   if(!hasOption(user.account,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
   if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
+   if(!hasOption(user.account,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}
   const link=telegram.issueTeamLink(user.account,'staff',user.staff)
   if(!link){res.status(503).send('Telegram-бот не настроен или отключён. Обратитесь к владельцу организации.');return}
   res.json(link)
