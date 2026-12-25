@@ -1,9 +1,9 @@
 export type Plan={id:string,name:string,price:number,description:string,status:'active'|'soon'|'hidden',limit:number,online:boolean,options:string[],optionLimits?:{branches?:number}}
-export type Pricing={revision:number,plans:Plan[],options:{id:string,name:string,limit?:number}[]}
+export type Pricing={revision:number,plans:Plan[],options:{id:string,name:string}[]}
 export const initialPricing:Pricing={revision:1,options:[
  {id:'calendar',name:'Общий календарь и расписания'},
  {id:'services',name:'Каталог услуг с ценами'},
- {id:'branches',name:'Управление несколькими филиалами',limit:0},
+ {id:'branches',name:'Управление несколькими филиалами'},
  {id:'reports',name:'Отчёты по загрузке команды'},
  {id:'push',name:'Push-уведомления'},
  {id:'telegram',name:'Telegram-бот SlotGo'}

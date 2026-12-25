@@ -86,13 +86,13 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     })
     assert.equal(response.status, 401)
   })
-  const setPlan = (plan: { id: string; name: string; price: number; description: string; status: 'active'; limit: number; online: boolean; options: string[] }) => {
+  const setPlan = (plan: { id: string; name: string; price: number; description: string; status: 'active'; limit: number; online: boolean; options: string[]; optionLimits?: {branches?:number} }) => {
     const document = {
       revision: 2,
       options: [
         { id: 'calendar', name: 'Календарь' },
         { id: 'services', name: 'Услуги' },
-        { id: 'branches', name: 'Филиалы', limit: 1 },
+        { id: 'branches', name: 'Филиалы' },
         { id: 'reports', name: 'Отчёты' },
       ],
       plans: [plan],
@@ -166,14 +166,14 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.match(await blocked.text(), /лимит филиалов/i)
 
     const currentPricing = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
-    currentPricing.options.find((option: {id:string}) => option.id === 'branches').limit = 2
+    currentPricing.plans[0].optionLimits = { branches: 2 }
     sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(currentPricing))
     const created = await api('/api/private/branches', { ...json(branch), headers })
     assert.equal(created.status, 200)
     const lowered = { ...currentPricing, plans: [...currentPricing.plans,
       { id: 'start', name: 'Старт', price: 0, description: '', status: 'active', limit: 0, online: true, options: ['calendar', 'services'] },
-      { id: 'professional', name: 'Профессиональный', price: 1990, description: '', status: 'active', limit: 0, online: true, options: ['calendar', 'services', 'branches'] },
-    ], options: currentPricing.options.map((option: {id:string,limit?:number}) => option.id === 'branches' ? { ...option, limit: 1 } : option) }
+      { id: 'professional', name: 'Профессиональный', price: 1990, description: '', status: 'active', limit: 0, online: true, options: ['calendar', 'services', 'branches'], optionLimits: { branches: 1 } },
+    ] }
     const refusedLimit = await pricingApi('/api/admin/pricing', json(lowered))
     assert.equal(refusedLimit.status, 409)
     assert.match(await refusedLimit.text(), /активно филиалов 2/i)
