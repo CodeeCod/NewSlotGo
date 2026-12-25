@@ -48,7 +48,8 @@ export function Landing({enter,demo}:{enter:(a:Account)=>void,demo:()=>void}){
  <div className="sg-block" id="features"><h2>Всё для работы с записями</h2>
  <div className="sg-cards">{benefits.map(([Icon,title,body])=><div key={title}><Icon/><h3>{title}</h3><p>{body}</p></div>)}</div></div>
  <div className="sg-block" id="plans"><h2>Тарифы</h2>
- <div className="sg-plans">{plans.map(p=><div key={p.id}><h3>{p.name}</h3>
+ <p className="sg-planIntro">Каждой новой организации автоматически назначается тариф «Профессиональный» на первые 30 дней. По окончании пробного периода он продлится при достаточном балансе. Если средств не хватит, система автоматически выберет «Бизнес», если на него хватает средств, или бесплатный «Старт». При таком переходе частичного списания и новой задолженности не возникает.</p>
+ <div className="sg-plans">{plans.map(p=><div key={p.id} className={p.id==='professional'?'sg-planProfessional':''}><h3>{p.name}</h3>
  <b>{p.price.toLocaleString('ru')} ₽</b> / месяц
  <p>{p.description}</p>
  <div><Check/>{p.limit?'Активных сотрудников: до '+p.limit:'Без лимита сотрудников'}</div>

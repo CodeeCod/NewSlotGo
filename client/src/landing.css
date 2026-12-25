@@ -46,10 +46,12 @@
 .sg-cards,.sg-plans,#signup{display:grid;grid-template-columns:repeat(3,1fr);gap:32px;margin-top:48px}
 .sg-cards svg{color:var(--violet);width:46px;height:46px;padding:10px;border-radius:12px;background:#f0efff}
 #plans{padding-top:10px}
-.sg-plans{grid-template-columns:1fr 1fr;max-width:900px;margin-inline:auto;gap:20px}
+.sg-planIntro{max-width:850px;margin:18px auto 0!important;text-align:center}
+.sg-plans{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));max-width:1140px;margin-inline:auto;gap:20px}
 .sg-plans>div:only-child{grid-column:1/-1;width:min(440px,100%);margin:auto}
 .sg-plans>div{min-width:0;overflow-wrap:anywhere;padding:32px;border:1px solid var(--line);border-radius:22px}
 .sg-plans>div:first-child{background:#f7f6ff;border-color:#d4cfff}
+.sg-plans>div.sg-planProfessional{background:linear-gradient(145deg,#f7f5ff,#fff);border:1.5px solid #b9adff;box-shadow:0 12px 34px #5845ed12}
 .sg-plans h3{margin:0 0 20px}
 .sg-plans b{font-size:36px;letter-spacing:-.05em}
 .sg-plans>div>div{margin-top:16px;font-size:15px}

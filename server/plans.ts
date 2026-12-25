@@ -24,6 +24,7 @@ for(const required of requiredPlans){
  const existing=storedDocument.plans.find(plan=>plan.id===required.id)
  if(!existing){storedDocument.plans.push(required);plansMigrated=true}
  else if(required.id==='business'&&existing.status==='soon'){existing.status='active';existing.description=required.description;plansMigrated=true}
+ else if(required.id==='professional'&&existing.status!=='active'){existing.status='active';existing.description=required.description;plansMigrated=true}
 }
 if(plansMigrated){storedDocument.revision++;sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))}
 const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram'])
