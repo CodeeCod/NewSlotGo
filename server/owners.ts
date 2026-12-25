@@ -11,8 +11,8 @@ import {adminRoutes,access,audit} from './admin'
 import {notify,enqueueNotification} from './mail'
 import {telegramRoutes} from './telegram'
 import {publicSite} from './config'
-import {assign,assignedPlan,hasOption,pricing} from './plans'
-import {ensureWallet,billingSummary,ledger,changeOwnerPlan} from './billing'
+import {assignedPlan,hasOption} from './plans'
+import {startProfessionalTrial,billingSummary,ledger,changeOwnerPlan} from './billing'
 import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
@@ -200,12 +200,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  app.post('/api/account/password/reset',(req,res)=>resetPassword(req,res,'owner'))
  app.post('/api/account/yandex-register',async(req,res)=>{
   if(!publicSite.registration){res.status(403).send('Регистрация новых организаций отключена.');return}
-  const parsed=z.object({grantToken:z.string().min(32).max(128),owner:name,company:name,biz:z.number().int().min(0).max(profiles.length-1),plan:z.string().min(1).max(80),revision:z.number().int().nonnegative()}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Заполните имя, название организации, тип бизнеса и тариф.');return}
-  const {grantToken,owner,company,biz,plan,revision}=parsed.data
-  const rates=pricing()
-  const selected=rates.plans.find(x=>x.status==='active'&&x.id===plan)
-  if(!selected||revision!==rates.revision){res.status(409).send('Тарифы изменились. Обновите страницу и выберите тариф.');return}
+  const parsed=z.object({grantToken:z.string().min(32).max(128),owner:name,company:name,biz:z.number().int().min(0).max(profiles.length-1)}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Заполните имя, название организации и тип бизнеса.');return}
+  const {grantToken,owner,company,biz}=parsed.data
   const grant=sql.prepare('SELECT provider_id,email,profile_json FROM yandex_registration_grants WHERE token=? AND expires>?').get(digest(grantToken),Date.now()) as {provider_id:string,email:string,profile_json:string}|undefined
   if(!grant){res.status(400).send('Ссылка регистрации устарела. Начните регистрацию через Yandex ID заново.');return}
   const salt=randomBytes(16).toString('hex')
@@ -222,8 +219,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
     const created=sql.prepare('INSERT INTO owners(email,owner,company,biz,salt,pass) VALUES(?,?,?,?,?,?)').run(current.email,owner,company,biz,salt,pass)
     const id=Number(created.lastInsertRowid)
     sql.prepare('UPDATE owners SET yandex_login=?,yandex_first_name=?,yandex_last_name=?,yandex_sex=?,yandex_phone=?,yandex_avatar=?,yandex_email=? WHERE id=?').run(profile.login||null,profile.firstName||null,profile.lastName||null,profile.sex||null,profile.phone||null,profile.avatar||null,profile.email||current.email,id)
-    assign(id,selected.id)
-    ensureWallet(id)
+    startProfessionalTrial(id)
     sql.prepare('INSERT INTO yandex_accounts(provider_id,role,account,staff,email,linked) VALUES(?,?,?,?,?,?)').run(current.provider_id,'owner',id,null,current.email,Date.now())
     sql.prepare('DELETE FROM yandex_registration_grants WHERE token=?').run(digest(grantToken))
     sql.prepare('INSERT INTO sessions(key,account,expires) VALUES(?,?,?)').run(digest(token),id,Date.now()+12*3600000)
@@ -251,12 +247,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const pass=await derive(password,salt,64) as Buffer
  if(reg){
  const {owner,company,biz}=registration.parse(req.body)
- const rates=pricing()
- const plan=rates.plans.find(x=>x.status==='active'&&(req.body.plan===undefined||req.body.plan===x.id))
- if(!plan||req.body.revision!==undefined&&Number(req.body.revision)!==rates.revision){res.status(409).send('Тарифы изменились. Обновите страницу и выберите тариф.');return}
  const created=sql.transaction(()=>{
  const result=sql.prepare('INSERT OR IGNORE INTO owners(email,owner,company,biz,salt,pass) VALUES(?,?,?,?,?,?)').run(email,owner,company,biz,salt,pass)
- if(result.changes){assign(Number(result.lastInsertRowid),plan.id);ensureWallet(Number(result.lastInsertRowid))}
+ if(result.changes)startProfessionalTrial(Number(result.lastInsertRowid))
  return result.changes
  })()
  if(!created){res.status(409).send('Эта почта уже зарегистрирована. Войдите в кабинет.');return}

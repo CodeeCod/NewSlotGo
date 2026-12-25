@@ -205,7 +205,11 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
         { id: 'branches', name: 'Филиалы' },
         { id: 'reports', name: 'Отчёты' },
       ],
-      plans: [wide, narrow],
+      plans: [
+        { id: 'start', name: 'Старт', price: 0, description: '', status: 'active' as const, limit: 0, online: true, options: ['calendar', 'services'] },
+        wide, narrow,
+        { id: 'professional', name: 'Профессиональный', price: 1990, description: '', status: 'active' as const, limit: 0, online: true, options: ['calendar', 'services'] },
+      ],
     }
     sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(document))
     sql.prepare('INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(1,?)').run('wide')
@@ -227,7 +231,11 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
 
     const loweredPricing = {
       ...document,
-      plans: [{ ...wide, limit: 1 }, narrow],
+      plans: [
+        { ...wide, limit: 1 }, narrow,
+        { id: 'start', name: 'Старт', price: 0, description: '', status: 'active' as const, limit: 0, online: true, options: ['calendar', 'services'] },
+        { id: 'professional', name: 'Профессиональный', price: 1990, description: '', status: 'active' as const, limit: 0, online: true, options: ['calendar', 'services'] },
+      ],
     }
     const pricingUpdate = await pricingApi('/api/admin/pricing', json(loweredPricing))
     assert.equal(pricingUpdate.status, 409)

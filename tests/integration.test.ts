@@ -114,7 +114,9 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.ok(result.token.length >= 32);
     assert.equal(result.email, email);
     assert.equal(result.company, 'Тестовая организация');
-    assert.equal(result.plan.id, 'start');
+    assert.equal(result.plan.id, 'professional')
+    assert.equal(result.billing.trialActive, true)
+    assert.equal(result.billing.trialEndsAt, result.billing.nextChargeAt);
     token = result.token;
     // This flow exercises branch management; grant that capability in its fixture plan.
     const pricingRow = sql.prepare('SELECT document FROM pricing WHERE id=1').get() as { document: string };
