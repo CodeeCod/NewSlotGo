@@ -286,7 +286,7 @@ app.get('/api/staff/agenda',(req,res)=>{
   const rows=visits(user.account).filter(v=>v.staff===e.id&&v.day===day.data).sort((a,b)=>a.start-b.start).map(v=>({
    id:v.id,start:v.start,name:v.name,price:items[v.service].price,detail:v.detail,service:items[v.service].name,minutes:items[v.service].minutes,branch:locations.find(x=>x.id===(v.branch??0))?.name
   }))
-  res.json({company:user.company,person:{...e,avatar:avatar(user.account,e.id)},location:locations.find(x=>x.id===(e.branch??0)),rows})
+  res.json({company:user.company,person:{...e,avatar:avatar(user.account,e.id)},location:locations.find(x=>x.id===(e.branch??0)),rows,features:{push:hasOption(user.account,'push'),telegram:hasOption(user.account,'telegram')}})
  })
  // Yandex ID OAuth: bind a stable Yandex account to an existing owner or invited staff login.
  sql.exec(`CREATE TABLE IF NOT EXISTS yandex_auth_states(state TEXT PRIMARY KEY,role TEXT NOT NULL,expires INTEGER NOT NULL);
