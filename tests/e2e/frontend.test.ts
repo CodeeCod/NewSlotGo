@@ -134,6 +134,49 @@ test('landing displays Professional and explains the automatic 30-day trial', as
   }
 });
 
+test('landing shows the configured branch limit in tariff features', async () => {
+  const context = await browser.newContext();
+  const current = await context.newPage();
+  const diagnostics: string[] = [];
+  current.on('pageerror', (error) => diagnostics.push('pageerror: ' + error.message));
+  current.on('console', (message) => {
+    if (message.type() === 'error') diagnostics.push('console: ' + message.text());
+  });
+  await current.route('**/api/plans', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        revision: 2,
+        options: [
+          { id: 'branches', name: 'Управление несколькими филиалами' },
+          { id: 'calendar', name: 'Календарь' },
+        ],
+        plans: [
+          { id: 'capped', name: 'С лимитом', price: 990, description: '', status: 'active', limit: 3, online: true, options: ['branches'], optionLimits: { branches: 4 } },
+          { id: 'unlimited', name: 'Без лимита', price: 1990, description: '', status: 'active', limit: 0, online: true, options: ['branches'], optionLimits: { branches: 0 } },
+          { id: 'legacy', name: 'Старый формат', price: 0, description: '', status: 'active', limit: 1, online: true, options: ['branches'] },
+        ],
+      }),
+    });
+  });
+  try {
+    await current.goto(baseUrl, { waitUntil: 'networkidle' });
+    await waitForLanding(current, diagnostics);
+    const section = current.locator('#plans');
+    const capped = section.locator('.sg-plans > div').filter({ has: current.getByRole('heading', { name: 'С лимитом' }) });
+    const unlimited = section.locator('.sg-plans > div').filter({ has: current.getByRole('heading', { name: 'Без лимита' }) });
+    const legacy = section.locator('.sg-plans > div').filter({ has: current.getByRole('heading', { name: 'Старый формат' }) });
+    await capped.getByText('Управление несколькими филиалами: до 4 филиалов', { exact: true }).waitFor();
+    await unlimited.getByText('Управление несколькими филиалами', { exact: true }).waitFor();
+    await legacy.getByText('Управление несколькими филиалами', { exact: true }).waitFor();
+    await assert.doesNotReject(async () => capped.getByText('Активных сотрудников: до 3', { exact: true }).waitFor());
+    assert.deepEqual(diagnostics, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test('owner can register, enter the workspace, open the calendar and log out', async () => {
   const { context, page: current } = await openPage();
   try {
