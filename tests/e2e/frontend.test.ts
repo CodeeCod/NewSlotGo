@@ -168,8 +168,8 @@ test('landing shows the configured branch limit in tariff features', async () =>
     const unlimited = section.locator('.sg-plans > div').filter({ has: current.getByRole('heading', { name: 'Без лимита' }) });
     const legacy = section.locator('.sg-plans > div').filter({ has: current.getByRole('heading', { name: 'Старый формат' }) });
     await capped.getByText('Управление несколькими филиалами: до 4 филиалов', { exact: true }).waitFor();
-    await unlimited.getByText('Управление несколькими филиалами', { exact: true }).waitFor();
-    await legacy.getByText('Управление несколькими филиалами', { exact: true }).waitFor();
+    await unlimited.getByText('Управление несколькими филиалами: без ограничений', { exact: true }).waitFor();
+    await legacy.getByText('Управление несколькими филиалами: без ограничений', { exact: true }).waitFor();
     await assert.doesNotReject(async () => capped.getByText('Активных сотрудников: до 3', { exact: true }).waitFor());
     assert.deepEqual(diagnostics, []);
   } finally {
