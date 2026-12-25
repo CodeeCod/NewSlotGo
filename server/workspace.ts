@@ -12,7 +12,7 @@ import type {Visit} from '../shared/schema'
 import type {Employee,Branch,LoadRow} from '../shared/team'
 import {requestRecovery,resetPassword} from './recovery'
 import {audit} from './admin'
-import {hasOption} from './plans'
+import {hasOption,optionLimit} from './plans'
 import {sendStaffInvitationMail} from './mail'
 import type {TelegramTeamService} from './telegram'
 
@@ -71,6 +71,9 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   const b=p.data,list=branches(id)
   if(b.id!==-1&&!list.some(x=>x.id===b.id)||list.some(x=>x.id!==b.id&&x.name.toLowerCase()===b.name.toLowerCase())){res.status(409).send('Проверьте филиал и уникальность названия.');return}
   if(!b.active&&(b.id<=0||team(id).some(e=>e.active&&(e.branch??0)===b.id))){res.status(409).send('Сначала переведите активных сотрудников и посты. Основной филиал нельзя архивировать.');return}
+  const wasActive=list.some(item=>item.id===b.id&&item.active)
+  const branchLimit=optionLimit(id,'branches'),activeBranches=list.filter(item=>item.active).length
+  if(b.active&&!wasActive&&branchLimit>0&&activeBranches>=branchLimit){res.status(409).send('Достигнут лимит филиалов по тарифу: '+activeBranches+' из '+branchLimit+'. Архивируйте другой филиал или измените тариф.');return}
   const key=b.id===-1?list[list.length-1].id+1:b.id
   sql.prepare('INSERT OR REPLACE INTO branches VALUES(?,?,?,?,?)').run(id,key,b.name,b.address,+b.active)
   res.json(branches(id))

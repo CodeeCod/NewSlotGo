@@ -2,10 +2,11 @@ import {useState} from 'react'
 import {Plus,Pencil,X,Check,Trash2} from 'lucide-react'
 import type {Pricing,Plan} from '@shared/plans'
 const labels={active:'Доступен',soon:'В разработке',hidden:'Скрыт'}
+type PricingOption={id:string,name:string,limit?:number}
 const builtInOptionIds=new Set(['calendar','services','branches','reports','push','telegram'])
 type Props={rates:Pricing,orgs:{plan:string}[],save:(data:Pricing)=>Promise<void>}
 export function Rates({rates,orgs,save}:Props){
- const [plan,edit]=useState<Plan>(),[option,rename]=useState<{id:string,name:string}>()
+ const [plan,edit]=useState<Plan>(),[option,rename]=useState<PricingOption>()
  const [busy,wait]=useState(false),[error,fail]=useState('')
  const {plans,options}=rates
  const count=(id:string)=>orgs.filter(o=>o.plan===id).length
@@ -39,12 +40,12 @@ export function Rates({rates,orgs,save}:Props){
  <div><b>{p.price.toLocaleString('ru')} ₽</b> / месяц</div>
  <p>{p.description}</p>
  <span>Сотрудники: {p.limit||'без лимита'}</span><span>Онлайн-запись: {p.online?'включена':'выключена'}</span>
- {options.filter(o=>p.options.includes(o.id)).map(o=><span key={o.id}><Check/>{o.name}</span>)}
+ {options.filter(o=>p.options.includes(o.id)).map(o=><span key={o.id}><Check/>{o.name}{o.id==='branches'&&o.limit?` · до ${o.limit} филиалов`:''}</span>)}
  <div className="row"><small>Организаций: {count(p.id)}</small><button className="link" onClick={()=>edit(p)}><Pencil/>Изменить</button></div>
  </div>)}</div>
  <div className="row"><h2>Опции · {options.length}</h2><button className="border" onClick={()=>rename({id:'',name:''})}><Plus/>Добавить опцию</button></div>
- <p>Опции с системными ID включают реальные ограничения: calendar — календарь и расписания; services — управление каталогом; branches — несколько филиалов; reports — отчёты. Пользовательские опции без системного ID отображаются как описание и сами по себе не ограничивают функции. Онлайн-запись и лимит сотрудников настраиваются отдельно.</p>
- <div className="rateOptions">{options.map(o=><button key={o.id} onClick={()=>rename(o)}>{o.name}<small>Тарифов: {plans.filter(p=>p.options.includes(o.id)).length}</small><Pencil/></button>)}</div>
+ <p>Системные опции управляют доступом к функциям. Для «Управление несколькими филиалами» можно отдельно задать максимальное количество активных филиалов; 0 означает отсутствие ограничения.</p>
+ <div className="rateOptions">{options.map(o=><button key={o.id} onClick={()=>rename(o)}>{o.name}<small>{o.id==='branches'&&o.limit?`Лимит: ${o.limit} филиалов · `:''}Тарифов: {plans.filter(p=>p.options.includes(o.id)).length}</small><Pencil/></button>)}</div>
  {(plan||option)&&<div className="veil"><article role="dialog" aria-label={plan?'Настройки тарифа':'Настройки опции'}>
  <div className="row"><h2>{plan?plan.id?'Изменить тариф':'Новый тариф':option?.id?'Изменить опцию':'Новая опция'}</h2><button disabled={busy} aria-label="Закрыть" onClick={close}><X/></button></div>
  {plan&&<form onSubmit={e=>{e.preventDefault();savePlan(e.currentTarget)}}>
@@ -60,10 +61,12 @@ export function Rates({rates,orgs,save}:Props){
  {error&&<p role="alert">{error}</p>}<button className="primary wide" disabled={busy}>Сохранить тариф</button></form>}
  {option&&<form onSubmit={e=>{
  e.preventDefault()
- const o={id:option.id||crypto.randomUUID(),name:String(new FormData(e.currentTarget).get('name')).trim()}
+ const f=new FormData(e.currentTarget),id=option.id||crypto.randomUUID()
+ const o:PricingOption={id,name:String(f.get('name')).trim(),...(id==='branches'?{limit:Number(f.get('limit')||0)}:{})}
  submit({...rates,options:option.id?options.map(x=>x.id===o.id?o:x):[...options,o]})
  }}>
  <label>Название опции<input autoFocus required name="name" maxLength={90} defaultValue={option.name}/></label>
+ {option.id==='branches'&&<label>Максимум активных филиалов (0 = без лимита)<input name="limit" type="number" min="0" max="10000" step="1" defaultValue={option.limit??0}/></label>}
  <p>{used.length?'Входит в тарифы: '+used.map(x=>x.name).join(', '):'Добавьте опцию в нужные тарифы через «Изменить».'}</p>
  {error&&<p role="alert">{error}</p>}<button className="primary wide" disabled={busy}>Сохранить опцию</button>
  {customOption&&<button type="button" className="wide danger" disabled={busy} onClick={deleteOption}><Trash2/>Удалить пользовательскую опцию</button>}

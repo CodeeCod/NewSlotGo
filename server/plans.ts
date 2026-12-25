@@ -30,9 +30,19 @@ const protectedOptionIds = new Set(['calendar','services','branches','reports','
 export function pricing():Pricing{
  return JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
 }
+export function optionLimit(account:number,option:string,c=pricing()):number{
+ return Math.max(0,Number(c.options.find(item=>item.id===option)?.limit)||0)
+}
+export function activeBranchCount(account:number):number{
+ const table=sql.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='branches'").get()
+ if(!table)return 1
+ const row=sql.prepare('SELECT COUNT(*) AS count,MAX(CASE WHEN id=0 THEN 1 ELSE 0 END) AS has_main FROM branches WHERE account=? AND active=1').get(account) as {count:number,has_main:number|null}
+ return Number(row.count)+(row.has_main?0:1)
+}
 export function assignedPlan(account:number,c=pricing()){
  const row=sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}|undefined
- return c.plans.find(p=>p.id===(row?.plan??'start'))!
+ const plan=c.plans.find(p=>p.id===(row?.plan??'start'))!
+ return {...plan,optionLimits:{branches:optionLimit(account,'branches',c)}}
 }
 export function assign(account:number,id:string){
  sql.prepare('INSERT OR REPLACE INTO subscriptions VALUES(?,?)').run(account,id)
@@ -52,7 +62,7 @@ export function activeEmployeeCount(account:number):number{
 const id=z.string().regex(/^[a-z0-9-]{1,50}$/)
 const title=z.string().trim().min(1)
 const schema=z.object({
- revision:z.number().int(),options:z.array(z.object({id,name:title.max(90)})).max(60),
+ revision:z.number().int(),options:z.array(z.object({id,name:title.max(90),limit:z.number().int().min(0).max(10000).optional()})).max(60),
  plans:z.array(z.object({id,name:title.max(40),price:z.number().int().min(0).max(9999999),
  description:z.string().trim().max(180),limit:z.number().int().min(0).max(10000),
  online:z.boolean(),status:z.enum(['active','soon','hidden']),options:z.array(id).max(60)})).min(1).max(30)
@@ -91,6 +101,11 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
    const organizations=sql.prepare("SELECT owners.id AS account,COALESCE(subscriptions.plan,'start') AS plan FROM owners LEFT JOIN subscriptions ON subscriptions.account=owners.id").all() as {account:number,plan:string}[]
    for(const organization of organizations){
     const target=c.plans.find(p=>p.id===organization.plan)
+    const branchLimit=target?.options.includes('branches')?Math.max(0,Number(c.options.find(option=>option.id==='branches')?.limit)||0):0
+    if(branchLimit){
+     const active=activeBranchCount(organization.account)
+     if(active>branchLimit)return {status:409 as const,message:'Нельзя уменьшить лимит филиалов: у организации № '+organization.account+' активно филиалов '+active+', новый лимит — '+branchLimit+'. Сначала отправьте лишние филиалы в архив.'}
+    }
     if(target?.limit){
      const active=activeEmployeeCount(organization.account)
      if(active>target.limit)return {status:409 as const,message:'Нельзя уменьшить лимит тарифа «'+target.name+'»: у организации № '+organization.account+' активно сотрудников '+active+', новый лимит — '+target.limit+'. Сначала сократите активную команду.'}
