@@ -805,6 +805,15 @@ export function createTelegramClientService(
     }
     const command = text.match(/^\/([a-z0-9_]+)/i)?.[1]?.toLowerCase() || 'unknown'
     logEvent('incoming', command, 'received', `Команда /${command} получена${callback?.id ? ' через inline-кнопку' : ''}`)
+    const teamCommand = ['today','tomorrow','week','stats','cancel','move','movehelp','confirm'].includes(command)
+    if (teamCommand) {
+      const linkedAccounts = db.prepare('SELECT DISTINCT account FROM telegram_team_links WHERE chat_id=?')
+        .all(String(chatId)) as { account: number }[]
+      if (linkedAccounts.some(link => !featureEnabled(link.account))) {
+        await trackedSendMessage(chatId!, 'Функции Telegram для вашей организации не входят в подключённый тариф. Обратитесь к владельцу или администратору SlotGo.', 'plan_restriction')
+        return
+      }
+    }
 
     if (command === 'help' || command === 'menu') {
       await sendMainMenu(chatId!)
