@@ -170,7 +170,7 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(currentPricing))
     const created = await api('/api/private/branches', { ...json(branch), headers })
     assert.equal(created.status, 200)
-    const lowered = { ...currentPricing, plans: [...currentPricing.plans,
+    const lowered = { ...currentPricing, plans: [...currentPricing.plans.map((plan: {id:string,optionLimits?:{branches?:number}}) => plan.id === 'branch-capped' ? { ...plan, optionLimits: { branches: 1 } } : plan),
       { id: 'start', name: 'Старт', price: 0, description: '', status: 'active', limit: 0, online: true, options: ['calendar', 'services'] },
       { id: 'professional', name: 'Профессиональный', price: 1990, description: '', status: 'active', limit: 0, online: true, options: ['calendar', 'services', 'branches'], optionLimits: { branches: 1 } },
     ] }
@@ -194,6 +194,11 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
   })
 
   await t.test('enforces the active employee limit, including archive restoration', async () => {
+    // Give this test an isolated, explicit plan instead of relying on the previous subtest cleanup.
+    setPlan({
+      id: 'employee-capped', name: 'С лимитом сотрудников', price: 0, description: '',
+      status: 'active', limit: 1, online: true, options: ['calendar', 'services'],
+    })
     const employee = {
       id: 0, name: 'Первый мастер', role: 'Мастер',
       days: [0, 1, 2, 3, 4, 5, 6], from: 540, to: 1200,
