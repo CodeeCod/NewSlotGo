@@ -118,6 +118,10 @@ test('owner registration, authentication, workspace and public booking flow', as
     const mail = await import('../server/mail');
     verificationUrl = mail.getLastVerificationLinkForTests();
     assert.ok(verificationUrl.includes('/api/account/email/verify?token='));
+    const mailBody = mail.getLastVerificationMailBodyForTests();
+    assert.ok(mailBody.includes('\n'), 'verification email must contain real line breaks');
+    assert.ok(!mailBody.includes('\\n'), 'verification email must not contain literal \\n sequences');
+    assert.ok(mailBody.split('\n').includes(verificationUrl), 'verification URL must be on its own line');
     // This flow exercises branch management; grant that capability in its fixture plan.
     const pricingRow = sql.prepare('SELECT document FROM pricing WHERE id=1').get() as { document: string };
     const pricing = JSON.parse(pricingRow.document);
