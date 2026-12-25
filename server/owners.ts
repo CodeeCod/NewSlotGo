@@ -8,7 +8,7 @@ import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Se
 import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
-import {notify,enqueueNotification} from './mail'
+import {notify,enqueueNotification,sendVerificationMail} from './mail'
 import {telegramRoutes} from './telegram'
 import {publicSite,avatarDir} from './config'
 import fs from 'node:fs/promises'
@@ -61,6 +61,15 @@ CREATE INDEX IF NOT EXISTS qr_analytics_period_idx ON qr_analytics_events(accoun
 CREATE TABLE IF NOT EXISTS qr_booking_attribution(account INTEGER NOT NULL,appointment_id INTEGER NOT NULL,source_type TEXT NOT NULL,source_id INTEGER NOT NULL DEFAULT 0,branch INTEGER,staff INTEGER,created INTEGER NOT NULL,PRIMARY KEY(account,appointment_id));`)
 for(const row of sql.prepare('SELECT id,details FROM appointments').all() as {id:number,details:string}[]){
  try{const details=JSON.parse(row.details) as {phone?:string};const normalized=details.phone?normalizePhone(details.phone):null;if(normalized&&normalized!==details.phone)sql.prepare('UPDATE appointments SET details=? WHERE id=?').run(JSON.stringify({...details,phone:normalized}),row.id)}catch{}
+}
+sql.exec(`CREATE TABLE IF NOT EXISTS owner_email_verifications(account INTEGER PRIMARY KEY,token_hash TEXT NOT NULL UNIQUE,expires INTEGER NOT NULL,last_sent INTEGER NOT NULL)`)
+const ownerColumns=sql.prepare('PRAGMA table_info(owners)').all() as {name:string}[]
+if(!ownerColumns.some(c=>c.name==='email_verified'))sql.exec('ALTER TABLE owners ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1')
+async function issueOwnerEmailVerification(account:number,email:string){
+ const token=randomBytes(32).toString('hex'),now=Date.now()
+ sql.prepare(`INSERT INTO owner_email_verifications(account,token_hash,expires,last_sent) VALUES(?,?,?,?) ON CONFLICT(account) DO UPDATE SET token_hash=excluded.token_hash,expires=excluded.expires,last_sent=excluded.last_sent`).run(account,digest(token),now+24*60*60*1000,now)
+ const origin=publicSite.url||'http://localhost'
+ await sendVerificationMail(email,origin+'/api/account/email/verify?token='+encodeURIComponent(token))
 }
 const ownerProfileColumns=[['yandex_login','TEXT'],['yandex_first_name','TEXT'],['yandex_last_name','TEXT'],['yandex_sex','TEXT'],['yandex_phone','TEXT'],['yandex_avatar','TEXT'],['yandex_email','TEXT']] as const
 const existingOwnerColumns=sql.prepare('PRAGMA table_info(owners)').all() as {name:string}[]
@@ -192,6 +201,25 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(result.status===201){telegram.notifyAppointment(id,appointment,'created');telegram.notifyTeamAppointment(id,appointment,'created');void telegram.drain()}
  res.status(result.status).json({...result.response,...(telegramLink?{telegramLink}:{})})
  })
+ app.get('/api/account/email/verify',(req,res)=>{
+  const token=typeof req.query.token==='string'?req.query.token:''
+  if(!/^[a-f0-9]{64}$/.test(token)){res.status(400).type('text').send('Некорректная ссылка подтверждения.');return}
+  const row=sql.prepare('SELECT account,expires FROM owner_email_verifications WHERE token_hash=?').get(digest(token)) as {account:number,expires:number}|undefined
+  if(!row||row.expires<=Date.now()){res.status(410).type('text').send('Ссылка подтверждения недействительна или устарела. Запросите новое письмо в SlotGo.');return}
+  sql.transaction(()=>{sql.prepare('UPDATE owners SET email_verified=1 WHERE id=?').run(row.account);sql.prepare('DELETE FROM owner_email_verifications WHERE account=?').run(row.account)})()
+  audit('Подтверждён email владельца','№ '+row.account)
+  res.status(200).type('html').send('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Email подтверждён · SlotGo</title><body style="font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px"><h1>Электронная почта подтверждена</h1><p>Теперь вы можете войти в кабинет SlotGo.</p><a href="/">Перейти в SlotGo</a></body></html>')
+ })
+ app.post('/api/account/email/resend',async(req,res)=>{
+  const parsed=z.object({email:z.string().trim().toLowerCase().email().max(200)}).safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Укажите корректный адрес электронной почты.');return}
+  const row=sql.prepare('SELECT id,email,email_verified FROM owners WHERE email=?').get(parsed.data.email) as {id:number,email:string,email_verified:number}|undefined
+  if(row&&!row.email_verified){
+   const previous=sql.prepare('SELECT last_sent FROM owner_email_verifications WHERE account=?').get(row.id) as {last_sent:number}|undefined
+   if(!previous||Date.now()-previous.last_sent>=60_000){try{await issueOwnerEmailVerification(row.id,row.email)}catch{res.status(503).send('Не удалось отправить письмо. Повторите попытку позже.');return}}
+  }
+  res.json({ok:true,message:'Если для этого адреса ожидается подтверждение, письмо будет отправлено.'})
+ })
  app.post('/api/account/password/request',async(req,res)=>{
   const parsed=z.object({email:z.string().trim().toLowerCase().email().max(200)}).safeParse(req.body)
   if(!parsed.success){res.status(400).send('Укажите корректный адрес электронной почты.');return}
@@ -218,7 +246,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
     const current=sql.prepare('SELECT provider_id,email,profile_json FROM yandex_registration_grants WHERE token=? AND expires>?').get(digest(grantToken),Date.now()) as {provider_id:string,email:string,profile_json:string}|undefined
     if(!current||current.provider_id!==grant.provider_id||current.email!==grant.email)throw new Error('grant-expired')
     if(sql.prepare('SELECT 1 FROM owners WHERE email=?').get(current.email))throw new Error('email-exists')
-    const created=sql.prepare('INSERT INTO owners(email,owner,company,biz,salt,pass) VALUES(?,?,?,?,?,?)').run(current.email,owner,company,biz,salt,pass)
+    const created=sql.prepare('INSERT INTO owners(email,owner,company,biz,salt,pass,email_verified) VALUES(?,?,?,?,?,?,1)').run(current.email,owner,company,biz,salt,pass)
     const id=Number(created.lastInsertRowid)
     sql.prepare('UPDATE owners SET yandex_login=?,yandex_first_name=?,yandex_last_name=?,yandex_sex=?,yandex_phone=?,yandex_avatar=?,yandex_email=? WHERE id=?').run(profile.login||null,profile.firstName||null,profile.lastName||null,profile.sex||null,profile.phone||null,profile.avatar||null,profile.email||current.email,id)
     startProfessionalTrial(id)
@@ -250,15 +278,21 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(reg){
  const {owner,company,biz}=registration.parse(req.body)
  const created=sql.transaction(()=>{
- const result=sql.prepare('INSERT OR IGNORE INTO owners(email,owner,company,biz,salt,pass) VALUES(?,?,?,?,?,?)').run(email,owner,company,biz,salt,pass)
+ const result=sql.prepare('INSERT OR IGNORE INTO owners(email,owner,company,biz,salt,pass,email_verified) VALUES(?,?,?,?,?,?,0)').run(email,owner,company,biz,salt,pass)
  if(result.changes)startProfessionalTrial(Number(result.lastInsertRowid))
  return result.changes
  })()
  if(!created){res.status(409).send('Эта почта уже зарегистрирована. Войдите в кабинет.');return}
  row=get()
  }else if(!row||!timingSafeEqual(pass,row.pass)){audit('Неудачный вход владельца',digest(email).slice(0,16));res.status(401).send('Неверная почта или пароль.');return}
+ if(!reg&&!row.email_verified){res.status(403).json({code:'EMAIL_NOT_VERIFIED',message:'Подтвердите электронную почту по ссылке из письма. Если письмо не пришло, запросите его повторно.'});return}
  if(access(row.id).blocked){audit('Заблокированная попытка входа владельца','№ '+row.id);res.status(403).send('Доступ приостановлен администратором.');return}
- if(reg)notify('register',row.id)
+ if(reg){
+  try{await issueOwnerEmailVerification(row.id,row.email)}catch{audit('Не удалось отправить письмо подтверждения email','№ '+row.id)}
+  notify('register',row.id)
+  res.json({verificationRequired:true,email:row.email,message:'Организация создана. Проверьте почту и перейдите по ссылке подтверждения. Ссылка действует 24 часа.'})
+  return
+ }
  const token=randomBytes(32).toString('hex')
  sql.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),row.id,Date.now()+12*3600000)
  audit('Вход владельца','№ '+row.id)
