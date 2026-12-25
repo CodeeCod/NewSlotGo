@@ -15,6 +15,7 @@ import {audit} from './admin'
 import {hasOption} from './plans'
 import {sendStaffInvitationMail} from './mail'
 import type {TelegramTeamService} from './telegram'
+import {hasOption} from './plans'
 
 sql.exec(`CREATE TABLE IF NOT EXISTS staff_avatars(account INTEGER NOT NULL,staff INTEGER NOT NULL,filename TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account,staff));
  CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
@@ -249,11 +250,13 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  })
  app.post('/api/staff/logout',(req,res)=>{sql.prepare('DELETE FROM staff_session WHERE key=?').run(hash(req.get('X-Slot')||''));res.json(true)})
  app.get('/api/staff/telegram',(req,res)=>{
+   if(!hasOption(user.account,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
   if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
   res.json(telegram.getTeamSettings(user.account,'staff',user.staff))
  })
  app.post('/api/staff/telegram',(req,res)=>{
+   if(!hasOption(user.account,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
   const parsed=z.object({enabled:z.boolean()}).safeParse(req.body)
   if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
@@ -261,6 +264,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   res.json(telegram.saveTeamSettings(user.account,'staff',user.staff,parsed.data.enabled))
  })
  app.post('/api/staff/telegram/link',(req,res)=>{
+   if(!hasOption(user.account,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
   if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
   const link=telegram.issueTeamLink(user.account,'staff',user.staff)
