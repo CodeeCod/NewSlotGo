@@ -122,6 +122,18 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.ok(mailBody.includes('\n'), 'verification email must contain real line breaks');
     assert.ok(!mailBody.includes('\\n'), 'verification email must not contain literal \\n sequences');
     assert.ok(mailBody.split('\n').includes(verificationUrl), 'verification URL must be on its own line');
+    await mail.sendRecoveryMail(email, 'https://slotgo.ru/?recover=owner&token=recovery-test');
+    const recoveryMail = mail.getLastTestMailForTests();
+    assert.ok(recoveryMail);
+    assert.ok(recoveryMail.text.includes('\n'));
+    assert.ok(!recoveryMail.text.includes('\\n'));
+    assert.ok(recoveryMail.text.split('\n').includes('https://slotgo.ru/?recover=owner&token=recovery-test'));
+    await mail.sendStaffInvitationMail(email, 'Тестовая организация', 'Тестовый сотрудник', 'INVITE-123');
+    const invitationMail = mail.getLastTestMailForTests();
+    assert.ok(invitationMail);
+    assert.ok(invitationMail.text.includes('\n'));
+    assert.ok(!invitationMail.text.includes('\\n'));
+    assert.ok(invitationMail.text.includes('INVITE-123'));
     // This flow exercises branch management; grant that capability in its fixture plan.
     const pricingRow = sql.prepare('SELECT document FROM pricing WHERE id=1').get() as { document: string };
     const pricing = JSON.parse(pricingRow.document);
