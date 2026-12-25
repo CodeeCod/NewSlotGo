@@ -9,6 +9,9 @@ import { createServer } from 'node:http'
 const directory=await mkdtemp(join(tmpdir(),'newslotgo-account-deletion-'))
 process.env.SLOTGO_DB=join(directory,'account-deletion.sqlite')
 process.env.NODE_ENV='test'
+process.env.SUPERADMIN_LOGIN='admin@example.test'
+process.env.SUPERADMIN_PASSWORD='Admin-test-password-2026'
+process.env.SUPERADMIN_URL='/control.html'
 
 const {registerRoutes}=await import('../server/routes')
 const {sql}=await import('../server/storage')
@@ -20,6 +23,7 @@ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
 const address=server.address()
 assert.ok(address&&typeof address!=='string')
 const base=`http://127.0.0.1:${address.port}`
+const digest=(value:string)=>import('node:crypto').then(({createHash})=>createHash('sha256').update(value).digest('hex'))
 
 async function api(path:string,body?:unknown,token=''){
  const response=await fetch(base+'/api/'+path,{
@@ -99,4 +103,50 @@ test('successful owner deletion removes workspace data and revokes the active se
  assert.equal(oldSession.status,401)
  const secondAttempt=await api('private/delete-account',{company,password:'Owner-delete-test-password-2026'},owner.token)
  assert.equal(secondAttempt.status,401)
+})
+
+test('owner deletion is blocked during superadmin impersonation',async()=>{
+ const email='owner-delete-impersonation@example.test'
+ const owner=await registerOwner(email,'Организация в имперсонации')
+ const ownerRow=sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as {id:number}
+ const adminLogin=await api('platform/access',{entry:base+'/control.html',email:'admin@example.test',password:'Admin-test-password-2026'})
+ assert.equal(adminLogin.status,200)
+ const admin=(await json(adminLogin)).token as string
+ const started=await api('admin/impersonate',{account:ownerRow.id},admin)
+ assert.equal(started.status,200)
+ const impersonation=(await json(started)).token as string
+
+ const denied=await api('private/delete-account',{company:'Организация в имперсонации',password:'Owner-delete-test-password-2026'},impersonation)
+ assert.equal(denied.status,403)
+ assert.ok(sql.prepare('SELECT 1 FROM owners WHERE id=?').get(ownerRow.id))
+})
+
+test('Yandex ID deletion proof must match the linked provider account and is single-use',async()=>{
+ const email='owner-delete-yandex@example.test'
+ const company='Организация с Yandex ID'
+ const owner=await registerOwner(email,company)
+ const ownerRow=sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as {id:number}
+ sql.prepare("INSERT INTO yandex_accounts(provider_id,role,account,staff,email,linked) VALUES(?,'owner',?,NULL,?,?)")
+  .run('provider-owner-123',ownerRow.id,email,Date.now())
+
+ const expired='expired-yandex-delete-proof-token-2026'
+ sql.prepare('INSERT INTO yandex_delete_grants(token,provider_id,account,expires) VALUES(?,?,?,?)')
+  .run(await digest(expired),'provider-owner-123',ownerRow.id,Date.now()-1)
+ const expiredResult=await api('private/delete-account',{company,proof:expired},owner.token)
+ assert.equal(expiredResult.status,403)
+
+ const mismatched='mismatched-yandex-delete-proof-token-2026'
+ sql.prepare('INSERT INTO yandex_delete_grants(token,provider_id,account,expires) VALUES(?,?,?,?)')
+  .run(await digest(mismatched),'different-provider-id',ownerRow.id,Date.now()+60_000)
+ const mismatchResult=await api('private/delete-account',{company,proof:mismatched},owner.token)
+ assert.equal(mismatchResult.status,403)
+ assert.ok(sql.prepare('SELECT 1 FROM owners WHERE id=?').get(ownerRow.id))
+
+ const valid='valid-yandex-delete-proof-token-2026'
+ sql.prepare('INSERT INTO yandex_delete_grants(token,provider_id,account,expires) VALUES(?,?,?,?)')
+  .run(await digest(valid),'provider-owner-123',ownerRow.id,Date.now()+60_000)
+ const deleted=await api('private/delete-account',{company,proof:valid},owner.token)
+ assert.equal(deleted.status,200)
+ assert.equal(sql.prepare('SELECT 1 FROM owners WHERE id=?').get(ownerRow.id),undefined)
+ assert.equal(sql.prepare('SELECT 1 FROM yandex_delete_grants WHERE token=?').get(await digest(valid)),undefined)
 })
