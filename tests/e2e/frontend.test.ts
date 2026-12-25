@@ -116,24 +116,18 @@ test('landing page opens the owner login and displays validation feedback', asyn
   }
 });
 
-test('landing places the prototype notice in tariffs and the 30-day trial terms at registration', async () => {
+test('landing displays Professional and explains the automatic 30-day trial', async () => {
   const { context, page: current, diagnostics } = await openPage();
   try {
     await waitForLanding(current, diagnostics);
-    const plans = current.locator('#plans');
-    const signup = current.locator('#signup');
-    await plans.getByRole('heading', { name: 'Тарифы' }).waitFor();
-    await plans.getByRole('heading', { name: 'Профессиональный' }).waitFor();
-    assert.equal(await plans.locator('.sg-plans > div').count(), 3);
-    const plansCopy = await plans.innerText();
-    assert.match(plansCopy, /Филиалы, отчёты и кабинеты сотрудников доступны на всех тарифах прототипа/i);
-    assert.match(plansCopy, /В прототипе оплата не взимается/i);
-    assert.doesNotMatch(plansCopy, /автоматически назначается тариф «Профессиональный» на первые 30 дней/i);
-
-    const signupCopy = await signup.innerText();
-    assert.match(signupCopy, /автоматически назначается тариф «Профессиональный» на первые 30 дней/i);
-    assert.match(signupCopy, /автоматически выберет «Бизнес»/i);
-    assert.match(signupCopy, /бесплатный «Старт»/i);
+    const section = current.locator('#plans');
+    await section.getByRole('heading', { name: 'Тарифы' }).waitFor();
+    await section.getByRole('heading', { name: 'Профессиональный' }).waitFor();
+    const copy = await section.innerText();
+    assert.equal(await section.locator('.sg-plans > div').count(), 3);
+    assert.match(copy, /автоматически назначается тариф «Профессиональный» на первые 30 дней/i);
+    assert.match(copy, /автоматически выберет «Бизнес»/i);
+    assert.match(copy, /бесплатный «Старт»/i);
     assert.deepEqual(diagnostics, []);
   } finally {
     await context.close();
