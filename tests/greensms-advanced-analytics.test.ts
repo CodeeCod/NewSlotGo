@@ -54,7 +54,8 @@ test('GreenSMS advanced analytics compares channels, confirmed delivery cost and
     const owner = call('/api/private/greensms/advanced-analytics', 21, '30')
     assert.equal(owner.status, 200)
     assert.equal(owner.body.total, 7)
-    assert.equal(owner.body.byChannel.find((row: any) => row.channel === 'sms').deliveryRate, 33.3)
+    assert.equal(owner.body.byChannel.find((row: any) => row.channel === 'sms').deliveryRate, 50)
+    // Unknown delivery results are unresolved, not final outcomes, and stay outside the delivery-rate denominator.
     const whatsapp = owner.body.byChannel.find((row: any) => row.channel === 'whatsapp')
     assert.equal(whatsapp.delivered, 2)
     assert.equal(whatsapp.costs[0].costMinor, 200)
