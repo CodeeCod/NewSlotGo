@@ -275,7 +275,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.getGreenSmsAnalytics(null, 30).total, accountSevenStats.total + accountEightStats.total)
 
     // The monthly budget guard blocks subsequent sends after provider-confirmed costs reach the limit.
-    db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status='queued'").run()
+    db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status IN ('queued','accepted')").run()
     db.prepare("UPDATE greensms_outbox SET provider_cost_minor=100,provider_cost_currency='RUB',provider_cost_source='provider_response' WHERE id=?").run(otherJob.id)
     db.prepare("INSERT INTO greensms_cost_settings(account,monthly_limit_minor,currency,warning_percent,updated_at) VALUES(8,100,'RUB',80,?)")
       .run(Date.now())
