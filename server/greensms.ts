@@ -96,7 +96,7 @@ export async function sendGreenSmsTest(
     }
   } catch (error) {
     const details = error as Error & { httpStatus?: number }
-    const definitiveRejection = typeof details.httpStatus === 'number' && details.httpStatus !== 408
+    const definitiveRejection = [400, 401, 402, 403, 422, 429].includes(details.httpStatus || 0)
     sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='sending'")
       .run(definitiveRejection ? 'failed' : 'unknown',
         (error instanceof Error ? error.message : 'Не удалось подтвердить результат тестовой отправки').slice(0, 240),
