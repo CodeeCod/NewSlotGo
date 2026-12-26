@@ -259,7 +259,7 @@ export function queueGreenSms(
       if (!hasChannelConsent(account, phone, 'vk') || !channelSettings.vkSender || message.trim().length > 2048) return false
       sender = channelSettings.vkSender
       queuedMessage = message.trim()
-      channelOptions = { recipientConsentConfirmed: true, providerApprovedTemplateRequired: true }
+      channelOptions = { recipientConsentConfirmed: true }
     }
     const now = Date.now()
     const result = sql.prepare(
