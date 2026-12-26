@@ -334,7 +334,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
           ? await greenSmsRequest(token, '/sms/status', { id: accepted.provider_request_id }, 'GET')
           : await getGreenSmsChannelStatus(token, channel as GreenSmsChannel, accepted.provider_request_id)
         const code = Number(status.status_code)
-        const mapped = code === 1 ? 'delivered' : code === 2 ? 'undelivered' : code === 16 || code === 34 ? 'failed' : 'accepted'
+        const mapped = code === 1 || (channel === 'vk' && code === 3) ? 'delivered' : code === 2 ? 'undelivered' : code === 16 || code === 34 ? 'failed' : 'accepted'
         const detail = mapped === 'undelivered' || mapped === 'failed'
           ? (typeof status.status === 'string' ? status.status.slice(0, 180) : null)
           : null
