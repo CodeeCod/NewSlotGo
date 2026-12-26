@@ -59,9 +59,57 @@ function TestSmsForm({ phone, setPhone, message, setMessage, onSend, busy }: {
   </div>
 }
 
+
+function GreenSmsAnalytics({ data, days, onDaysChange }: {
+  data: any
+  days: 7 | 30 | 90
+  onDaysChange: (value: 7 | 30 | 90) => void
+}) {
+  if (!data) return <section><h3>Статистика GreenSMS</h3><p>Загрузка аналитики…</p></section>
+  const labels: Record<string, string> = {
+    queued: 'В очереди', sending: 'Отправляется', accepted: 'Принято провайдером',
+    delivered: 'Доставлено', undelivered: 'Не доставлено', failed: 'Ошибка',
+    unknown: 'Требует проверки', cancelled: 'Отменено',
+  }
+  const eventLabels: Record<string, string> = {
+    created: 'Новая запись', changed: 'Изменение записи', cancelled: 'Отмена записи',
+    reminder24h: 'Напоминание за 24 часа', reminder2h: 'Напоминание за 2 часа',
+  }
+  return <section className="greenSmsAnalytics">
+    <div className="settingsHeading"><div><h3>Статистика GreenSMS</h3><p>Сводка по сообщениям, созданным за выбранный период. Статус доставки обновляется по ответам GreenSMS.</p></div>
+      <label>Период<select value={days} onChange={e => onDaysChange(Number(e.target.value) as 7 | 30 | 90)}>
+        <option value={7}>7 дней</option><option value={30}>30 дней</option><option value={90}>90 дней</option>
+      </select></label>
+    </div>
+    <div className="greenSmsMetricGrid">
+      <p><strong>{data.total}</strong><span>Всего сообщений</span></p>
+      <p><strong>{data.statuses.delivered}</strong><span>Доставлено</span></p>
+      <p><strong>{data.delivery.rate === null ? '—' : data.delivery.rate + '%'}</strong><span>Успешная доставка среди проверенных</span></p>
+      <p><strong>{data.statuses.failed + data.statuses.undelivered}</strong><span>Ошибки и недоставка</span></p>
+    </div>
+    <h4>Текущие статусы</h4>
+    <div className="tableWrap"><table><tbody>{Object.entries(labels).map(([key, label]) =>
+      <tr key={key}><th>{label}</th><td>{data.statuses[key] || 0}</td></tr>)}</tbody></table></div>
+    <h4>По событиям</h4>
+    {data.events.length ? <div className="tableWrap"><table><thead><tr><th>Событие</th><th>Всего</th><th>Доставлено</th><th>Ошибки</th></tr></thead><tbody>
+      {data.events.map((row: any) => <tr key={row.eventType}><td>{eventLabels[row.eventType] || row.eventType}</td><td>{row.total}</td><td>{row.delivered}</td><td>{row.failed}</td></tr>)}
+    </tbody></table></div> : <p>За этот период сообщений нет.</p>}
+    <h4>Источники оплаты</h4>
+    {data.accounts.length ? <div className="tableWrap"><table><thead><tr><th>Источник</th><th>Сообщений</th></tr></thead><tbody>
+      {data.accounts.map((row: any) => <tr key={row.scope}><td>{row.scope === 'platform' ? 'Общий аккаунт SlotGo' : 'Аккаунт организации'}</td><td>{row.total}</td></tr>)}
+    </tbody></table></div> : <p>За этот период сообщений нет.</p>}
+    <h4>Динамика по дням</h4>
+    <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Всего</th><th>Доставлено</th><th>Ошибки</th></tr></thead><tbody>
+      {data.daily.slice(-14).map((row: any) => <tr key={row.day}><td>{new Date(row.day + 'T00:00:00').toLocaleDateString('ru-RU')}</td><td>{row.total}</td><td>{row.delivered}</td><td>{row.failed}</td></tr>)}
+    </tbody></table></div>
+  </section>
+}
+
 export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [config, setConfig] = useState<any>(null)
   const [messages, setMessages] = useState<any[]>([])
+  const [analytics, setAnalytics] = useState<any>(null)
+  const [days, setDays] = useState<7 | 30 | 90>(30)
   const [apiToken, setApiToken] = useState('')
   const [sender, setSender] = useState('')
   const [enabled, setEnabled] = useState(false)
@@ -71,10 +119,10 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   async function load() {
-    const [value, history] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token)])
-    setMessages(history.rows || []); setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled)
+    const [value, history, stats] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token)])
+    setMessages(history.rows || []); setAnalytics(stats); setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled)
   }
-  useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token])
+  useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token, days])
   async function action(kind: 'save' | 'test' | 'testSend') {
     setBusy(true); setError(''); setNotice('')
     try {
@@ -104,6 +152,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <button className="primary wide" disabled={busy} onClick={() => action('save')}>{busy ? 'Выполняется…' : 'Сохранить настройки'}</button>
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
       <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/>
+      <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
       <h3>Последние SMS</h3>
       {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
@@ -119,6 +168,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
 export function GreenSmsSettings({ token }: { token: string }) {
   const [settings, setSettings] = useState<any>(null)
   const [messages, setMessages] = useState<any[]>([])
+  const [analytics, setAnalytics] = useState<any>(null)
+  const [days, setDays] = useState<7 | 30 | 90>(30)
   const [apiToken, setApiToken] = useState('')
   const [mode, setMode] = useState<'platform' | 'organization' | 'disabled'>('platform')
   const [sender, setSender] = useState('')
@@ -129,11 +180,11 @@ export function GreenSmsSettings({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   async function load() {
-    const [value, history] = await Promise.all([request('private/greensms', token), request('private/greensms/messages', token)])
-    setMessages(history.rows || []); setSettings(value); setMode(value.mode); setSender(value.sender || '')
+    const [value, history, stats] = await Promise.all([request('private/greensms', token), request('private/greensms/messages', token), request('private/greensms/analytics?days=' + days, token)])
+    setMessages(history.rows || []); setAnalytics(stats); setSettings(value); setMode(value.mode); setSender(value.sender || '')
     setEvents({ ...DEFAULT_EVENTS, ...(value.events || {}) })
   }
-  useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить настройки GreenSMS.')) }, [token])
+  useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить настройки GreenSMS.')) }, [token, days])
   async function save(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('')
     try {
@@ -179,6 +230,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
     </form>
     <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy}/>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+    <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
     <h3>Последние SMS организации</h3>
     {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
   </article>
