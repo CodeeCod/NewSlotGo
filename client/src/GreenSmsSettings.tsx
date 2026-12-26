@@ -113,6 +113,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [config, setConfig] = useState<any>(null)
   const [messages, setMessages] = useState<any[]>([])
   const [analytics, setAnalytics] = useState<any>(null)
+  const [costAnalytics, setCostAnalytics] = useState<any>(null)
   const [days, setDays] = useState<7 | 30 | 90>(30)
   const [apiToken, setApiToken] = useState('')
   const [sender, setSender] = useState('')
@@ -124,8 +125,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   async function load() {
-    const [value, history, stats, channels] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token)])
-    setMessages(history.rows || []); setAnalytics(stats); setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability(channels)
+    const [value, history, stats, channels, costs] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token)])
+    setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability(channels)
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token, days])
   async function action(kind: 'save' | 'test' | 'testSend') {
@@ -167,6 +168,25 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
       <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/>
       <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
+      <section className="greenSmsAnalytics">
+        <h3>Контроль расходов GreenSMS</h3>
+        <p>Показываются только суммы, явно возвращённые GreenSMS вместе с валютой. Неподтверждённая стоимость не оценивается по прайс-листам.</p>
+        <div className="greenSmsMetricGrid">
+          <p><strong>{costAnalytics?.pricedMessages ?? '—'}</strong><span>Сообщений с подтверждённой стоимостью</span></p>
+          <p><strong>{costAnalytics?.unconfirmedMessages ?? '—'}</strong><span>Стоимость не подтверждена</span></p>
+        </div>
+        <h4>Суммы по валютам</h4>
+        {costAnalytics?.currencies?.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Сообщений</th><th>Сумма</th></tr></thead><tbody>
+          {costAnalytics.currencies.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{row.messages}</td><td>{(row.amountMinor / 100).toFixed(2)}</td></tr>)}
+        </tbody></table></div> : <p>Подтверждённых списаний в этом периоде пока нет.</p>}
+        <h4>По каналам и организациям</h4>
+        {costAnalytics?.byChannel?.length ? <div className="tableWrap"><table><thead><tr><th>Канал</th><th>Валюта</th><th>Сообщений</th><th>Сумма</th><th>Без стоимости</th></tr></thead><tbody>
+          {costAnalytics.byChannel.map((row: any, i: number) => <tr key={row.channel + ':' + row.currency + ':' + i}><td>{row.channel}</td><td>{row.currency || '—'}</td><td>{row.messages}</td><td>{row.amountMinor === null ? '—' : (row.amountMinor / 100).toFixed(2)}</td><td>{row.unconfirmed}</td></tr>)}
+        </tbody></table></div> : <p>Нет данных по каналам.</p>}
+        {costAnalytics?.byAccount?.length ? <div className="tableWrap"><table><thead><tr><th>Организация</th><th>Плательщик</th><th>Валюта</th><th>Сообщений</th><th>Сумма</th></tr></thead><tbody>
+          {costAnalytics.byAccount.map((row: any, i: number) => <tr key={row.account + ':' + row.currency + ':' + i}><td>№ {row.account}</td><td>{row.account_scope === 'platform' ? 'SlotGo' : 'Организация'}</td><td>{row.currency || '—'}</td><td>{row.messages}</td><td>{row.amountMinor === null ? '—' : (row.amountMinor / 100).toFixed(2)}</td></tr>)}
+        </tbody></table></div> : null}
+      </section>
       <h3>Последние сообщения</h3>
       {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
@@ -188,6 +208,11 @@ export function GreenSmsSettings({ token }: { token: string }) {
   const [settings, setSettings] = useState<any>(null)
   const [messages, setMessages] = useState<any[]>([])
   const [analytics, setAnalytics] = useState<any>(null)
+  const [costAnalytics, setCostAnalytics] = useState<any>(null)
+  const [costSettings, setCostSettings] = useState<any>({ monthlyLimitMinor: null, currency: 'RUB', warningPercent: 80 })
+  const [budgetInput, setBudgetInput] = useState('')
+  const [budgetCurrency, setBudgetCurrency] = useState('RUB')
+  const [warningPercent, setWarningPercent] = useState(80)
   const [days, setDays] = useState<7 | 30 | 90>(30)
   const [apiToken, setApiToken] = useState('')
   const [mode, setMode] = useState<'platform' | 'organization' | 'disabled'>('platform')
@@ -202,8 +227,8 @@ export function GreenSmsSettings({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   async function load() {
-    const [value, history, stats] = await Promise.all([request('private/greensms', token), request('private/greensms/messages', token), request('private/greensms/analytics?days=' + days, token)])
-    setMessages(history.rows || []); setAnalytics(stats); setSettings(value); setMode(value.mode); setSender(value.sender || '')
+    const [value, history, stats, costs, budget] = await Promise.all([request('private/greensms', token), request('private/greensms/messages', token), request('private/greensms/analytics?days=' + days, token), request('private/greensms/costs?days=' + days, token), request('private/greensms/cost-settings', token)])
+    setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setCostSettings(budget); setBudgetInput(budget.monthlyLimitMinor === null ? '' : String(budget.monthlyLimitMinor / 100)); setBudgetCurrency(budget.currency || 'RUB'); setWarningPercent(budget.warningPercent || 80); setSettings(value); setMode(value.mode); setSender(value.sender || '')
     setEvents({ ...DEFAULT_EVENTS, ...(value.events || {}) })
     if (value.planAvailable) setChannels(await request('private/greensms/channels', token))
   }
@@ -231,6 +256,16 @@ export function GreenSmsSettings({ token }: { token: string }) {
       const result = await request('private/greensms/test-send', token, { phone: testPhone, message: testMessage })
       setNotice('Тестовое SMS принято GreenSMS. Получатель: ' + result.recipient + '. ID: ' + result.requestId)
     } catch (e: any) { setError(e.message || 'Не удалось отправить тестовое SMS.') }
+    finally { setBusy(false) }
+  }
+  async function saveCostSettings() {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const monthlyLimitMinor = budgetInput.trim() === '' ? null : Math.round(Number(budgetInput) * 100)
+      if (monthlyLimitMinor !== null && (!Number.isSafeInteger(monthlyLimitMinor) || monthlyLimitMinor < 0)) throw new Error('Укажите корректный месячный лимит.')
+      const result = await request('private/greensms/cost-settings', token, { monthlyLimitMinor, currency: budgetCurrency, warningPercent })
+      setCostSettings(result); setNotice('Лимит расходов сохранён.'); await load()
+    } catch (e: any) { setError(e.message || 'Не удалось сохранить лимит расходов.') }
     finally { setBusy(false) }
   }
   async function saveChannels() {
@@ -322,6 +357,24 @@ export function GreenSmsSettings({ token }: { token: string }) {
     <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy}/>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
+    <section className="greenSmsAnalytics">
+      <h3>Расходы GreenSMS</h3>
+      <p>Учтены только суммы, явно возвращённые GreenSMS вместе с валютой. Если цена не пришла от провайдера, она отмечается как неподтверждённая.</p>
+      <div className="greenSmsMetricGrid">
+        <p><strong>{costAnalytics?.pricedMessages ?? '—'}</strong><span>Сообщений с подтверждённой стоимостью</span></p>
+        <p><strong>{costAnalytics?.unconfirmedMessages ?? '—'}</strong><span>Стоимость не подтверждена</span></p>
+      </div>
+      {costAnalytics?.currencies?.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Сообщений</th><th>Сумма</th></tr></thead><tbody>
+        {costAnalytics.currencies.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{row.messages}</td><td>{(row.amountMinor / 100).toFixed(2)}</td></tr>)}
+      </tbody></table></div> : <p>Подтверждённых сумм пока нет.</p>}
+      <h4>Месячный бюджет</h4>
+      <p>Текущие подтверждённые расходы: {(costSettings.monthSpentMinor / 100).toFixed(2)} {costSettings.currency}. Лимит не блокирует отправку автоматически.</p>
+      {costSettings.usagePercent !== null && <p>{costSettings.usagePercent}% от лимита. {costSettings.warningReached ? 'Достигнут порог предупреждения.' : 'Порог предупреждения ещё не достигнут.'}</p>}
+      <label>Месячный лимит ({budgetCurrency})<input type="number" min="0" step="0.01" value={budgetInput} onChange={e => setBudgetInput(e.target.value)} placeholder="Пусто — без лимита"/></label>
+      <label>Валюта лимита<input value={budgetCurrency} maxLength={3} onChange={e => setBudgetCurrency(e.target.value.toUpperCase())} placeholder="RUB"/></label>
+      <label>Порог предупреждения, %<input type="number" min="1" max="100" step="1" value={warningPercent} onChange={e => setWarningPercent(Number(e.target.value))}/></label>
+      <button type="button" className="border wide" disabled={busy} onClick={saveCostSettings}>Сохранить бюджет</button>
+    </section>
     <h3>Последние сообщения организации</h3>
     {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
   </article>
