@@ -148,16 +148,16 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const otherJob = db.prepare("SELECT * FROM greensms_outbox WHERE account=8").get() as any
     assert.equal(otherJob.account_scope, 'platform')
     assert.equal(secrets.decryptPlatformSecret(otherJob.secret_snapshot), 'platform-secret')
+    db.prepare("UPDATE greensms_organization_settings SET mode='disabled' WHERE account=7").run()
+    assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-cancelled', '79990000000', 'Отмена'), false)
+    db.prepare("UPDATE greensms_organization_settings SET mode='organization',secret='' WHERE account=7").run()
+    assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-no-secret', '79990000000', 'Отмена'), false)
     const restricted = plans.pricing()
     const restrictedProfessional = restricted.plans.find((plan: any) => plan.id === 'professional')!
     restrictedProfessional.options = restrictedProfessional.options.filter((option: string) => option !== 'sms')
     db.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(restricted))
     assert.equal(green.queueGreenSms(8, 'changed', 'booking-8-no-sms', '79990000001', 'Нет опции'), false)
 
-    db.prepare("UPDATE greensms_organization_settings SET mode='disabled' WHERE account=7").run()
-    assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-cancelled', '79990000000', 'Отмена'), false)
-    db.prepare("UPDATE greensms_organization_settings SET mode='organization',secret='' WHERE account=7").run()
-    assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-no-secret', '79990000000', 'Отмена'), false)
   } finally {
     globalThis.fetch = originalFetch
     if (db && db.open) db.close()
