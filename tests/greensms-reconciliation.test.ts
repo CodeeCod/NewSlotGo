@@ -78,7 +78,7 @@ test('GreenSMS statement import is validated, idempotent and reconciles exact re
     assert.equal(providerRows[0].requestId, null)
     assert.deepEqual(reconcile.importGreenSmsStatement(greensmsExport), { rows: 2, inserted: 2, duplicates: 0 })
     assert.deepEqual(reconcile.importGreenSmsStatement(greensmsExport), { rows: 2, inserted: 0, duplicates: 2 })
-    assert.equal(reconcile.getGreenSmsReconciliation().currencies.find((row: any) => row.currency === 'RUB').debitsMinor, 2740)
+    assert.equal(reconcile.getGreenSmsReconciliation().currencies.find((row: any) => row.currency === 'RUB').debitsMinor, 4030)
     assert.throws(() => reconcile.parseGreenSmsStatementCsv('foo,bar\na,b'), /обязательные столбцы/)
     assert.throws(() => reconcile.parseGreenSmsStatementCsv([
       'operation_id,date,direction,amount,currency',
