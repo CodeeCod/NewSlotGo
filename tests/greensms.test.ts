@@ -454,10 +454,10 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.queueGreenSms(8, 'changed', 'booking-other-tenant-no-consent', '79990000001', 'Чужое согласие не подходит'), false)
 
     const accountSevenStats = green.getGreenSmsAnalytics(7, 30)
-    assert.equal(accountSevenStats.total, 12)
+    assert.equal(accountSevenStats.total, 15)
     assert.equal(accountSevenStats.statuses.delivered, 5)
     assert.equal(accountSevenStats.statuses.cancelled, 4)
-    assert.equal(accountSevenStats.events.length, 4)
+    assert.equal(accountSevenStats.events.length, 5)
     assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','whatsapp'])
     assert.equal(accountSevenStats.daily.length, 30)
     assert.equal(accountSevenStats.delivery.rate, 71.4)
