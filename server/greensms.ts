@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
-import { checkGreenSmsAccount, greenSmsRequest } from './greensms-api'
+import { checkGreenSmsAccount, getGreenSmsAccountOverview, greenSmsRequest } from './greensms-api'
 import { getGreenSmsReconciliation, importGreenSmsStatement, recordGreenSmsBalanceSnapshot } from './greensms-reconciliation'
 import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChannel } from './greensms-channels'
 
@@ -812,8 +812,38 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     res.status(200).json({ success: true })
   })
   if (process.env.NODE_ENV !== 'test') startGreenSmsWorker()
+  app.get('/api/admin/greensms/account-info', async (_req, res) => {
+    const saved = readPlatform()
+    if (!saved?.secret) { res.status(409).json({ error: 'Сначала сохраните API Token общего аккаунта GreenSMS.' }); return }
+    try {
+      const overview = await getGreenSmsAccountOverview(decryptPlatformSecret(saved.secret))
+      const balance = overview.balance?.ok ? overview.balance.data : null
+      if (balance && (typeof balance.balance === 'number' || typeof balance.balance === 'string')) {
+        recordGreenSmsBalanceSnapshot(String(balance.balance), typeof balance.currency === 'string' ? balance.currency.toUpperCase() : null)
+      }
+      res.json({ checkedAt: new Date().toISOString(), ...overview })
+    } catch (error) {
+      res.status(502).json({ error: error instanceof Error ? error.message : 'Не удалось получить сведения аккаунта GreenSMS.' })
+    }
+  })
   app.get('/api/admin/greensms/reliability', (_req, res) => {
     res.json(getGreenSmsReliability(null))
+  })
+  app.get('/api/private/greensms/account-info', async (_req, res) => {
+    const account = Number(res.locals.id)
+    if (!hasOption(account, 'sms')) { res.status(403).json({ error: 'GreenSMS не входит в ваш тариф.' }); return }
+    const resolved = resolveGreenSmsAccount(account)
+    if (!resolved.available) { res.status(409).json({ error: 'Выбранный аккаунт GreenSMS недоступен.' }); return }
+    try {
+      const overview = await getGreenSmsAccountOverview(resolved.token)
+      const balance = overview.balance?.ok ? overview.balance.data : null
+      if (balance && (typeof balance.balance === 'number' || typeof balance.balance === 'string')) {
+        recordGreenSmsBalanceSnapshot(String(balance.balance), typeof balance.currency === 'string' ? balance.currency.toUpperCase() : null)
+      }
+      res.json({ checkedAt: new Date().toISOString(), mode: resolved.scope, ...overview })
+    } catch (error) {
+      res.status(502).json({ error: error instanceof Error ? error.message : 'Не удалось получить сведения аккаунта GreenSMS.' })
+    }
   })
   app.get('/api/private/greensms/reliability', (_req, res) => {
     res.json(getGreenSmsReliability(Number(res.locals.id)))
