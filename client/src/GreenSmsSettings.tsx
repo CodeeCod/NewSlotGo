@@ -598,7 +598,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       </nav>}
       {isServicePage && <section className="greenSmsServiceOverview" hidden={currentServiceTab !== 'overview'} data-testid="greensms-service-overview">
         <div className="greenSmsMetricGrid">
-          <p><strong>{activeSection === 'sms' ? messages.filter(row => (row.channel || 'sms') === 'sms').length : activeSection === 'viber' || activeSection === 'whatsapp' ? messages.filter(row => row.channel === activeSection).length : '—'}</strong><span>Операций в истории</span></p>
+          <p><strong>{activeSection === 'sms' ? messages.filter(row => (row.channel || 'sms') === 'sms').length : activeSection === 'viber' || activeSection === 'whatsapp' ? messages.filter(row => row.channel === activeSection).length : '—'}</strong><span>{['sms', 'viber', 'whatsapp'].includes(activeSection) ? 'Сообщений в истории' : 'История доступна во вкладке «История»'}</span></p>
           <p><strong>{activeSection === 'sms' ? (enabled ? 'Включён' : 'Отключён') : activeSection === 'viber' ? (channelAvailability.viberEnabled ? 'Разрешён' : 'Отключён') : activeSection === 'whatsapp' ? (channelAvailability.whatsappEnabled ? 'Разрешён' : 'Отключён') : activeSection === 'calls' ? (channelAvailability.callPasswordEnabled ? 'Разрешён' : 'Отключён') : activeSection === 'incoming' ? (channelAvailability.incomingCallEnabled ? 'Разрешён' : 'Отключён') : (channelAvailability.hlrEnabled ? 'Разрешён' : 'Отключён')}</strong><span>Доступность сервиса</span></p>
           <p><strong>{enabled ? 'SlotGo' : '—'}</strong><span>Общий аккаунт</span></p>
         </div>
@@ -779,14 +779,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
     </div>
     <div id="greensms-settings" className="greenSmsAdminSettings" hidden={activeSection !== 'settings'}>
       <h2>Настройки и доступность сервисов</h2>
-      <section className="greenSmsSection"><h3>Сервисы общего аккаунта</h3>
-      <p>Включайте только те сервисы GreenSMS, которые действительно используются. Отключение блокирует новые запросы, но не удаляет историю и учтённые расходы.</p>
-      <label><input type="checkbox" checked={channelAvailability.viberEnabled} onChange={e => setChannelAvailability(old => ({ ...old, viberEnabled: e.target.checked }))}/> Разрешить Viber для общего аккаунта</label>
-      <label><input type="checkbox" checked={channelAvailability.whatsappEnabled} onChange={e => setChannelAvailability(old => ({ ...old, whatsappEnabled: e.target.checked }))}/> Разрешить WhatsApp для общего аккаунта</label>
-      <label><input type="checkbox" checked={channelAvailability.callPasswordEnabled} onChange={e => setChannelAvailability(old => ({ ...old, callPasswordEnabled: e.target.checked }))}/> Разрешить платный Call Password</label>
-      <label><input type="checkbox" checked={channelAvailability.incomingCallEnabled} onChange={e => setChannelAvailability(old => ({ ...old, incomingCallEnabled: e.target.checked }))}/> Разрешить приём входящих звонков</label>
-      <label><input type="checkbox" checked={channelAvailability.hlrEnabled} onChange={e => setChannelAvailability(old => ({ ...old, hlrEnabled: e.target.checked }))}/> Разрешить платные HLR-проверки</label>
-      <button type="button" className="border wide" disabled={busy} onClick={saveChannelAvailability}>Сохранить доступность сервисов</button>
+      <section className="greenSmsSection"><h3>Настройки сервисов</h3>
+      <p>Доступность каждого канала теперь настраивается отдельно: откройте нужный сервис в горизонтальном меню и перейдите во вкладку «Настройки». Отключение сервиса блокирует новые запросы, но не удаляет историю и подтверждённые расходы.</p>
       </section><section className="greenSmsSection"><h3>Гибридная модель</h3>
       <p>Организации могут использовать общий аккаунт SlotGo или подключить собственный GreenSMS. Отключение общего аккаунта не переводит организации на чужой источник оплаты.</p>
       <p>Проверка подключения обращается к GreenSMS API и не отправляет SMS клиентам. Тестовая отправка, в отличие от проверки баланса, отправляет реальное платное SMS.</p></section>
