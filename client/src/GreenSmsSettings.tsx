@@ -274,8 +274,8 @@ export function GreenSmsSettings({ token }: { token: string }) {
       <p>Выбранный канал используется для новых автоматических уведомлений. SlotGo не переключает плательщика или канал автоматически. При отсутствии обязательного согласия или шаблона сообщение не ставится в очередь.</p>
       <label>Основной канал<select value={channels.preferredChannel} onChange={e => setChannels((old: any) => ({ ...old, preferredChannel: e.target.value }))}>
         <option value="sms">SMS</option>
-        <option value="viber" disabled={mode === 'platform' && !channels.viberEnabled}>Viber{mode === 'platform' && !channels.viberEnabled ? ' (недоступен для общего аккаунта)' : ''}</option>
-        <option value="whatsapp" disabled={mode === 'platform' && !channels.whatsappEnabled}>WhatsApp{mode === 'platform' && !channels.whatsappEnabled ? ' (недоступен для общего аккаунта)' : ''}</option>
+        <option value="viber" disabled={mode === 'platform' && !channels.platformViberEnabled}>Viber{mode === 'platform' && !channels.viberEnabled ? ' (недоступен для общего аккаунта)' : ''}</option>
+        <option value="whatsapp" disabled={mode === 'platform' && !channels.platformWhatsappEnabled}>WhatsApp{mode === 'platform' && !channels.whatsappEnabled ? ' (недоступен для общего аккаунта)' : ''}</option>
       </select></label>
       {channels.preferredChannel === 'viber' && <>
         <label>Согласованное имя отправителя Viber<input value={channels.viberSender || ''} maxLength={80} onChange={e => setChannels((old: any) => ({ ...old, viberSender: e.target.value }))} placeholder="Имя из настроек GreenSMS"/></label>
