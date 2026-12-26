@@ -256,6 +256,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     })
     const testCostAnalytics = green.getGreenSmsCostAnalytics(null, 30)
     assert.ok(testCostAnalytics.currencies.some((row: any) => row.currency === 'RUB' && row.amountMinor >= 125))
+    // Keep the isolated test-send fixture out of the following queue worker assertion.
+    db.prepare("UPDATE greensms_outbox SET status='delivered',updated_at=? WHERE id=?").run(Date.now(), testSms.id)
     assert.equal(sendCount, 2)
 
     // Concurrent ticks in one process cannot submit the same queue work twice.
