@@ -403,7 +403,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
           <p><strong>{costAnalytics?.unconfirmedMessages ?? '—'}</strong><span>Стоимость не подтверждена</span></p>
         </div>
         <h4>Сверка с детализацией GreenSMS</h4>
-        <p>Вставьте CSV-выгрузку операций из личного кабинета GreenSMS. Обязательные столбцы: <code>operation_id,date,direction,amount,currency</code>. Для автоматического сопоставления добавьте <code>request_id</code> (ID сообщения из API). Поддерживаются разделители запятая, точка с запятой и табуляция. Повторный импорт безопасен: операции с тем же ID не дублируются.</p>
+        <p>Вставьте CSV из GreenSMS → SMS → Детализация (русские колонки «Дата отправки», «Статус», «SMS», «Цена») либо нормализованную финансовую выгрузку. Все строки SMS-детализации считаются расходами, включая тестовые и недоставленные сообщения. Если валюта и request ID отсутствуют, они помечаются как неизвестные и не сопоставляются с outbox.</p>
         <label>CSV детализации провайдера
           <textarea data-testid="greensms-statement-csv" rows={6} value={statementCsv} onChange={e => setStatementCsv(e.target.value)} placeholder={'operation_id,date,direction,amount,currency,request_id\nTX-1001,2026-12-26T10:30:00Z,debit,1.60,RUB,xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'} />
         </label>
