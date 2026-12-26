@@ -113,6 +113,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.queueGreenSms(7, 'created', 'booking-1-created', '79990000000', 'Повтор'), false)
     const platformJob = db.prepare('SELECT * FROM greensms_outbox WHERE account=7').get() as any
     assert.equal(platformJob.account_scope, 'platform')
+    assert.equal(platformJob.channel, 'sms')
     assert.equal(platformJob.recipient, '79990000000')
     assert.equal(secrets.decryptPlatformSecret(platformJob.secret_snapshot), 'platform-secret')
 
@@ -149,6 +150,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.queueGreenSms(7, 'changed', 'booking-1-changed', '79990000000', 'Запись изменена'), true)
     const ownJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_type='changed'").get() as any
     assert.equal(ownJob.account_scope, 'organization')
+    assert.equal(ownJob.channel, 'sms')
     assert.equal(ownJob.sender, 'MyShop')
     assert.equal(secrets.decryptPlatformSecret(ownJob.secret_snapshot), 'organization-secret')
 
@@ -225,6 +227,11 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(whatsappJob.message, approvedTemplate)
     assert.equal(whatsappJob.sender, '79991112233')
     assert.equal(whatsappJob.account_scope, 'organization')
+
+    db.prepare('INSERT INTO greensms_platform_channels(id,viber_enabled,whatsapp_enabled,updated_at) VALUES(1,1,1,?)').run(Date.now())
+    db.prepare(`INSERT INTO greensms_channel_settings(account,preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates,updated_at)
+      VALUES(8,'viber','Shared Sender','', '', '{}',?)`).run(Date.now())
+    assert.equal(green.queueGreenSms(8, 'changed', 'booking-other-tenant-no-consent', '79990000001', 'Чужое согласие не подходит'), false)
 
     const accountSevenStats = green.getGreenSmsAnalytics(7, 30)
     assert.equal(accountSevenStats.total, 5)
