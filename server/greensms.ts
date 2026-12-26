@@ -2,6 +2,7 @@ import type { Express } from 'express'
 import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
+import { hasOption } from './plans'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type Audit = (event: string, detail?: string) => void
@@ -130,6 +131,7 @@ export function queueGreenSms(
   message: string,
 ) {
   try {
+    if (!hasOption(account, 'sms')) return false
     const resolved = resolveGreenSmsAccount(account)
     if (!resolved.available) return false
     const phone = recipient.replace(/\D/g, '')
@@ -331,6 +333,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       mode: setting.mode,
       sender: setting.sender,
       tokenSaved: !!setting.secret,
+      planAvailable: hasOption(account, 'sms'),
       platformAvailable: !!platform?.enabled && !!platform.secret,
     })
   })
@@ -340,6 +343,10 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     if (!parsed.success) { res.status(400).send('Проверьте настройки GreenSMS организации.'); return }
     const account = Number(res.locals.id)
     const previous = readOrganization(account)
+    if (parsed.data.mode !== 'disabled' && !hasOption(account, 'sms')) {
+      res.status(403).send('SMS через GreenSMS не входит в ваш тариф. Обратитесь к администратору SlotGo.')
+      return
+    }
     const token = parsed.data.token?.trim()
     if (parsed.data.mode === 'organization' && !token && !previous.secret) {
       res.status(400).send('Для собственного аккаунта укажите API Token GreenSMS.')
@@ -356,7 +363,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       if (parsed.data.mode === 'organization' && token) await checkGreenSmsAccount(token)
       const secret = parsed.data.mode === 'organization'
         ? (token ? encryptPlatformSecret(token) : previous.secret)
-        : ''
+        : previous.secret
       sql.prepare(`INSERT INTO greensms_organization_settings(account,mode,sender,secret,updated_at)
         VALUES(?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET
         mode=excluded.mode,sender=excluded.sender,secret=excluded.secret,updated_at=excluded.updated_at`)
