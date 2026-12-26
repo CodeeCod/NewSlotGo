@@ -404,6 +404,26 @@ export function getGreenSmsCostAnalytics(account: number | null, days: 7 | 30 | 
   return { days, since: new Date(since).toISOString(), messages: Number(totals?.messages || 0), pricedMessages: Number(totals?.priced || 0), unconfirmedMessages: Number(totals?.unconfirmed || 0), currencies, byChannel, byAccount }
 }
 
+export function getGreenSmsBudgetStatus(account: number, now = Date.now()) {
+  const row = sql.prepare('SELECT monthly_limit_minor,currency,warning_percent FROM greensms_cost_settings WHERE account=?').get(account) as { monthly_limit_minor: number | null; currency: string; warning_percent: number } | undefined
+  const currency = row?.currency || 'RUB'
+  const monthStart = new Date(now)
+  monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0)
+  const spent = sql.prepare("SELECT COALESCE(SUM(provider_cost_minor),0) AS amount FROM greensms_outbox WHERE account=? AND provider_cost_currency=? AND provider_cost_minor IS NOT NULL AND created_at>=?")
+    .get(account, currency, monthStart.getTime()) as { amount: number }
+  const monthlyLimitMinor = row?.monthly_limit_minor ?? null
+  const monthSpentMinor = Number(spent?.amount || 0)
+  const warningPercent = row?.warning_percent ?? 80
+  const usagePercent = monthlyLimitMinor === null ? null : monthlyLimitMinor > 0
+    ? Math.round(monthSpentMinor / monthlyLimitMinor * 1000) / 10
+    : monthSpentMinor > 0 ? 100 : 0
+  return {
+    monthlyLimitMinor, currency, warningPercent, monthSpentMinor, usagePercent,
+    warningReached: monthlyLimitMinor !== null && (monthlyLimitMinor === 0 || monthSpentMinor >= monthlyLimitMinor * warningPercent / 100),
+    limitExceeded: monthlyLimitMinor !== null && monthSpentMinor >= monthlyLimitMinor,
+  }
+}
+
 function maskRecipient(value: string) {
   return value.length > 4 ? value.slice(0, 2) + '••••••' + value.slice(-2) : '••••'
 }
