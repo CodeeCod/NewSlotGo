@@ -264,3 +264,12 @@
 .greenSmsCallActions label:has(input[type=checkbox]){display:flex;align-items:center}
 .greenSmsCallActions button{width:100%}
 @media(max-width:700px){.greenSmsCallActions{grid-template-columns:1fr}}
+
+
+/* GreenSMS service-first navigation */
+.greenSmsServiceNav{display:flex;align-items:center;gap:7px;flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding:8px 10px;margin:10px 0 16px;background:#fff;border:1px solid var(--line);border-radius:12px;scrollbar-width:thin;overscroll-behavior-x:contain}
+.greenSmsServiceNavLabel{flex:0 0 auto;padding:0 8px 0 2px;color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.greenSmsServiceNav button{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-height:34px;padding:7px 12px;border:1px solid transparent;border-radius:8px;background:#f6f5fb;color:var(--ink);font:inherit;font-size:12px;font-weight:650;white-space:nowrap;cursor:pointer}
+.greenSmsServiceNav button:hover,.greenSmsServiceNav button:focus-visible{background:#eeebff;border-color:#d8d0ff;color:var(--blue);outline:none}
+.greenSmsAdminMain .greenSmsSection,.greenSmsAdminMain #greensms-overview,.greenSmsAdminSettings{scroll-margin-top:18px}
+@media(max-width:700px){.greenSmsServiceNav{margin:8px 0 12px;padding:7px}.greenSmsServiceNavLabel{font-size:10px}.greenSmsServiceNav button{min-height:36px;padding:8px 11px}}
