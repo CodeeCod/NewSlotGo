@@ -189,6 +189,9 @@
 .greenSmsSectionNav{position:relative;z-index:auto;display:flex;flex-wrap:nowrap;align-items:center;gap:6px;width:100%;max-width:100%;overflow-x:auto;overflow-y:hidden;padding:7px;background:#f7f8fc;border:1px solid var(--line);border-radius:12px;overscroll-behavior-x:contain;scrollbar-width:thin}
 .greenSmsSectionNav button{appearance:none;border:0;background:transparent;padding:8px 12px;border-radius:8px;color:var(--ink);font:inherit;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer}
 .greenSmsSectionNav button:hover,.greenSmsSectionNav button[aria-pressed=true]{background:#eeebff;color:var(--blue)}
+/* Keep GreenSMS section tabs consistent on desktop and mobile; admin-wide nav rules must not turn them into a grid. */
+.adminLayout nav.greenSmsSectionNav{display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:6px;width:100%;height:auto;margin:0;padding:7px;overflow-x:auto;overflow-y:hidden}
+.adminLayout nav.greenSmsSectionNav button{display:inline-flex;flex:0 0 auto;width:auto;height:auto;justify-content:center;gap:0;padding:8px 12px;border:0;border-radius:8px;font-size:13px;white-space:nowrap}
 .greenSmsQuickStatus{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .greenSmsQuickStatus>div{display:grid;gap:5px;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:12px}
 .greenSmsQuickStatus b{font-size:14px}.greenSmsQuickStatus span{font-size:12px;color:var(--gray)}
