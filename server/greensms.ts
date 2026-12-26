@@ -940,6 +940,29 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     }
   })
 
+  app.post('/api/admin/greensms/test-channel-send', async (req, res) => {
+    const parsed = z.object({
+      phone: z.string().min(1).max(30), channel: z.enum(['viber', 'whatsapp']),
+      sender: z.string().trim().max(80).default(''), message: z.string().trim().min(1).max(10000),
+      cascade: z.enum(['', 'sms', 'voice']).default(''), consentConfirmed: z.literal(true),
+      token: z.string().max(2048).optional(),
+    }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).send('Проверьте канал, номер, текст и подтверждение согласия получателя.'); return }
+    const saved = readPlatform()
+    const token = parsed.data.token?.trim() || (saved?.secret ? decryptPlatformSecret(saved.secret) : '')
+    if (!token) { res.status(409).send('Сначала сохраните API Token общего аккаунта GreenSMS.'); return }
+    const enabledChannels = readPlatformChannels()
+    if (parsed.data.channel === 'viber' && !enabledChannels.viberEnabled) { res.status(403).send('Сначала разрешите Viber для общего аккаунта SlotGo.'); return }
+    if (parsed.data.channel === 'whatsapp' && !enabledChannels.whatsappEnabled) { res.status(403).send('Сначала разрешите WhatsApp для общего аккаунта SlotGo.'); return }
+    try {
+      const result = await sendGreenSmsChannelTest(token, parsed.data.channel, parsed.data.sender, parsed.data.phone, parsed.data.message, 0, 'platform', parsed.data.channel === 'viber' ? parsed.data.cascade : '')
+      audit('Отправлено тестовое сообщение GreenSMS', parsed.data.channel.toUpperCase() + ', запись № ' + result.id)
+      res.json(result)
+    } catch (error) {
+      res.status(502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое сообщение.')
+    }
+  })
+
   app.post('/api/admin/greensms/test', async (req, res) => {
     const parsed = z.object({ token: z.string().max(2048).optional() }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).send('Некорректный API Token.'); return }
