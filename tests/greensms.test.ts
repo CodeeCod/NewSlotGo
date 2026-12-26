@@ -100,6 +100,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const plans = await import('../server/plans')
     const secrets = await import('../server/secret-storage')
     const green = await import('../server/greensms')
+    db.exec('CREATE TABLE appointments(account INTEGER,id INTEGER,details TEXT)')
     const config = plans.pricing()
     const professional = config.plans.find((plan: any) => plan.id === 'professional')!
     if (!professional.options.includes('sms')) professional.options.push('sms')
