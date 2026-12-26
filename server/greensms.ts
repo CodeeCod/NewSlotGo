@@ -472,6 +472,7 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
   const params = account === null ? [firstDay] : [firstDay, account]
   const totals = sql.prepare(`SELECT COUNT(*) AS total,
     SUM(CASE WHEN status='queued' THEN 1 ELSE 0 END) AS queued,
+    SUM(CASE WHEN status='budget_blocked' THEN 1 ELSE 0 END) AS budgetBlocked,
     SUM(CASE WHEN status='sending' THEN 1 ELSE 0 END) AS sending,
     SUM(CASE WHEN status='accepted' THEN 1 ELSE 0 END) AS accepted,
     SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
@@ -513,7 +514,7 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
     since: new Date(firstDay).toISOString(),
     total: number('total'),
     statuses: {
-      queued: number('queued'), sending: number('sending'), accepted: number('accepted'),
+      queued: number('queued'), budgetBlocked: number('budgetBlocked'), sending: number('sending'), accepted: number('accepted'),
       delivered: number('delivered'), undelivered: number('undelivered'),
       failed: number('failed'), unknown: number('unknown'), cancelled: number('cancelled'),
     },
