@@ -111,8 +111,8 @@ function enqueueDueGreenSmsReminders(now: number) {
       const remaining = target - now
       if (remaining <= 0) continue
       let eventType: 'reminder24h' | 'reminder2h' | null = null
-      if (remaining <= 24 * 60 * 60_000 && remaining > 2 * 60 * 60_000) eventType = 'reminder24h'
-      else if (remaining <= 2 * 60 * 60_000 && remaining > 0) eventType = 'reminder2h'
+      if (remaining <= 24 * 60 * 60_000 && remaining > 3 * 60 * 60_000) eventType = 'reminder24h'
+      else if (remaining <= 2 * 60 * 60_000 && remaining > 15 * 60_000) eventType = 'reminder2h'
       if (!eventType) continue
       let company = companies.get(row.account)
       if (!company) {
