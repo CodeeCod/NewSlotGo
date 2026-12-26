@@ -168,6 +168,25 @@ export function getGreenSmsReconciliation() {
     WHERE status NOT IN ('cancelled','queued','budget_blocked') AND provider_cost_minor IS NULL`).get() as any
   const recent = sql.prepare('SELECT balance,currency,checked_at FROM greensms_balance_snapshots ORDER BY checked_at DESC LIMIT 20').all() as any[]
   const last = recent[0] || null
+  const balanceComparisons: any[] = []
+  for (let index = 0; index + 1 < recent.length; index++) {
+    const newer = recent[index], older = recent[index + 1]
+    if (!newer.currency || newer.currency !== older.currency) continue
+    const olderBalance = Number(String(older.balance).replace(',', '.'))
+    const newerBalance = Number(String(newer.balance).replace(',', '.'))
+    if (!Number.isFinite(olderBalance) || !Number.isFinite(newerBalance)) continue
+    const movement = sql.prepare(`SELECT
+      COALESCE(SUM(CASE WHEN direction='credit' THEN amount_minor ELSE -amount_minor END),0) AS netMinor
+      FROM greensms_provider_operations WHERE currency=? AND occurred_at>? AND occurred_at<=?`)
+      .get(newer.currency, older.checked_at, newer.checked_at) as any
+    const observedDeltaMinor = Math.round((newerBalance - olderBalance) * 100)
+    const expectedDeltaMinor = Number(movement?.netMinor || 0)
+    balanceComparisons.push({
+      currency: newer.currency, from: older.checked_at, to: newer.checked_at,
+      observedDeltaMinor, importedNetMinor: expectedDeltaMinor,
+      differenceMinor: observedDeltaMinor - expectedDeltaMinor,
+    })
+  }
   const importCount = sql.prepare('SELECT COUNT(*) AS count FROM greensms_provider_operations').get() as any
   return {
     currencies: statement.map(row => {
@@ -184,5 +203,6 @@ export function getGreenSmsReconciliation() {
     importedOperations: Number(importCount?.count || 0),
     latestBalance: last,
     balanceSnapshots: recent,
+    balanceComparisons,
   }
 }
