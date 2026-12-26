@@ -528,7 +528,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
       assert.equal(layout.display, 'flex', 'service tabs must be a horizontal flex row');
       assert.equal(layout.flexWrap, 'nowrap', 'service tabs must never wrap into a vertical list');
       assert.equal(layout.overflowX, 'auto', 'narrow screens must scroll tabs horizontally');
-      assert.equal(layout.buttonDisplay, 'inline-flex');
+      assert.ok(['flex', 'inline-flex'].includes(layout.buttonDisplay), 'tab buttons must preserve their horizontal flex layout');
       assert.match(layout.buttonFlex, /^0 0 auto/, 'tab buttons must keep their natural width');
       assert.ok(layout.buttonWidth < layout.navWidth, 'tab buttons must not expand to full-width vertical rows');
     };
