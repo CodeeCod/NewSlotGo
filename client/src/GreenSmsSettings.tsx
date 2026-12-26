@@ -193,7 +193,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
   const [mode, setMode] = useState<'platform' | 'organization' | 'disabled'>('platform')
   const [sender, setSender] = useState('')
   const [events, setEvents] = useState<GreenSmsEvents>(DEFAULT_EVENTS)
-  const [channels, setChannels] = useState<any>({ preferredChannel: 'sms', viberSender: '', viberCascade: '', whatsappSender: '', whatsappTemplates: {} })
+  const [channels, setChannels] = useState<any>({ preferredChannel: 'sms', eventChannels: {}, viberSender: '', viberCascade: '', whatsappSender: '', whatsappTemplates: {} })
   const [consentPhone, setConsentPhone] = useState('')
   const [consentConfirmed, setConsentConfirmed] = useState(false)
   const [testPhone, setTestPhone] = useState('')
@@ -237,7 +237,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
     setBusy(true); setError(''); setNotice('')
     try {
       const whatsappTemplates = Object.fromEntries(Object.entries(channels.whatsappTemplates || {}).filter(([, value]) => typeof value === 'string' && value.trim()))
-      const result = await request('private/greensms/channels', token, { preferredChannel: channels.preferredChannel, viberSender: channels.viberSender, viberCascade: channels.viberCascade, whatsappSender: channels.whatsappSender, whatsappTemplates })
+      const result = await request('private/greensms/channels', token, { preferredChannel: channels.preferredChannel, eventChannels: channels.eventChannels || {}, viberSender: channels.viberSender, viberCascade: channels.viberCascade, whatsappSender: channels.whatsappSender, whatsappTemplates })
       setChannels(result); setNotice('Настройки каналов GreenSMS сохранены.'); await load()
     } catch (e: any) { setError(e.message || 'Не удалось сохранить каналы GreenSMS.') }
     finally { setBusy(false) }
@@ -277,7 +277,24 @@ export function GreenSmsSettings({ token }: { token: string }) {
         <option value="viber" disabled={mode === 'platform' && !channels.platformViberEnabled}>Viber{mode === 'platform' && !channels.viberEnabled ? ' (недоступен для общего аккаунта)' : ''}</option>
         <option value="whatsapp" disabled={mode === 'platform' && !channels.platformWhatsappEnabled}>WhatsApp{mode === 'platform' && !channels.platformWhatsappEnabled ? ' (недоступен для общего аккаунта)' : ''}</option>
       </select></label>
-      {channels.preferredChannel === 'viber' && <>
+      <fieldset className="settingsFieldset">
+        <legend>Канал для каждого события</legend>
+        <p>Можно оставить общий канал по умолчанию или назначить отдельный канал для конкретного типа уведомления.</p>
+        {EVENT_LABELS.map(event => <label key={event.key}>{event.label}
+          <select value={channels.eventChannels?.[event.key] || ''} onChange={e => setChannels((old: any) => {
+            const eventChannels = { ...(old.eventChannels || {}) }
+            if (e.target.value) eventChannels[event.key] = e.target.value
+            else delete eventChannels[event.key]
+            return { ...old, eventChannels }
+          })}>
+            <option value="">По умолчанию ({channels.preferredChannel.toUpperCase()})</option>
+            <option value="sms">SMS</option>
+            <option value="viber" disabled={mode === 'platform' && !channels.platformViberEnabled}>Viber</option>
+            <option value="whatsapp" disabled={mode === 'platform' && !channels.platformWhatsappEnabled}>WhatsApp</option>
+          </select>
+        </label>)}
+      </fieldset>
+      <>
         <label>Согласованное имя отправителя Viber<input value={channels.viberSender || ''} maxLength={80} onChange={e => setChannels((old: any) => ({ ...old, viberSender: e.target.value }))} placeholder="Имя из настроек GreenSMS"/></label>
         <label>Резервный канал при недоставке Viber<select value={channels.viberCascade || ''} onChange={e => setChannels((old: any) => ({ ...old, viberCascade: e.target.value }))}>
           <option value="">Не использовать</option><option value="sms">SMS</option><option value="voice">Голосовой вызов</option>
@@ -288,8 +305,8 @@ export function GreenSmsSettings({ token }: { token: string }) {
         <button type="button" className="border" disabled={busy || !consentPhone.trim() || !consentConfirmed} onClick={() => saveChannelConsent('viber', true)}>Подтвердить согласие Viber</button>
         <button type="button" className="border" disabled={busy || !consentPhone.trim()} onClick={() => saveChannelConsent('viber', false)}>Отозвать согласие</button>
         <p>Зарегистрировано согласий: {channels.viberConsentedRecipients || 0}</p>
-      </>}
-      {channels.preferredChannel === 'whatsapp' && <>
+      </>
+      <>
         <label>Номер WhatsApp Business API<input value={channels.whatsappSender || ''} maxLength={14} onChange={e => setChannels((old: any) => ({ ...old, whatsappSender: e.target.value }))} placeholder="79990000000"/></label>
         <p>WhatsApp требует предварительного согласия клиента на сообщения. Отмечайте согласие только после его фактического получения.</p>
         <label>Телефон клиента<input type="tel" value={consentPhone} onChange={e => setConsentPhone(e.target.value)} placeholder="+7 999 000-00-00"/></label>
@@ -299,7 +316,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
         <p>Зарегистрировано согласий: {channels.whatsappConsentedRecipients || 0}</p>
         <p>Для каждого события укажите точный текст одобренного в GreenSMS шаблона с префиксом @template. Не используйте произвольные или ещё не одобренные шаблоны.</p>
         {EVENT_LABELS.map(event => <label key={event.key}>{event.label}<textarea rows={3} value={channels.whatsappTemplates?.[event.key] || ''} onChange={e => setChannels((old: any) => ({ ...old, whatsappTemplates: { ...(old.whatsappTemplates || {}), [event.key]: e.target.value } }))} placeholder="@template: UUID { [[variable1]]; [[variable2]] }"/></label>)}
-      </>}
+      </>
       <button type="button" className="primary" disabled={busy} onClick={saveChannels}>{busy ? 'Сохранение…' : 'Сохранить настройки каналов'}</button>
     </section>}
     <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy}/>

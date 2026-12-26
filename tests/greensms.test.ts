@@ -117,6 +117,22 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(platformJob.recipient, '79990000000')
     assert.equal(secrets.decryptPlatformSecret(platformJob.secret_snapshot), 'platform-secret')
 
+    // A channel can be overridden for one event without changing the default for others.
+    db.prepare('INSERT INTO greensms_platform_channels(id,viber_enabled,whatsapp_enabled,updated_at) VALUES(1,1,0,?)')
+      .run(Date.now())
+    db.prepare('INSERT INTO greensms_channel_settings(account,preferred_channel,viber_sender,event_channels,updated_at) VALUES(7,\'sms\',\'SlotGo\',?,?)')
+      .run(JSON.stringify({ cancelled: 'viber' }), Date.now())
+    db.prepare("INSERT INTO greensms_channel_consents(account,recipient,channel,consented,consented_at,source,updated_at) VALUES(7,'79990000000','viber',1,?,'test',?)")
+      .run(Date.now(), Date.now())
+    assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-cancelled-viber', '79990000000', 'Запись отменена'), true)
+    const viberJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_type='cancelled'").get() as any
+    assert.equal(viberJob.channel, 'viber')
+    assert.equal(viberJob.sender, 'SlotGo')
+    assert.equal(green.queueGreenSms(7, 'reminder24h', 'booking-1-reminder-default', '79990000000', 'Напоминание'), true)
+    const defaultJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_type='reminder24h'").get() as any
+    assert.equal(defaultJob.channel, 'sms')
+    db.prepare("UPDATE greensms_outbox SET status='cancelled' WHERE id IN (?,?)").run(viberJob.id, defaultJob.id)
+
     let sendCount = 0
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
@@ -205,20 +221,21 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
 
     db.prepare("UPDATE greensms_organization_settings SET mode='organization',secret=? WHERE account=7")
       .run(secrets.encryptPlatformSecret('organization-secret'))
-    db.prepare(`INSERT INTO greensms_channel_settings(account,preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates,updated_at)
-      VALUES(7,'viber','SlotGo Viber','voice','', '{}',?)`).run(Date.now())
-    assert.equal(green.queueGreenSms(7, 'created', 'booking-viber-no-consent', '79990000000', 'Напоминание Viber'), false)
+    db.prepare(`UPDATE greensms_channel_settings SET preferred_channel='viber',viber_sender='SlotGo Viber',
+      viber_cascade='voice',whatsapp_sender='',whatsapp_templates='{}',updated_at=? WHERE account=7`).run(Date.now())
+    assert.equal(green.queueGreenSms(7, 'created', 'booking-viber-no-consent', '79990000009', 'Напоминание Viber'), false)
     db.prepare(`INSERT INTO greensms_channel_consents(account,recipient,channel,consented,consented_at,source,updated_at)
-      VALUES(7,'79990000000','viber',1,?,'owner_attestation',?)`).run(Date.now(), Date.now())
+      VALUES(7,'79990000000','viber',1,?,'owner_attestation',?)
+      ON CONFLICT(account,recipient,channel) DO UPDATE SET consented=1,consented_at=excluded.consented_at,source=excluded.source,updated_at=excluded.updated_at`).run(Date.now(), Date.now())
     assert.equal(green.queueGreenSms(7, 'created', 'booking-viber-consented', '79990000000', 'Напоминание Viber'), true)
-    const viberJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_key='booking-viber-consented'").get() as any
-    assert.equal(viberJob.channel, 'viber')
-    assert.equal(JSON.parse(viberJob.channel_options).recipientConsentConfirmed, true)
-    assert.equal(JSON.parse(viberJob.channel_options).cascade, 'voice')
-    assert.equal(viberJob.account_scope, 'organization')
-    assert.equal(secrets.decryptPlatformSecret(viberJob.secret_snapshot), 'organization-secret')
-    db.prepare("UPDATE greensms_outbox SET status='cancelled' WHERE id=? AND channel='viber' AND status='queued'").run(viberJob.id)
-    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(viberJob.id) as any).status, 'cancelled')
+    const viberConsentJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_key='booking-viber-consented'").get() as any
+    assert.equal(viberConsentJob.channel, 'viber')
+    assert.equal(JSON.parse(viberConsentJob.channel_options).recipientConsentConfirmed, true)
+    assert.equal(JSON.parse(viberConsentJob.channel_options).cascade, 'voice')
+    assert.equal(viberConsentJob.account_scope, 'organization')
+    assert.equal(secrets.decryptPlatformSecret(viberConsentJob.secret_snapshot), 'organization-secret')
+    db.prepare("UPDATE greensms_outbox SET status='cancelled' WHERE id=? AND channel='viber' AND status='queued'").run(viberConsentJob.id)
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(viberConsentJob.id) as any).status, 'cancelled')
 
     const approvedTemplate = '@template: 2265f0d8-1481-4fb5-a236-55aa63cd4ac1 { [[client]]; [[date]] }'
     db.prepare(`UPDATE greensms_channel_settings SET preferred_channel='whatsapp',whatsapp_sender='79991112233',
@@ -234,16 +251,16 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(whatsappJob.account_scope, 'organization')
 
 
-    db.prepare('INSERT INTO greensms_platform_channels(id,viber_enabled,whatsapp_enabled,updated_at) VALUES(1,1,1,?)').run(Date.now())
+    db.prepare('UPDATE greensms_platform_channels SET viber_enabled=1,whatsapp_enabled=1,updated_at=? WHERE id=1').run(Date.now())
     db.prepare(`INSERT INTO greensms_channel_settings(account,preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates,updated_at)
       VALUES(8,'viber','Shared Sender','', '', '{}',?)`).run(Date.now())
     assert.equal(green.queueGreenSms(8, 'changed', 'booking-other-tenant-no-consent', '79990000001', 'Чужое согласие не подходит'), false)
 
     const accountSevenStats = green.getGreenSmsAnalytics(7, 30)
-    assert.equal(accountSevenStats.total, 5)
+    assert.equal(accountSevenStats.total, 7)
     assert.equal(accountSevenStats.statuses.delivered, 1)
-    assert.equal(accountSevenStats.statuses.cancelled, 2)
-    assert.equal(accountSevenStats.events.length, 3)
+    assert.equal(accountSevenStats.statuses.cancelled, 4)
+    assert.equal(accountSevenStats.events.length, 4)
     assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','whatsapp'])
     assert.equal(accountSevenStats.daily.length, 30)
     assert.equal(accountSevenStats.delivery.rate, 50)
