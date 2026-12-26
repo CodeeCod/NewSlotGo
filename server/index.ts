@@ -8,6 +8,8 @@ import { securityHeaders } from './middleware/security'
 import { structuredLogging, setServerStartTime, uptime } from './middleware/logging'
 import { rateLimit } from './middleware/rateLimit'
 import { sql } from './storage'
+import { registerGreenSmsRoutes } from './greensms'
+import { audit } from './admin'
 import { avatarDir } from './config'
 import fs from 'node:fs'
 
@@ -71,6 +73,8 @@ app.use('/api/book', rateLimit({ windowMs: 60_000, max: 30 }))
 
 ;(async () => {
   await registerRoutes(httpServer, app)
+  // Register GreenSMS after the existing admin and owner session middleware.
+  registerGreenSmsRoutes(app, audit)
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500
