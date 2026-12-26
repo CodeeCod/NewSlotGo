@@ -522,6 +522,18 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(rateLimited.attempts, 1)
     assert.ok(rateLimited.next_attempt > pollNow + 600_000)
 
+    const lateAmbiguousJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,created_at,updated_at
+    ) VALUES(7,'platform','79990000885','Ambiguous after retries','SlotGo','created','http-408-after-retries',?,'queued',7,0,?,?)`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), pollNow + 700_000, pollNow + 700_000)
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: 'Request timeout' }), { status: 408 })) as typeof fetch
+    assert.equal(await green.processGreenSmsQueue(pollNow + 700_000), 'unknown')
+    const lateAmbiguous = db.prepare('SELECT status,attempts FROM greensms_outbox WHERE id=?')
+      .get(Number(lateAmbiguousJob.lastInsertRowid)) as any
+    assert.equal(lateAmbiguous.status, 'unknown')
+    assert.equal(lateAmbiguous.attempts, 8)
+
     const reliability = green.getGreenSmsReliability(8, pollNow)
     assert.ok(reliability.requiresReview >= 1)
     assert.equal(green.getGreenSmsReliability(7, pollNow).requiresReview, 0)
