@@ -15,6 +15,8 @@ GreenSMS аналитика учитывает только стоимость, 
 
 ## Пользовательская документация
 
+- [Карта backend-маршрутов и frontend-покрытия](docs/BACKEND-FRONTEND-MAP.md)
+
 - [Руководство владельца](docs/USER-GUIDE-OWNER.md)
 - [Удаление аккаунта владельца](docs/ACCOUNT-DELETION.md)
 - [Руководство сотрудника](docs/USER-GUIDE-EMPLOYEE.md)
