@@ -368,7 +368,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
         {costAnalytics.currencies.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{row.messages}</td><td>{(row.amountMinor / 100).toFixed(2)}</td></tr>)}
       </tbody></table></div> : <p>Подтверждённых сумм пока нет.</p>}
       <h4>Месячный бюджет</h4>
-      <p>Текущие подтверждённые расходы: {(costSettings.monthSpentMinor / 100).toFixed(2)} {costSettings.currency}. Лимит не блокирует отправку автоматически.</p>
+      <p>Текущие подтверждённые расходы: {(costSettings.monthSpentMinor / 100).toFixed(2)} {costSettings.currency}. При достижении лимита новые автоматические отправки останавливаются.</p>
       {costSettings.usagePercent !== null && <p>{costSettings.usagePercent}% от лимита. {costSettings.warningReached ? 'Достигнут порог предупреждения.' : 'Порог предупреждения ещё не достигнут.'}</p>}
       {costSettings.warningReached && !costSettings.limitExceeded && <p role="status">Внимание: подтверждённые расходы достигли порога {costSettings.warningPercent}%. Проверьте расходы GreenSMS.</p>}
       {costSettings.limitExceeded && <p role="alert">Месячный лимит исчерпан. Новые автоматические сообщения будут остановлены до начала следующего месяца или изменения бюджета.</p>}
