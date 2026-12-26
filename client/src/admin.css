@@ -186,18 +186,21 @@
 .greenSmsBalance small,.greenSmsBalance span{color:var(--gray);font-size:12px}
 .greenSmsBalance strong{font-size:clamp(25px,4vw,36px);line-height:1.1;font-variant-numeric:tabular-nums}
 .greenSmsBalance button{flex:none}
-.greenSmsSectionNav{position:sticky;top:0;z-index:4;display:flex;gap:6px;overflow-x:auto;padding:9px;background:#f7f8fc;border:1px solid var(--line);border-radius:12px}
-.greenSmsSectionNav a{padding:9px 13px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:13px;font-weight:600;white-space:nowrap}
-.greenSmsSectionNav a:hover{background:#eeebff;color:var(--blue)}
+.greenSmsSectionNav{position:relative;z-index:auto;display:flex;flex-wrap:nowrap;align-items:center;gap:6px;width:100%;max-width:100%;overflow-x:auto;overflow-y:hidden;padding:7px;background:#f7f8fc;border:1px solid var(--line);border-radius:12px;overscroll-behavior-x:contain;scrollbar-width:thin}
+.greenSmsSectionNav button{appearance:none;border:0;background:transparent;padding:8px 12px;border-radius:8px;color:var(--ink);font:inherit;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer}
+.greenSmsSectionNav button:hover,.greenSmsSectionNav button[aria-pressed=true]{background:#eeebff;color:var(--blue)}
+/* Keep GreenSMS section tabs consistent on desktop and mobile; admin-wide nav rules must not turn them into a grid. */
+.adminLayout nav.greenSmsSectionNav{display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:6px;width:100%;height:auto;margin:0;padding:7px;overflow-x:auto;overflow-y:hidden}
+.adminLayout nav.greenSmsSectionNav button{display:inline-flex;flex:0 0 auto;width:auto;height:auto;justify-content:center;gap:0;padding:8px 12px;border:0;border-radius:8px;font-size:13px;white-space:nowrap}
 .greenSmsQuickStatus{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .greenSmsQuickStatus>div{display:grid;gap:5px;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:12px}
 .greenSmsQuickStatus b{font-size:14px}.greenSmsQuickStatus span{font-size:12px;color:var(--gray)}
 .greenSmsQuickStatus .isAvailable{color:#14764e}.greenSmsQuickStatus .isUnavailable{color:#8a6470}
 .greenSmsAccountTitle{margin:10px 0 0!important}
-.greenSmsSection{display:grid;gap:14px;min-width:0;padding:20px;background:#fff;border:1px solid var(--line);border-radius:14px;scroll-margin-top:76px}
+.greenSmsSection{display:grid;gap:14px;min-width:0;padding:20px;background:#fff;border:1px solid var(--line);border-radius:14px;scroll-margin-top:18px}
 .greenSmsSection>h3,.greenSmsAdminSettings>h2{margin:0}
 .greenSmsSection .greenSmsAnalytics{margin:0;padding:0;border:0;background:transparent}
-.greenSmsAdminSettings{margin-top:8px;padding-top:22px;border-top:1px solid var(--line);scroll-margin-top:76px}
+.greenSmsAdminSettings{margin-top:8px;padding-top:22px;border-top:1px solid var(--line);scroll-margin-top:18px}
 .greenSmsAdminSettings>h2{font-size:20px}
 .greenSmsAdminSettings>.greenSmsSection{margin:0}
 .greenSmsAdminLayout .greenSmsTest{margin:0}
