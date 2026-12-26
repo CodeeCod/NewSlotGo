@@ -145,6 +145,7 @@ export function getGreenSmsReconciliation() {
     SUM(CASE WHEN p.direction='debit' THEN p.amount_minor ELSE 0 END) AS debitsMinor,
     SUM(CASE WHEN p.direction='credit' THEN p.amount_minor ELSE 0 END) AS creditsMinor,
     COUNT(*) AS operations,
+    SUM(CASE WHEN p.direction='debit' THEN 1 ELSE 0 END) AS debitOperations,
     SUM(CASE WHEN p.direction='debit' AND p.request_id IS NOT NULL AND EXISTS(
       SELECT 1 FROM greensms_outbox o WHERE o.provider_request_id=p.request_id
     ) THEN 1 ELSE 0 END) AS matchedDebits,
@@ -175,7 +176,7 @@ export function getGreenSmsReconciliation() {
       const outboxAmountMinor = Number(outbox?.amountMinor || 0)
       return { currency: row.currency, debitsMinor: Number(row.debitsMinor || 0),
         creditsMinor: Number(row.creditsMinor || 0), operations: Number(row.operations || 0),
-        matchedDebits: Number(row.matchedDebits || 0), matchedDebitMinor,
+        debitOperations: Number(row.debitOperations || 0), matchedDebits: Number(row.matchedDebits || 0), matchedDebitMinor,
         outboxConfirmedMinor: outboxAmountMinor, differenceMinor: matchedDebitMinor - outboxAmountMinor }
     }),
     unmatchedDebits: unmatched,
