@@ -1013,3 +1013,9 @@
 4. Use **Settings** to change the selected service's availability. Shared API credentials and webhook settings remain in the global Settings area.
 5. Each service remembers its own selected tab when the administrator moves between services. The shared Journal continues to show the full message list.
 6. Tab changes are local UI navigation: they do not send provider requests, modify settings, or incur charges.
+
+## GreenSMS — горизонтальные вкладки сервиса
+
+1. На страницах SMS, Viber, WhatsApp, Call Password, входящих звонков и HLR вкладки «Обзор», «Операции», «История» и «Настройки» располагаются в одном горизонтальном ряду как на компьютере, так и на мобильном устройстве.
+2. На узком экране навигация прокручивается по горизонтали; кнопки сохраняют естественную ширину и не превращаются в вертикальный список.
+3. Browser-регрессия проверяет computed layout на desktop- и mobile-ширине, а также сохраняет проверку переключения вкладок.
