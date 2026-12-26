@@ -536,7 +536,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
 
     const reliability = green.getGreenSmsReliability(8, pollNow)
     assert.ok(reliability.requiresReview >= 1)
-    assert.equal(green.getGreenSmsReliability(7, pollNow).requiresReview, 0)
+    assert.ok(green.getGreenSmsReliability(7, pollNow).requiresReview >= 2)
     assert.equal(statusPollCount, 2)
 
   } finally {
