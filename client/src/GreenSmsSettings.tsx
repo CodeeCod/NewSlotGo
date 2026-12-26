@@ -216,6 +216,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [testConsentConfirmed, setTestConsentConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const [balance, setBalance] = useState<string | number | null>(null)
+  const [balanceCheckedAt, setBalanceCheckedAt] = useState<number | null>(null)
   const [error, setError] = useState('')
   async function load() {
     const [value, history, stats, channels, costs] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token)])
@@ -227,7 +229,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
     try {
       if (kind === 'test') {
         const result = await request('admin/greensms/test', token, apiToken ? { token: apiToken } : {})
-        setNotice(result.balance === null ? 'Подключение успешно. Баланс не предоставлен API.' : 'Подключение успешно. Баланс: ' + result.balance)
+        setBalance(result.balance ?? null); setBalanceCheckedAt(Date.now())
+        setNotice(result.balance === null ? 'Подключение успешно. GreenSMS не вернул баланс.' : 'Подключение успешно. Баланс обновлён.')
       } else if (kind === 'testSend') {
         const result = await request('admin/greensms/test-send', token, { ...(apiToken ? { token: apiToken } : {}), phone: testPhone, message: testMessage })
         setNotice('Тестовое SMS принято GreenSMS и добавлено в историю № ' + result.id + '. Получатель: ' + result.recipient + '. ID: ' + result.requestId); await load()
@@ -284,9 +287,20 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
     finally { setBusy(false) }
   }
   if (!config) return <div className="mailSettings"><p>{error || 'Загрузка GreenSMS…'}</p></div>
-  return <div className="mailSettings">
-    <div>
-      <h2><Plug/>Общий аккаунт GreenSMS SlotGo</h2>
+  return <div className="mailSettings greenSmsAdminLayout">
+    <div className="greenSmsAdminMain">
+      <header className="greenSmsAdminHeader"><div><h2><Plug/>GreenSMS</h2><p>Центр управления общим аккаунтом SlotGo, каналами и доставкой.</p></div><span className={enabled ? 'greenSmsStatus isOn' : 'greenSmsStatus'}>{enabled ? 'Интеграция включена' : 'Интеграция отключена'}</span></header>
+      <section className="greenSmsBalance" id="greensms-overview" aria-label="Баланс GreenSMS">
+        <div><small>Баланс общего аккаунта</small><strong>{balance === null ? 'Не проверен' : String(balance)}</strong><span>{balanceCheckedAt ? 'Проверен ' + new Date(balanceCheckedAt).toLocaleString('ru-RU') : 'Проверьте подключение, чтобы получить актуальный баланс'}</span></div>
+        <button type="button" className="border" disabled={busy} onClick={() => action('test')}>Проверить баланс</button>
+      </section>
+      <nav className="greenSmsSectionNav" aria-label="Разделы GreenSMS"><a href="#greensms-overview">Обзор</a><a href="#greensms-send">Отправка</a><a href="#greensms-analytics">Аналитика</a><a href="#greensms-history">История</a><a href="#greensms-settings">Настройки</a></nav>
+      <section className="greenSmsQuickStatus" aria-label="Доступность каналов">
+        <div><b>SMS</b><span className={enabled ? 'isAvailable' : 'isUnavailable'}>{enabled ? 'Общий аккаунт включён' : 'Общий аккаунт отключён'}</span></div>
+        <div><b>Viber</b><span className={channelAvailability.viberEnabled ? 'isAvailable' : 'isUnavailable'}>{channelAvailability.viberEnabled ? 'Разрешён' : 'Не разрешён'}</span></div>
+        <div><b>WhatsApp</b><span className={channelAvailability.whatsappEnabled ? 'isAvailable' : 'isUnavailable'}>{channelAvailability.whatsappEnabled ? 'Разрешён' : 'Не разрешён'}</span></div>
+      </section>
+      <h2 className="greenSmsAccountTitle">Общий аккаунт SlotGo</h2>
       <section className="greenSmsAnalytics" aria-labelledby="greensms-webhook-title">
         <h3 id="greensms-webhook-title">Webhook статусов доставки</h3>
         <p>Укажите этот адрес в личном кабинете GreenSMS в настройках callback/webhook. GreenSMS будет отправлять сюда изменения статусов SMS, Viber и WhatsApp. Адрес автоматически соответствует текущему домену SlotGo.</p>
@@ -313,7 +327,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <button className="border wide" disabled={busy} onClick={() => action('test')}>Проверить подключение и баланс</button>
       <button className="primary wide" disabled={busy} onClick={() => action('save')}>{busy ? 'Выполняется…' : 'Сохранить настройки'}</button>
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
-      <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/>
+      <section id="greensms-send" className="greenSmsSection"><h3>Тестовая отправка</h3><TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/>
       <section className="greenSmsTest" aria-labelledby="admin-greensms-channel-test" data-testid="greensms-admin-channel-test">
         <h3 id="admin-greensms-channel-test">Тестовая отправка Viber и WhatsApp</h3>
         <p>Сообщение отправляется реально и оплачивается с общего аккаунта GreenSMS SlotGo. Оно попадёт в общую историю и статистику расходов как платформенный тест. Перед отправкой убедитесь, что получатель заранее дал согласие.</p>
@@ -343,7 +357,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
           {busy ? 'Отправка…' : 'Отправить тестовое ' + testChannel.toUpperCase()}
         </button>
       </section>
-      <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
+      </section>
+      <section id="greensms-analytics" className="greenSmsSection"><h3>Аналитика и расходы</h3><GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
       <GreenSmsAdvancedAnalytics token={token} admin/>
       <GreenSmsReliability token={token} admin/>
       <section className="greenSmsAnalytics">
@@ -365,19 +380,21 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
           {costAnalytics.byAccount.map((row: any, i: number) => <tr key={row.account + ':' + row.currency + ':' + i}><td>{row.account === 0 ? 'Платформа (тестовые SMS)' : '№ ' + row.account}</td><td>{row.account_scope === 'platform' ? 'SlotGo' : 'Организация'}</td><td>{row.currency || '—'}</td><td>{row.messages}</td><td>{row.amountMinor === null ? '—' : (row.amountMinor / 100).toFixed(2)}</td></tr>)}
         </tbody></table></div> : null}
       </section>
-      <h3>Последние сообщения</h3>
+      </section>
+      <section id="greensms-history" className="greenSmsSection"><h3>История сообщений</h3>
       {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.account === 0 ? 'Платформенный тест' : row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type === 'test' ? 'Тестовое сообщение' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td><td>{row.status === 'unknown' ? <button type="button" className="border" disabled={busy} onClick={() => resolveUnknownMessage(row)}>Сверить результат</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     </div>
-    <div>
-      <h2>Каналы общего аккаунта</h2>
+    <div id="greensms-settings" className="greenSmsAdminSettings">
+      <h2>Настройки и доступность каналов</h2>
+      <section className="greenSmsSection"><h3>Каналы общего аккаунта</h3>
       <p>Разрешите организациям использовать Viber и WhatsApp при оплате из общего аккаунта SlotGo. У организации должны быть настроены соответствующие отправители, согласия клиентов и одобренные шаблоны там, где они требуются.</p>
       <label><input type="checkbox" checked={channelAvailability.viberEnabled} onChange={e => setChannelAvailability(old => ({ ...old, viberEnabled: e.target.checked }))}/> Разрешить Viber для общего аккаунта</label>
       <label><input type="checkbox" checked={channelAvailability.whatsappEnabled} onChange={e => setChannelAvailability(old => ({ ...old, whatsappEnabled: e.target.checked }))}/> Разрешить WhatsApp для общего аккаунта</label>
       <button type="button" className="border wide" disabled={busy} onClick={saveChannelAvailability}>Сохранить доступность каналов</button>
-      <h2>Гибридная модель</h2>
+      </section><section className="greenSmsSection"><h3>Гибридная модель</h3>
       <p>Организации могут использовать общий аккаунт SlotGo или подключить собственный GreenSMS. Отключение общего аккаунта не переводит организации на чужой источник оплаты.</p>
-      <p>Проверка подключения обращается к GreenSMS API и не отправляет SMS клиентам. Тестовая отправка, в отличие от проверки баланса, отправляет реальное платное SMS.</p>
+      <p>Проверка подключения обращается к GreenSMS API и не отправляет SMS клиентам. Тестовая отправка, в отличие от проверки баланса, отправляет реальное платное SMS.</p></section>
     </div>
   </div>
 }
