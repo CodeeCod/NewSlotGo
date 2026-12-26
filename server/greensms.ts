@@ -7,6 +7,7 @@ import { hasOption } from './plans'
 import { checkGreenSmsAccount, getGreenSmsAccountOverview, getGreenSmsHlrStatus, readGreenSmsHlrCost, sendGreenSmsHlrCheck, greenSmsRequest } from './greensms-api'
 import { getGreenSmsReconciliation, importGreenSmsStatement, recordGreenSmsBalanceSnapshot } from './greensms-reconciliation'
 import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChannel } from './greensms-channels'
+import { getGreenSmsCallCostSummary, registerGreenSmsCallRoutes } from './greensms-call'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
@@ -55,8 +56,8 @@ function readChannelSettings(account: number): GreenSmsChannelSettings {
   }
 }
 function readPlatformChannels() {
-  const row = sql.prepare('SELECT viber_enabled,whatsapp_enabled,hlr_enabled FROM greensms_platform_channels WHERE id=1').get() as { viber_enabled: number; whatsapp_enabled: number; hlr_enabled: number } | undefined
-  return { viberEnabled: !!row?.viber_enabled, whatsappEnabled: !!row?.whatsapp_enabled, hlrEnabled: !!row?.hlr_enabled }
+  const row = sql.prepare('SELECT viber_enabled,whatsapp_enabled,hlr_enabled,call_password_enabled,call_receive_enabled FROM greensms_platform_channels WHERE id=1').get() as { viber_enabled: number; whatsapp_enabled: number; hlr_enabled: number; call_password_enabled: number; call_receive_enabled: number } | undefined
+  return { viberEnabled: !!row?.viber_enabled, whatsappEnabled: !!row?.whatsapp_enabled, hlrEnabled: !!row?.hlr_enabled, callPasswordEnabled: !!row?.call_password_enabled, incomingCallEnabled: !!row?.call_receive_enabled }
 }
 function hasChannelConsent(account: number, recipient: string, channel: 'viber' | 'whatsapp') {
   const row = sql.prepare('SELECT consented FROM greensms_channel_consents WHERE account=? AND recipient=? AND channel=?').get(account, recipient, channel) as { consented: number } | undefined
@@ -237,6 +238,8 @@ sql.exec(`
     viber_enabled INTEGER NOT NULL DEFAULT 0,
     whatsapp_enabled INTEGER NOT NULL DEFAULT 0,
     hlr_enabled INTEGER NOT NULL DEFAULT 0,
+    call_password_enabled INTEGER NOT NULL DEFAULT 0,
+    call_receive_enabled INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS greensms_channel_settings(
@@ -263,6 +266,8 @@ sql.exec(`
 
 const platformChannelColumns = sql.prepare('PRAGMA table_info(greensms_platform_channels)').all() as { name: string }[]
 if (!platformChannelColumns.some(column => column.name === 'hlr_enabled')) sql.exec('ALTER TABLE greensms_platform_channels ADD COLUMN hlr_enabled INTEGER NOT NULL DEFAULT 0')
+if (!platformChannelColumns.some(column => column.name === 'call_password_enabled')) sql.exec('ALTER TABLE greensms_platform_channels ADD COLUMN call_password_enabled INTEGER NOT NULL DEFAULT 0')
+if (!platformChannelColumns.some(column => column.name === 'call_receive_enabled')) sql.exec('ALTER TABLE greensms_platform_channels ADD COLUMN call_receive_enabled INTEGER NOT NULL DEFAULT 0')
 
 sql.exec(`CREATE TABLE IF NOT EXISTS greensms_hlr_requests(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -699,6 +704,7 @@ export function getGreenSmsCostAnalytics(account: number | null, days: 7 | 30 | 
   const hlr = account === null
     ? sql.prepare('SELECT COUNT(*) AS total,SUM(CASE WHEN provider_cost_minor IS NOT NULL THEN 1 ELSE 0 END) AS priced,SUM(CASE WHEN provider_cost_minor IS NULL AND status NOT IN (\'failed\',\'cancelled\') THEN 1 ELSE 0 END) AS unconfirmed FROM greensms_hlr_requests WHERE created_at>=?').get(since) as any
     : { total: 0, priced: 0, unconfirmed: 0 }
+  const calls = account === null ? getGreenSmsCallCostSummary(since) : { total: 0, priced: 0, unconfirmed: 0, currencies: [], byKind: [] }
   const hlrCurrencies = account === null
     ? sql.prepare('SELECT provider_cost_currency AS currency,COUNT(*) AS messages,SUM(provider_cost_minor) AS amountMinor FROM greensms_hlr_requests WHERE created_at>=? AND provider_cost_minor IS NOT NULL GROUP BY provider_cost_currency').all(since) as any[]
     : []
@@ -708,7 +714,15 @@ export function getGreenSmsCostAnalytics(account: number | null, days: 7 | 30 | 
     const current=mergedCurrencies.get(row.currency)||{currency:row.currency,messages:0,amountMinor:0}
     current.messages+=Number(row.messages); current.amountMinor+=Number(row.amountMinor); mergedCurrencies.set(row.currency,current)
   }
+  for (const row of calls.currencies) {
+    const current=mergedCurrencies.get(row.currency)||{currency:row.currency,messages:0,amountMinor:0}
+    current.messages+=Number(row.requests); current.amountMinor+=Number(row.amountMinor); mergedCurrencies.set(row.currency,current)
+  }
   if (account === null) {
+    for (const row of calls.byKind) {
+      byChannel.push({ channel:row.kind === 'call_password' ? 'call_password' : 'call_receive',currency:row.currency || 'UNCONFIRMED',messages:Number(row.requests),amountMinor:row.amountMinor === null ? null : Number(row.amountMinor),unconfirmed:Number(row.unconfirmed || 0) })
+      byAccount.push({ account:0,account_scope:'platform',currency:row.currency || 'UNCONFIRMED',messages:Number(row.requests),amountMinor:row.amountMinor === null ? null : Number(row.amountMinor) })
+    }
     for (const row of hlrCurrencies) {
       byChannel.push({ channel:'hlr',currency:row.currency,messages:Number(row.messages),amountMinor:Number(row.amountMinor),unconfirmed:0 })
       byAccount.push({ account:0,account_scope:'platform',currency:row.currency,messages:Number(row.messages),amountMinor:Number(row.amountMinor) })
@@ -719,7 +733,7 @@ export function getGreenSmsCostAnalytics(account: number | null, days: 7 | 30 | 
       byAccount.push({ account:0,account_scope:'platform',currency:'UNCONFIRMED',messages:hlrUnpriced,amountMinor:null })
     }
   }
-  return { days, since: new Date(since).toISOString(), messages: Number(totals?.messages || 0)+Number(hlr?.total||0), pricedMessages: Number(totals?.priced || 0)+Number(hlr?.priced||0), unconfirmedMessages: Number(totals?.unconfirmed || 0)+Number(hlr?.unconfirmed||0), currencies:Array.from(mergedCurrencies.values()), byChannel, byAccount, hlr: { total:Number(hlr?.total||0), priced:Number(hlr?.priced||0), unconfirmed:Number(hlr?.unconfirmed||0) } }
+  return { days, since: new Date(since).toISOString(), messages: Number(totals?.messages || 0)+Number(hlr?.total||0)+Number(calls.total||0), pricedMessages: Number(totals?.priced || 0)+Number(hlr?.priced||0)+Number(calls.priced||0), unconfirmedMessages: Number(totals?.unconfirmed || 0)+Number(hlr?.unconfirmed||0)+Number(calls.unconfirmed||0), currencies:Array.from(mergedCurrencies.values()), byChannel, byAccount, hlr: { total:Number(hlr?.total||0), priced:Number(hlr?.priced||0), unconfirmed:Number(hlr?.unconfirmed||0) }, calls: { total:Number(calls.total||0), priced:Number(calls.priced||0), unconfirmed:Number(calls.unconfirmed||0) } }
 }
 
 export function getGreenSmsBudgetStatus(account: number, now = Date.now()) {
@@ -859,6 +873,11 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     res.status(200).json({ success: true })
   })
   if (process.env.NODE_ENV !== 'test') startGreenSmsWorker()
+  registerGreenSmsCallRoutes(app, audit, {
+    readPlatform: () => { const value = readPlatform(); return value ? { enabled: value.enabled, secret: value.secret } : null },
+    callPasswordEnabled: () => readPlatformChannels().callPasswordEnabled,
+    incomingCallEnabled: () => readPlatformChannels().incomingCallEnabled,
+  })
   app.get('/api/admin/greensms/account-info', async (_req, res) => {
     const saved = readPlatform()
     if (!saved?.secret) { res.status(409).json({ error: 'Сначала сохраните API Token общего аккаунта GreenSMS.' }); return }
@@ -980,16 +999,19 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     res.json(readPlatformChannels())
   })
   app.post('/api/admin/greensms/channels', (req, res) => {
-    const parsed = z.object({ viberEnabled: z.boolean(), whatsappEnabled: z.boolean(), hlrEnabled: z.boolean().optional() }).strict().safeParse(req.body)
+    const parsed = z.object({ viberEnabled: z.boolean(), whatsappEnabled: z.boolean(), hlrEnabled: z.boolean().optional(), callPasswordEnabled: z.boolean().optional(), incomingCallEnabled: z.boolean().optional() }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).send('Проверьте доступность сервисов общего аккаунта GreenSMS.'); return }
     const previous = readPlatformChannels()
     const hlrEnabled = parsed.data.hlrEnabled ?? previous.hlrEnabled
+    const callPasswordEnabled = parsed.data.callPasswordEnabled ?? previous.callPasswordEnabled
+    const incomingCallEnabled = parsed.data.incomingCallEnabled ?? previous.incomingCallEnabled
     const now = Date.now()
-    sql.prepare(`INSERT INTO greensms_platform_channels(id,viber_enabled,whatsapp_enabled,hlr_enabled,updated_at)
-      VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-      viber_enabled=excluded.viber_enabled,whatsapp_enabled=excluded.whatsapp_enabled,hlr_enabled=excluded.hlr_enabled,updated_at=excluded.updated_at`)
-      .run(+parsed.data.viberEnabled, +parsed.data.whatsappEnabled, +hlrEnabled, now)
-    audit('Изменена доступность сервисов общего GreenSMS', 'Viber: ' + (parsed.data.viberEnabled ? 'включён' : 'выключен') + ' · WhatsApp: ' + (parsed.data.whatsappEnabled ? 'включён' : 'выключен') + ' · HLR: ' + (hlrEnabled ? 'включён' : 'выключен'))
+    sql.prepare(`INSERT INTO greensms_platform_channels(id,viber_enabled,whatsapp_enabled,hlr_enabled,call_password_enabled,call_receive_enabled,updated_at)
+      VALUES(1,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+      viber_enabled=excluded.viber_enabled,whatsapp_enabled=excluded.whatsapp_enabled,hlr_enabled=excluded.hlr_enabled,
+      call_password_enabled=excluded.call_password_enabled,call_receive_enabled=excluded.call_receive_enabled,updated_at=excluded.updated_at`)
+      .run(+parsed.data.viberEnabled, +parsed.data.whatsappEnabled, +hlrEnabled, +callPasswordEnabled, +incomingCallEnabled, now)
+    audit('Изменена доступность сервисов общего GreenSMS', 'Viber: ' + (parsed.data.viberEnabled ? 'включён' : 'выключен') + ' · WhatsApp: ' + (parsed.data.whatsappEnabled ? 'включён' : 'выключен') + ' · Call Password: ' + (callPasswordEnabled ? 'включён' : 'выключен') + ' · входящие звонки: ' + (incomingCallEnabled ? 'включены' : 'выключены'))
     res.json({ ok: true, ...readPlatformChannels() })
   })
 
