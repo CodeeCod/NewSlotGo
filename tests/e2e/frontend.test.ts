@@ -576,10 +576,10 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await hlrCheck.click();
     await hlrPanel.getByRole('status').filter({ hasText: /HLR-запрос принят GreenSMS/i }).waitFor();
     assert.deepEqual(submittedHlr, { phone: '+79990001122' });
-    await hlrPanel.getByText('79••••••22', { exact: true }).waitFor();
-    await hlrPanel.getByText('Принят, ожидает результата', { exact: true }).waitFor();
     await hlrTabs.getByRole('button', { name: 'История' }).click();
     assert.equal(await hlrPanel.isVisible(), true, 'HLR history is a dedicated tab');
+    await hlrPanel.getByText('79••••••22', { exact: true }).waitFor();
+    await hlrPanel.getByText('Принят, ожидает результата', { exact: true }).waitFor();
     await hlrTabs.getByRole('button', { name: 'Настройки' }).click();
     assert.equal(await current.getByTestId('greensms-service-settings').isVisible(), true);
 
