@@ -21,7 +21,7 @@ function readGreenSmsEvents(account: number) {
 function eventEnabled(account: number, event: GreenSmsEvent) {
   return readGreenSmsEvents(account)[event]
 }
-async function sendGreenSmsTest(token: string, sender: string, phoneInput: string, messageInput: string) {
+export async function sendGreenSmsTest(token: string, sender: string, phoneInput: string, messageInput: string) {
   const phone = phoneInput.replace(/\\D/g, '')
   const message = messageInput.trim()
   if (!/^\\d{11,14}$/.test(phone)) throw new Error('Укажите корректный номер телефона в международном формате.')
