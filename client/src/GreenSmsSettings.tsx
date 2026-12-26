@@ -1,6 +1,21 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Plug, ShieldCheck } from 'lucide-react'
-import { request } from './Owner'
+import { API_BASE } from './lib/queryClient'
+
+async function request(path: string, token = '', body?: unknown) {
+  const response = await fetch(API_BASE + '/api/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { 'X-Slot': token } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  if (!response.ok) {
+    const raw = await response.text()
+    let message = raw
+    try { const parsed = JSON.parse(raw); message = parsed.error || parsed.message || raw } catch {}
+    throw Object.assign(new Error(message), { status: response.status })
+  }
+  return response.json()
+}
 
 export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [config, setConfig] = useState<any>(null)
