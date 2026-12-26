@@ -153,7 +153,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     db.prepare("UPDATE greensms_organization_settings SET mode='organization',secret='' WHERE account=7").run()
     assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-no-secret', '79990000000', 'Отмена'), false)
     // Reminder scanning catches up after downtime instead of relying on a narrow 10-minute window.
-    const scanNow = Date.now() + 120_000
+    const scanNow = Date.now() + 130_000
     const moscowParts = (timestamp: number) => {
       const shifted = new Date(timestamp + 3 * 60 * 60_000)
       return {
