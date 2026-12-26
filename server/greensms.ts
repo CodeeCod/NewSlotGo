@@ -604,13 +604,13 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const account = Number(res.locals.id)
     if (!hasOption(account, 'sms')) { res.status(403).send('GreenSMS не входит в ваш тариф.'); return }
     const value = parsed.data
+    const configuredChannels = GREEN_SMS_EVENTS.map(event => value.eventChannels[event] || value.preferredChannel)
     const payer = resolveGreenSmsAccount(account)
     if (payer.available && payer.scope === 'platform') {
       const available = readPlatformChannels()
-      if (value.preferredChannel === 'viber' && !available.viberEnabled) { res.status(409).send('Viber отключён для общего аккаунта SlotGo.') ; return }
-      if (value.preferredChannel === 'whatsapp' && !available.whatsappEnabled) { res.status(409).send('WhatsApp отключён для общего аккаунта SlotGo.'); return }
+      if (configuredChannels.includes('viber') && !available.viberEnabled) { res.status(409).send('Viber отключён для общего аккаунта SlotGo.') ; return }
+      if (configuredChannels.includes('whatsapp') && !available.whatsappEnabled) { res.status(409).send('WhatsApp отключён для общего аккаунта SlotGo.'); return }
     }
-    const configuredChannels = GREEN_SMS_EVENTS.map(event => value.eventChannels[event] || value.preferredChannel)
     if (configuredChannels.includes('viber') && !value.viberSender.trim()) {
       res.status(400).send('Для выбранных событий укажите согласованное имя отправителя Viber.')
       return
