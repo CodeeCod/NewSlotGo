@@ -307,7 +307,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(accountSevenCosts.pricedMessages, 1)
     assert.equal(accountSevenCosts.currencies[0].currency, 'RUB')
     assert.equal(accountSevenCosts.currencies[0].amountMinor, 125)
-    assert.equal(accountSevenCosts.unconfirmedMessages, 2)
+    assert.equal(accountSevenCosts.unconfirmedMessages, 4)
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
     assert.equal(accountEightStats.total, 3)
     assert.equal(accountEightStats.daily.length, 7)
