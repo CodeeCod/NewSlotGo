@@ -87,6 +87,37 @@ function GreenSmsReliability({ token, admin = false }: { token: string; admin?: 
   </section>
 }
 
+function GreenSmsAccountOverview({ token, admin = false }: { token: string; admin?: boolean }) {
+  const [data, setData] = useState<any>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function refresh() {
+    setBusy(true); setError('')
+    try { setData(await request((admin ? 'admin' : 'private') + '/greensms/account-info', token)) }
+    catch (e: any) { setError(e.message || 'Не удалось получить сведения аккаунта GreenSMS.') }
+    finally { setBusy(false) }
+  }
+  useEffect(() => { void refresh() }, [token, admin])
+  const sections = [
+    ['balance', 'Баланс аккаунта'],
+    ['tariff', 'Тариф и доступные услуги'],
+    ['serviceStatus', 'Состояние API GreenSMS'],
+  ] as const
+  return <section className="greenSmsAnalytics" aria-live="polite" data-testid={admin ? 'greensms-admin-account-info' : 'greensms-owner-account-info'}>
+    <h3>Сведения аккаунта GreenSMS</h3>
+    <p>Дополнительно запрашиваются account.tariff и general.status. Ошибка одного метода не скрывает результаты остальных.</p>
+    <button type="button" className="border" disabled={busy} onClick={refresh}>{busy ? 'Проверка…' : 'Обновить сведения аккаунта'}</button>
+    {error && <p role="alert">{error}</p>}
+    {data && sections.map(([key, label]) => <div key={key}>
+      <h4>{label}</h4>
+      {data[key]?.ok
+        ? <pre className="greenSmsApiResponse">{JSON.stringify(data[key].data, null, 2)}</pre>
+        : <p role="status">{data[key]?.error || 'Нет данных от GreenSMS.'}</p>}
+    </div>)}
+    {data?.checkedAt && <small>Проверено: {new Date(data.checkedAt).toLocaleString('ru-RU')}</small>}
+  </section>
+}
+
 function GreenSmsAnalytics({ data, days, onDaysChange }: {
   data: any
   days: 7 | 30 | 90
@@ -341,6 +372,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         <div><small>Баланс общего аккаунта</small><strong>{balance === null ? 'Не проверен' : String(balance)}</strong><span>{balanceCheckedAt ? 'Проверен ' + new Date(balanceCheckedAt).toLocaleString('ru-RU') : 'Проверьте подключение, чтобы получить актуальный баланс'}</span></div>
         <button type="button" className="border" disabled={busy} onClick={() => action('test')}>Проверить баланс</button>
       </section>
+      <GreenSmsAccountOverview token={token} admin/>
       <nav className="greenSmsSectionNav" aria-label="Разделы GreenSMS">
         <button type="button" data-section="overview" aria-pressed={activeSection === 'overview'} onClick={() => { setActiveSection('overview'); document.getElementById('greensms-overview')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Обзор</button>
         <button type="button" data-section="send" aria-pressed={activeSection === 'send'} onClick={() => { setActiveSection('send'); document.getElementById('greensms-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Отправка</button>
@@ -616,6 +648,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
   if (!settings) return <article className="settingsCard"><h2>GreenSMS</h2><p>{error || 'Загрузка настроек…'}</p></article>
   return <article className="settingsCard">
     <div className="settingsHeading"><Plug/><div><h2>SMS через GreenSMS</h2><p>Выберите аккаунт для будущих сообщений. SlotGo не переключает плательщика автоматически.</p></div></div>
+    {settings.planAvailable && mode !== 'disabled' && <GreenSmsAccountOverview token={token}/ >}
     <form onSubmit={save}>
       <label>Источник отправки<select value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
         <option value="platform" disabled={!settings.planAvailable}>Общий аккаунт SlotGo {settings.platformAvailable ? '(доступен)' : '(пока недоступен)'}</option>
