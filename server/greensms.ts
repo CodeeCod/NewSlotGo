@@ -78,12 +78,13 @@ export async function sendGreenSmsTest(
       to: phone, txt: message, ...(sender ? { from: sender } : {}),
       tag: ('slotgo-test-' + outboxId).slice(0, 36),
     }, 'POST')
+    // Persist any explicit provider charge even if the response omitted its request ID.
+    recordProviderCost(outboxId, result)
     if (typeof result.request_id !== 'string' || !result.request_id || result.request_id.length !== 36) {
       sql.prepare("UPDATE greensms_outbox SET status='unknown',error=?,updated_at=? WHERE id=? AND status='sending'")
         .run('GreenSMS не вернул корректный идентификатор тестового сообщения; требуется сверка.', Date.now(), outboxId)
       throw new Error('GreenSMS не вернул идентификатор тестового сообщения.')
     }
-    recordProviderCost(outboxId, result)
     sql.prepare("UPDATE greensms_outbox SET status='accepted',provider_request_id=?,error=NULL,updated_at=? WHERE id=? AND status='sending'")
       .run(result.request_id, Date.now(), outboxId)
     return {
