@@ -45,3 +45,39 @@ test('GreenSMS request rejects invalid API paths and empty tokens', async () => 
   await assert.rejects(greenSmsRequest('', '/account/balance'), /Token/)
   await assert.rejects(greenSmsRequest('token', 'https://attacker.invalid/'), /метод/)
 })
+
+test('GreenSMS POST parameters are encoded in the URL as required by the official SDK', async () => {
+  const originalFetch = globalThis.fetch
+  let capturedUrl = ''
+  let capturedMethod = ''
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    capturedUrl = String(input); capturedMethod = init?.method || ''
+    return new Response(JSON.stringify({ request_id: 'request-123' }), { status: 200 })
+  }) as typeof fetch
+  try {
+    const result = await greenSmsRequest('test-token', '/sms/send', {
+      to: '79990000000', txt: 'Запись подтверждена', tag: 'slotgo-test',
+    }, 'POST')
+    const url = new URL(capturedUrl)
+    assert.equal(capturedMethod, 'POST')
+    assert.equal(url.pathname, '/sms/send')
+    assert.equal(url.searchParams.get('to'), '79990000000')
+    assert.equal(url.searchParams.get('txt'), 'Запись подтверждена')
+    assert.equal(result.request_id, 'request-123')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('GreenSMS 301 response with request_id is treated as accepted by the provider', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response(
+    JSON.stringify({ request_id: 'request-redirected' }), { status: 301, headers: { Location: 'https://api3.greensms.ru/sms/status' } },
+  )) as typeof fetch
+  try {
+    const result = await greenSmsRequest('test-token', '/sms/send', { to: '79990000000', txt: 'test' }, 'POST')
+    assert.equal(result.request_id, 'request-redirected')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
