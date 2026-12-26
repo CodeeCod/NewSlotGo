@@ -510,6 +510,8 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Viber' }).click();
     const form = current.getByTestId('greensms-admin-channel-test');
     await form.getByRole('heading', { name: 'Тестовая отправка Viber и WhatsApp' }).waitFor();
+    assert.equal(await form.isVisible(), true, 'the selected Viber workspace must be visible');
+    assert.equal(await current.getByTestId('greensms-hlr-panel').isVisible(), false, 'unselected HLR workspace must stay hidden');
     const channel = form.getByTestId('greensms-admin-channel');
     const recipient = form.getByTestId('greensms-admin-recipient');
     const sender = form.getByTestId('greensms-admin-sender');
@@ -555,6 +557,8 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'HLR' }).click();
     const hlrPanel = current.getByTestId('greensms-hlr-panel');
     await hlrPanel.getByRole('heading', { name: 'Проверка номеров HLR' }).waitFor();
+    assert.equal(await hlrPanel.isVisible(), true, 'the selected HLR workspace must be visible');
+    assert.equal(await form.isVisible(), false, 'the previous Viber workspace must be hidden');
     const hlrPhone = hlrPanel.getByTestId('greensms-hlr-phone');
     const hlrCheck = hlrPanel.getByTestId('greensms-hlr-check');
     await hlrPhone.fill('+79990001122');
