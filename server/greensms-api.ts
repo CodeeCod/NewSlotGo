@@ -128,8 +128,8 @@ export function readGreenSmsCallCost(result: Record<string, unknown>) {
 }
 
 function normalizeGreenSmsCallPhone(phoneInput: string) {
-  const phone = phoneInput.replace(/\\D/g, '')
-  if (!/^\\d{11,14}$/.test(phone)) throw new Error('Укажите номер телефона в международном формате (11–14 цифр).')
+  const phone = phoneInput.replace(/\D/g, '')
+  if (!/^\d{11,14}$/.test(phone)) throw new Error('Укажите номер телефона в международном формате (11–14 цифр).')
   return phone
 }
 
@@ -158,7 +158,7 @@ export async function requestGreenSmsIncomingCall(token: string, phoneInput: str
   const result = await greenSmsRequest(token, '/call/receive', { to: phone, ...(tollFree ? { toll_free: true } : {}), ...(tag ? { tag } : {}) }, 'POST')
   const requestId = typeof result.request_id === 'string' ? result.request_id : ''
   const number = typeof result.number === 'string' || typeof result.number === 'number' ? String(result.number) : ''
-  if (!GREEN_SMS_CALL_REQUEST_ID_PATTERN.test(requestId) || !/^\\+?\\d{5,18}$/.test(number)) {
+  if (!GREEN_SMS_CALL_REQUEST_ID_PATTERN.test(requestId) || !/^\+?\d{5,18}$/.test(number)) {
     const error = new Error('GreenSMS не вернул корректный ID или номер для входящего звонка. Результат требует ручной сверки; повторять запрос нельзя.')
     Object.assign(error, { ambiguous: true })
     throw error
