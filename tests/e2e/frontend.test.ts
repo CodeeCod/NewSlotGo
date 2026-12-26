@@ -489,10 +489,9 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
       await greenSmsHeading.waitFor();
     }
     assert.equal(await current.locator('#greensms-analytics').count(), 1);
+    await sectionMenu.locator('button[data-section="analytics"]').click();
     assert.equal(await current.getByRole('heading', { name: 'Динамика по дням' }).count(), 1, 'analytics must expose the daily trend section');
     assert.equal(await current.locator('#greensms-history').count(), 1);
-
-    await sectionMenu.locator('button[data-section="analytics"]').click();
     const statementFile = current.getByTestId('greensms-statement-file');
     await statementFile.setInputFiles({
       name: 'greensms-detail.csv',
