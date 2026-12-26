@@ -1025,7 +1025,6 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   app.post('/api/admin/greensms/hlr/:id/status', async (req, res) => {
     const id = Number(req.params.id)
     if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: 'Некорректный ID HLR-запроса.' }); return }
-    if (!readPlatformChannels().hlrEnabled) { res.status(403).json({ error: 'HLR отключён в настройках сервисов GreenSMS.' }); return }
     const row = sql.prepare('SELECT id,phone_secret,provider_request_id FROM greensms_hlr_requests WHERE id=?').get(id) as any
     if (!row || !row.provider_request_id) { res.status(404).json({ error: 'Для этой записи нет ID запроса GreenSMS.' }); return }
     const saved = readPlatform()
