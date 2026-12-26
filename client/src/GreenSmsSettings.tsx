@@ -4,6 +4,7 @@ import { request } from './Owner'
 
 export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [config, setConfig] = useState<any>(null)
+  const [messages, setMessages] = useState<any[]>([])
   const [apiToken, setApiToken] = useState('')
   const [sender, setSender] = useState('')
   const [enabled, setEnabled] = useState(false)
@@ -11,8 +12,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   async function load() {
-    const value = await request('admin/greensms', token)
-    setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled)
+    const [value, history] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token)])
+    setMessages(history.rows || []); setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled)
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token])
   async function action(kind: 'save' | 'test') {
@@ -40,6 +41,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <button className="border wide" disabled={busy} onClick={() => action('test')}>Проверить подключение и баланс</button>
       <button className="primary wide" disabled={busy} onClick={() => action('save')}>{busy ? 'Выполняется…' : 'Сохранить настройки'}</button>
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
+      <h3>Последние SMS</h3>
+      {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>№ {row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.recipient}</td><td>{row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     </div>
     <div>
@@ -52,6 +55,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
 
 export function GreenSmsSettings({ token }: { token: string }) {
   const [settings, setSettings] = useState<any>(null)
+  const [messages, setMessages] = useState<any[]>([])
   const [apiToken, setApiToken] = useState('')
   const [mode, setMode] = useState<'platform' | 'organization' | 'disabled'>('platform')
   const [sender, setSender] = useState('')
@@ -59,8 +63,8 @@ export function GreenSmsSettings({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   async function load() {
-    const value = await request('private/greensms', token)
-    setSettings(value); setMode(value.mode); setSender(value.sender || '')
+    const [value, history] = await Promise.all([request('private/greensms', token), request('private/greensms/messages', token)])
+    setMessages(history.rows || []); setSettings(value); setMode(value.mode); setSender(value.sender || '')
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить настройки GreenSMS.')) }, [token])
   async function save(event: FormEvent) {
@@ -68,7 +72,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
     try {
       const result = await request('private/greensms', token, { mode, sender, ...(apiToken ? { token: apiToken } : {}) })
       setApiToken(''); setSettings((old: any) => ({ ...old, ...result }))
-      setNotice('Настройки GreenSMS сохранены.')
+      setNotice('Настройки GreenSMS сохранены.'); await load()
     } catch (e: any) { setError(e.message || 'Не удалось сохранить настройки GreenSMS.') }
     finally { setBusy(false) }
   }
@@ -97,5 +101,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
       <button type="button" className="border" disabled={busy || mode === 'disabled'} onClick={test}>Проверить подключение</button>
     </form>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+    <h3>Последние SMS организации</h3>
+    {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.recipient}</td><td>{row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
   </article>
 }
