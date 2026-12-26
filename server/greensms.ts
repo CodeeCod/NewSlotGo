@@ -42,8 +42,8 @@ function readPlatformChannels() {
   const row = sql.prepare('SELECT viber_enabled,whatsapp_enabled FROM greensms_platform_channels WHERE id=1').get() as { viber_enabled: number; whatsapp_enabled: number } | undefined
   return { viberEnabled: !!row?.viber_enabled, whatsappEnabled: !!row?.whatsapp_enabled }
 }
-function hasViberConsent(account: number, recipient: string) {
-  const row = sql.prepare("SELECT consented FROM greensms_channel_consents WHERE account=? AND recipient=? AND channel='viber'").get(account, recipient) as { consented: number } | undefined
+function hasChannelConsent(account: number, recipient: string, channel: 'viber' | 'whatsapp') {
+  const row = sql.prepare('SELECT consented FROM greensms_channel_consents WHERE account=? AND recipient=? AND channel=?').get(account, recipient, channel) as { consented: number } | undefined
   return row?.consented === 1
 }
 export async function sendGreenSmsTest(token: string, sender: string, phoneInput: string, messageInput: string) {
@@ -128,7 +128,7 @@ sql.exec(`
   CREATE TABLE IF NOT EXISTS greensms_channel_consents(
     account INTEGER NOT NULL,
     recipient TEXT NOT NULL,
-    channel TEXT NOT NULL CHECK(channel IN ('viber')),
+    channel TEXT NOT NULL CHECK(channel IN ('viber','whatsapp')),
     consented INTEGER NOT NULL DEFAULT 0,
     consented_at INTEGER,
     source TEXT NOT NULL DEFAULT 'owner_attestation',
@@ -180,13 +180,13 @@ export function queueGreenSms(
     let sender = resolved.sender
     let queuedMessage = message.trim().slice(0, 4000)
     if (channel === 'viber') {
-      if (!hasViberConsent(account, phone)) return false
+      if (!hasChannelConsent(account, phone, 'viber')) return false
       sender = channelSettings.viberSender
       channelOptions = { recipientConsentConfirmed: true, cascade: channelSettings.viberCascade || undefined }
       queuedMessage = message.trim().slice(0, 1000)
     } else if (channel === 'whatsapp') {
       const template = channelSettings.whatsappTemplates[eventType]
-      if (!channelSettings.whatsappSender || !template) return false
+      if (!hasChannelConsent(account, phone, 'whatsapp') || !channelSettings.whatsappSender || !template) return false
       sender = channelSettings.whatsappSender
       queuedMessage = template
       channelOptions = { approvedTemplate: true }
@@ -570,8 +570,9 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     if (!hasOption(account, 'sms')) { res.status(403).send('GreenSMS не входит в ваш тариф.'); return }
     const settings = readChannelSettings(account)
     const platformChannels = readPlatformChannels()
-    const consents = sql.prepare("SELECT COUNT(*) AS total FROM greensms_channel_consents WHERE account=? AND channel='viber' AND consented=1").get(account) as { total: number }
-    res.json({ ...settings, platformViberEnabled: platformChannels.viberEnabled, platformWhatsappEnabled: platformChannels.whatsappEnabled, viberConsentedRecipients: consents.total })
+    const viberConsents = sql.prepare("SELECT COUNT(*) AS total FROM greensms_channel_consents WHERE account=? AND channel='viber' AND consented=1").get(account) as { total: number }
+    const whatsappConsents = sql.prepare("SELECT COUNT(*) AS total FROM greensms_channel_consents WHERE account=? AND channel='whatsapp' AND consented=1").get(account) as { total: number }
+    res.json({ ...settings, platformViberEnabled: platformChannels.viberEnabled, platformWhatsappEnabled: platformChannels.whatsappEnabled, viberConsentedRecipients: viberConsents.total, whatsappConsentedRecipients: whatsappConsents.total })
   })
 
   app.post('/api/private/greensms/channels', (req, res) => {
@@ -610,7 +611,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   app.post('/api/private/greensms/consent', (req, res) => {
     const parsed = z.object({
       phone: z.string().min(1).max(30),
-      channel: z.literal('viber'),
+      channel: z.enum(['viber','whatsapp']),
       consented: z.boolean(),
     }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).send('Проверьте номер и статус согласия Viber.'); return }
@@ -620,15 +621,15 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     if (!/^\d{11,14}$/.test(phone)) { res.status(400).send('Укажите номер в международном формате.'); return }
     const now = Date.now()
     sql.prepare(`INSERT INTO greensms_channel_consents(account,recipient,channel,consented,consented_at,source,updated_at)
-      VALUES(?,?,'viber',?,?, 'owner_attestation',?)
+      VALUES(?,?,?,?,?, 'owner_attestation',?)
       ON CONFLICT(account,recipient,channel) DO UPDATE SET
       consented=excluded.consented,consented_at=excluded.consented_at,source=excluded.source,updated_at=excluded.updated_at`)
-      .run(account, phone, +parsed.data.consented, parsed.data.consented ? now : null, now)
+      .run(account, phone, parsed.data.channel, +parsed.data.consented, parsed.data.consented ? now : null, now)
     if (!parsed.data.consented) {
-      sql.prepare("UPDATE greensms_outbox SET status='cancelled',error='Согласие Viber отозвано до отправки.',updated_at=? WHERE account=? AND recipient=? AND channel='viber' AND status='queued'")
-        .run(now, account, phone)
+      sql.prepare("UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE account=? AND recipient=? AND channel=? AND status='queued'")
+        .run('Согласие ' + parsed.data.channel.toUpperCase() + ' отозвано до отправки.', now, account, phone, parsed.data.channel)
     }
-    audit('Изменено согласие Viber', 'Организация № ' + account + ' · получатель ' + maskRecipient(phone) + ' · ' + (parsed.data.consented ? 'согласие подтверждено' : 'согласие отозвано'))
+    audit('Изменено согласие ' + parsed.data.channel.toUpperCase(), 'Организация № ' + account + ' · получатель ' + maskRecipient(phone) + ' · ' + (parsed.data.consented ? 'согласие подтверждено' : 'согласие отозвано'))
     res.json({ ok: true, recipient: maskRecipient(phone), consented: parsed.data.consented })
   })
 
