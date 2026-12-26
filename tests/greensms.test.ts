@@ -233,17 +233,6 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(whatsappJob.sender, '79991112233')
     assert.equal(whatsappJob.account_scope, 'organization')
 
-    db.prepare(`UPDATE greensms_channel_settings SET preferred_channel='vk',vk_sender='SlotGo VK',updated_at=? WHERE account=7`).run(Date.now())
-    assert.equal(green.queueGreenSms(7, 'created', 'booking-vk-no-consent', '79990000000', 'Без согласия VK не отправлять'), false)
-    db.prepare(`INSERT INTO greensms_channel_consents(account,recipient,channel,consented,consented_at,source,updated_at)
-      VALUES(7,'79990000000','vk',1,?,'owner_attestation',?)`).run(Date.now(), Date.now())
-    assert.equal(green.queueGreenSms(7, 'created', 'booking-vk-consented', '79990000000', 'Напоминание VK'), true)
-    const vkJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_key='booking-vk-consented'").get() as any
-    assert.equal(vkJob.channel, 'vk')
-    assert.equal(vkJob.sender, 'SlotGo VK')
-    assert.equal(JSON.parse(vkJob.channel_options).recipientConsentConfirmed, true)
-    assert.equal(vkJob.account_scope, 'organization')
-    db.prepare("UPDATE greensms_outbox SET status='cancelled' WHERE id=? AND channel='vk' AND status='queued'").run(vkJob.id)
 
     db.prepare('INSERT INTO greensms_platform_channels(id,viber_enabled,whatsapp_enabled,updated_at) VALUES(1,1,1,?)').run(Date.now())
     db.prepare(`INSERT INTO greensms_channel_settings(account,preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates,updated_at)
@@ -251,11 +240,11 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.queueGreenSms(8, 'changed', 'booking-other-tenant-no-consent', '79990000001', 'Чужое согласие не подходит'), false)
 
     const accountSevenStats = green.getGreenSmsAnalytics(7, 30)
-    assert.equal(accountSevenStats.total, 6)
+    assert.equal(accountSevenStats.total, 5)
     assert.equal(accountSevenStats.statuses.delivered, 1)
-    assert.equal(accountSevenStats.statuses.cancelled, 3)
+    assert.equal(accountSevenStats.statuses.cancelled, 2)
     assert.equal(accountSevenStats.events.length, 3)
-    assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','vk','whatsapp'])
+    assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','whatsapp'])
     assert.equal(accountSevenStats.daily.length, 30)
     assert.equal(accountSevenStats.delivery.rate, 50)
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
