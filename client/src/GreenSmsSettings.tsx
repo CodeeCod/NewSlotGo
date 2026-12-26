@@ -294,7 +294,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
           </select>
         </label>)}
       </fieldset>
-      {true && <>
+      <>
         <label>Согласованное имя отправителя Viber<input value={channels.viberSender || ''} maxLength={80} onChange={e => setChannels((old: any) => ({ ...old, viberSender: e.target.value }))} placeholder="Имя из настроек GreenSMS"/></label>
         <label>Резервный канал при недоставке Viber<select value={channels.viberCascade || ''} onChange={e => setChannels((old: any) => ({ ...old, viberCascade: e.target.value }))}>
           <option value="">Не использовать</option><option value="sms">SMS</option><option value="voice">Голосовой вызов</option>
@@ -305,7 +305,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
         <button type="button" className="border" disabled={busy || !consentPhone.trim() || !consentConfirmed} onClick={() => saveChannelConsent('viber', true)}>Подтвердить согласие Viber</button>
         <button type="button" className="border" disabled={busy || !consentPhone.trim()} onClick={() => saveChannelConsent('viber', false)}>Отозвать согласие</button>
         <p>Зарегистрировано согласий: {channels.viberConsentedRecipients || 0}</p>
-      </>}
+      </>
       {true && <>
         <label>Номер WhatsApp Business API<input value={channels.whatsappSender || ''} maxLength={14} onChange={e => setChannels((old: any) => ({ ...old, whatsappSender: e.target.value }))} placeholder="79990000000"/></label>
         <p>WhatsApp требует предварительного согласия клиента на сообщения. Отмечайте согласие только после его фактического получения.</p>
