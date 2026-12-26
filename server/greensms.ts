@@ -57,6 +57,11 @@ sql.exec(`
   CREATE INDEX IF NOT EXISTS greensms_outbox_due ON greensms_outbox(status,next_attempt,id);
 `)
 
+const greenSmsOutboxColumns = sql.prepare('PRAGMA table_info(greensms_outbox)').all() as { name: string }[]
+if (!greenSmsOutboxColumns.some(column => column.name === 'status_checked_at')) {
+  sql.exec('ALTER TABLE greensms_outbox ADD COLUMN status_checked_at INTEGER')
+}
+
 export type GreenSmsApiResult = Record<string, unknown>
 
 export async function greenSmsRequest(
@@ -205,6 +210,10 @@ export async function processGreenSmsQueue(now = Date.now()) {
   }
 }
 function startGreenSmsWorker() {
+  // A process may have stopped after handing a request to GreenSMS but before persisting its ID.
+  // Mark such jobs as uncertain instead of retrying blindly and sending a duplicate SMS.
+  sql.prepare("UPDATE greensms_outbox SET status='failed',error='Не удалось определить результат отправки после перезапуска сервера.',updated_at=? WHERE status='sending' AND updated_at<?")
+    .run(Date.now(), Date.now() - 10 * 60 * 1000)
   const timer = setInterval(() => { void processGreenSmsQueue() }, 5000)
   timer.unref()
 }
