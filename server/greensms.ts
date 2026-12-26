@@ -157,6 +157,18 @@ if (!greenSmsOutboxColumns.some(column => column.name === 'channel_options')) {
   sql.exec("ALTER TABLE greensms_outbox ADD COLUMN channel_options TEXT NOT NULL DEFAULT '{}'")
 }
 
+sql.exec(`CREATE TABLE IF NOT EXISTS greensms_cost_settings(
+  account INTEGER PRIMARY KEY,
+  monthly_limit_minor INTEGER,
+  currency TEXT NOT NULL DEFAULT 'RUB',
+  warning_percent INTEGER NOT NULL DEFAULT 80,
+  updated_at INTEGER NOT NULL
+)`)
+const costColumns = sql.prepare('PRAGMA table_info(greensms_outbox)').all() as { name: string }[]
+if (!costColumns.some(column => column.name === 'provider_cost_minor')) sql.exec('ALTER TABLE greensms_outbox ADD COLUMN provider_cost_minor INTEGER')
+if (!costColumns.some(column => column.name === 'provider_cost_currency')) sql.exec('ALTER TABLE greensms_outbox ADD COLUMN provider_cost_currency TEXT')
+if (!costColumns.some(column => column.name === 'provider_cost_source')) sql.exec('ALTER TABLE greensms_outbox ADD COLUMN provider_cost_source TEXT')
+
 export function cancelPendingGreenSmsReminders(account: number, appointmentId: number) {
   const now = Date.now()
   const result = sql.prepare(
@@ -302,6 +314,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
       const token = decryptPlatformSecret(row.secret_snapshot)
       const channel = row.channel || 'sms'
       let requestId = ''
+      let providerCostResult: Record<string, unknown> | null = null
       if (channel === 'sms') {
         const params: Record<string, string> = {
           to: row.recipient, txt: row.message,
@@ -309,6 +322,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
         }
         if (row.sender) params.from = row.sender
         const result = await greenSmsRequest(token, '/sms/send', params, 'POST')
+        providerCostResult = result
         requestId = typeof result.request_id === 'string' ? result.request_id : ''
       } else {
         const options = JSON.parse(row.channel_options || '{}') as { recipientConsentConfirmed?: boolean; cascade?: 'sms' | 'voice' }
@@ -325,7 +339,8 @@ export async function processGreenSmsQueue(now = Date.now()) {
           .run('GreenSMS принял запрос без request_id; автоматическая повторная отправка запрещена.', Date.now(), row.id)
         return 'unknown' as const
       }
-      sql.prepare("UPDATE greensms_outbox SET status='accepted',provider_request_id=?,error=NULL,updated_at=? WHERE id=?")
+      if (providerCostResult) recordProviderCost(row.id, providerCostResult)
+        sql.prepare("UPDATE greensms_outbox SET status='accepted',provider_request_id=?,error=NULL,updated_at=? WHERE id=?")
         .run(requestId, Date.now(), row.id)
       return 'accepted' as const
     } catch (error) {
@@ -351,6 +366,33 @@ function startGreenSmsWorker() {
     .run(Date.now(), Date.now() - 10 * 60 * 1000)
   const timer = setInterval(() => { void processGreenSmsQueue() }, 5000)
   timer.unref()
+}
+
+
+function readProviderCost(result: Record<string, unknown>) {
+  const rawAmount = result.cost ?? result.price
+  const currency = typeof result.currency === 'string' ? result.currency.trim().toUpperCase() : ''
+  if ((typeof rawAmount !== 'number' && typeof rawAmount !== 'string') || !currency || !/^[A-Z]{3}$/.test(currency)) return null
+  const amount = Number(rawAmount)
+  if (!Number.isFinite(amount) || amount < 0 || amount > 1_000_000_000) return null
+  return { amountMinor: Math.round(amount * 100), currency }
+}
+function recordProviderCost(id: number, result: Record<string, unknown>) {
+  const cost = readProviderCost(result)
+  if (!cost) return false
+  sql.prepare("UPDATE greensms_outbox SET provider_cost_minor=?,provider_cost_currency=?,provider_cost_source='provider_response' WHERE id=? AND provider_cost_minor IS NULL")
+    .run(cost.amountMinor, cost.currency, id)
+  return true
+}
+export function getGreenSmsCostAnalytics(account: number | null, days: 7 | 30 | 90 = 30, now = Date.now()) {
+  const since = now - days * 24 * 60 * 60_000
+  const scope = account === null ? '' : ' AND account=?'
+  const params = account === null ? [since] : [since, account]
+  const totals = sql.prepare("SELECT COUNT(*) AS messages,SUM(CASE WHEN provider_cost_minor IS NOT NULL THEN 1 ELSE 0 END) AS priced,SUM(CASE WHEN provider_cost_minor IS NULL AND status NOT IN ('cancelled','queued') THEN 1 ELSE 0 END) AS unconfirmed FROM greensms_outbox WHERE created_at>=?" + scope).get(...params) as any
+  const currencies = sql.prepare("SELECT provider_cost_currency AS currency,COUNT(*) AS messages,SUM(provider_cost_minor) AS amountMinor FROM greensms_outbox WHERE created_at>=?" + scope + " AND provider_cost_minor IS NOT NULL GROUP BY provider_cost_currency ORDER BY provider_cost_currency").all(...params) as { currency: string; messages: number; amountMinor: number }[]
+  const byChannel = sql.prepare("SELECT channel,provider_cost_currency AS currency,COUNT(*) AS messages,SUM(provider_cost_minor) AS amountMinor,SUM(CASE WHEN provider_cost_minor IS NULL AND status NOT IN ('cancelled','queued') THEN 1 ELSE 0 END) AS unconfirmed FROM greensms_outbox WHERE created_at>=?" + scope + " GROUP BY channel,provider_cost_currency ORDER BY channel,provider_cost_currency").all(...params) as any[]
+  const byAccount = account === null ? sql.prepare("SELECT account,account_scope,provider_cost_currency AS currency,COUNT(*) AS messages,SUM(provider_cost_minor) AS amountMinor FROM greensms_outbox WHERE created_at>=? GROUP BY account,account_scope,provider_cost_currency ORDER BY account,provider_cost_currency").all(since) as any[] : []
+  return { days, since: new Date(since).toISOString(), messages: Number(totals?.messages || 0), pricedMessages: Number(totals?.priced || 0), unconfirmedMessages: Number(totals?.unconfirmed || 0), currencies, byChannel, byAccount }
 }
 
 function maskRecipient(value: string) {
@@ -470,6 +512,39 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const days = req.query.days === undefined ? 30 : Number(req.query.days)
     if (![7, 30, 90].includes(days)) { res.status(400).send('Период аналитики должен быть 7, 30 или 90 дней.'); return }
     res.json(getGreenSmsAnalytics(Number(res.locals.id), days as 7 | 30 | 90))
+  })
+
+
+  app.get('/api/admin/greensms/costs', (req, res) => {
+    const days = req.query.days === undefined ? 30 : Number(req.query.days)
+    if (![7,30,90].includes(days)) { res.status(400).send('Период расходов должен быть 7, 30 или 90 дней.'); return }
+    res.json(getGreenSmsCostAnalytics(null, days as 7 | 30 | 90))
+  })
+  app.get('/api/private/greensms/costs', (req, res) => {
+    const days = req.query.days === undefined ? 30 : Number(req.query.days)
+    if (![7,30,90].includes(days)) { res.status(400).send('Период расходов должен быть 7, 30 или 90 дней.'); return }
+    res.json(getGreenSmsCostAnalytics(Number(res.locals.id), days as 7 | 30 | 90))
+  })
+  app.get('/api/private/greensms/cost-settings', (_req, res) => {
+    const account = Number(res.locals.id)
+    const row = sql.prepare('SELECT monthly_limit_minor,currency,warning_percent FROM greensms_cost_settings WHERE account=?').get(account) as any
+    const currency = row?.currency || 'RUB'
+    const monthStart = new Date()
+    monthStart.setUTCDate(1); monthStart.setUTCHours(0,0,0,0)
+    const spent = sql.prepare("SELECT COALESCE(SUM(provider_cost_minor),0) AS amount FROM greensms_outbox WHERE account=? AND provider_cost_currency=? AND provider_cost_minor IS NOT NULL AND created_at>=?")
+      .get(account, currency, monthStart.getTime()) as { amount: number }
+    const monthlyLimitMinor = row?.monthly_limit_minor ?? null
+    const monthSpentMinor = Number(spent?.amount || 0)
+    const usagePercent = monthlyLimitMinor && monthlyLimitMinor > 0 ? Math.round(monthSpentMinor / monthlyLimitMinor * 1000) / 10 : null
+    res.json({ monthlyLimitMinor, currency, warningPercent: row?.warning_percent ?? 80, monthSpentMinor, usagePercent, warningReached: usagePercent !== null && usagePercent >= (row?.warning_percent ?? 80), limitExceeded: usagePercent !== null && usagePercent >= 100 })
+  })
+  app.post('/api/private/greensms/cost-settings', (req, res) => {
+    const parsed = z.object({ monthlyLimitMinor: z.number().int().min(0).max(100_000_000_000).nullable(), currency: z.string().regex(/^[A-Z]{3}$/), warningPercent: z.number().int().min(1).max(100) }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).send('Проверьте месячный лимит, валюту и порог предупреждения.'); return }
+    const account = Number(res.locals.id), now = Date.now()
+    sql.prepare("INSERT INTO greensms_cost_settings(account,monthly_limit_minor,currency,warning_percent,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET monthly_limit_minor=excluded.monthly_limit_minor,currency=excluded.currency,warning_percent=excluded.warning_percent,updated_at=excluded.updated_at")
+      .run(account, parsed.data.monthlyLimitMinor, parsed.data.currency, parsed.data.warningPercent, now)
+    res.json({ ok: true, ...parsed.data })
   })
 
   app.get('/api/admin/greensms/messages', (_req, res) => {
