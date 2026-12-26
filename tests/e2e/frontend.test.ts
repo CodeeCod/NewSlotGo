@@ -353,7 +353,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
       ],
       daily: [{ period: '2026-12-26', service: 'sms', currency: 'RUB', operations: 1, amountMinor: 200 }],
       monthly: [{ period: '2026-12', service: 'sms', currency: 'RUB', operations: 1, amountMinor: 200 }],
-      providerStatement: { importedOperations: 1, groups: [{ source: 'SMS → Детализация', direction: 'debit', currency: 'RUB', operations: 1, amountMinor: 400, matched: 0 }], note: 'Детализация показывается отдельно.' },
+      providerStatement: { importedOperations: 1, groups: [{ source: 'SMS → Детализация', direction: 'debit', currency: 'RUB', operations: 1, amountMinor: 400, matched: 0 }], daily: [], monthly: [], note: 'Детализация показывается отдельно.' },
       notes: { averages: 'Средняя стоимость рассчитывается отдельно по валюте.' },
     }) });
   });
