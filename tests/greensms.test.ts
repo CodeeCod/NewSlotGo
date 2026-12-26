@@ -151,6 +151,21 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(sendCount, 1)
     assert.equal(await green.processGreenSmsQueue(Date.now() + 62_000), 'polled')
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(platformJob.id) as any).status, 'delivered')
+
+    const webhookRequestId = '22345678-1234-1234-1234-123456789012'
+    const webhookJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,provider_request_id,created_at,updated_at,channel
+    ) VALUES(7,'platform','79990000001','Webhook test','SlotGo','created','webhook-test',?,'accepted',0,0,?,?,?,'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), webhookRequestId, Date.now(), Date.now())
+    const callback = { type: 'onSMSStatus', uuid: webhookRequestId, dt: '2026-12-26T10:00:00.000Z', status: 'Delivery success', status_code: 1 }
+    assert.deepEqual(green.processGreenSmsWebhook(callback), { accepted: true, matched: true, duplicate: false })
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
+    assert.deepEqual(green.processGreenSmsWebhook(callback), { accepted: true, matched: true, duplicate: true })
+    assert.deepEqual(green.processGreenSmsWebhook({ ...callback, status_code: 2, status: 'late failure' }), { accepted: true, matched: true, duplicate: false })
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
+    assert.equal(green.processGreenSmsWebhook({ ...callback, uuid: 'unknown-request-id' }).matched, false)
+    assert.equal(green.processGreenSmsWebhook({ type: 'unexpected', uuid: webhookRequestId, status: 'x', status_code: 1 }).reason, 'unsupported_event')
     const testSms = await green.sendGreenSmsTest('platform-secret', 'SlotGo', '+7 (999) 000-00-00', 'Проверка SlotGo')
     assert.equal(testSms.ok, true)
     assert.equal(testSms.requestId, '12345678-1234-1234-1234-123456789012')
@@ -257,18 +272,18 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.queueGreenSms(8, 'changed', 'booking-other-tenant-no-consent', '79990000001', 'Чужое согласие не подходит'), false)
 
     const accountSevenStats = green.getGreenSmsAnalytics(7, 30)
-    assert.equal(accountSevenStats.total, 7)
-    assert.equal(accountSevenStats.statuses.delivered, 1)
+    assert.equal(accountSevenStats.total, 8)
+    assert.equal(accountSevenStats.statuses.delivered, 2)
     assert.equal(accountSevenStats.statuses.cancelled, 4)
     assert.equal(accountSevenStats.events.length, 4)
     assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','whatsapp'])
     assert.equal(accountSevenStats.daily.length, 30)
-    assert.equal(accountSevenStats.delivery.rate, 50)
+    assert.equal(accountSevenStats.delivery.rate, 66.7)
     const accountSevenCosts = green.getGreenSmsCostAnalytics(7, 30)
     assert.equal(accountSevenCosts.pricedMessages, 1)
     assert.equal(accountSevenCosts.currencies[0].currency, 'RUB')
     assert.equal(accountSevenCosts.currencies[0].amountMinor, 125)
-    assert.equal(accountSevenCosts.unconfirmedMessages, 1)
+    assert.equal(accountSevenCosts.unconfirmedMessages, 2)
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
     assert.equal(accountEightStats.total, 3)
     assert.equal(accountEightStats.daily.length, 7)
