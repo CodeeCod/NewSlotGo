@@ -139,7 +139,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
       if (url.pathname === '/sms/send') {
         sendCount++
         assert.equal(init?.method, 'POST')
-        return new Response(JSON.stringify({ request_id: '12345678-1234-1234-1234-123456789012' }), { status: 200 })
+        return new Response(JSON.stringify({ request_id: '12345678-1234-1234-1234-123456789012', cost: 1.25, currency: 'RUB' }), { status: 200 })
       }
       if (url.pathname === '/sms/status') {
         assert.equal(url.searchParams.get('id'), '12345678-1234-1234-1234-123456789012')
@@ -264,6 +264,11 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','whatsapp'])
     assert.equal(accountSevenStats.daily.length, 30)
     assert.equal(accountSevenStats.delivery.rate, 50)
+    const accountSevenCosts = green.getGreenSmsCostAnalytics(7, 30)
+    assert.equal(accountSevenCosts.pricedMessages, 1)
+    assert.equal(accountSevenCosts.currencies[0].currency, 'RUB')
+    assert.equal(accountSevenCosts.currencies[0].amountMinor, 125)
+    assert.equal(accountSevenCosts.unconfirmedMessages, 2)
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
     assert.equal(accountEightStats.total, 3)
     assert.equal(accountEightStats.daily.length, 7)
