@@ -930,3 +930,15 @@
 2. Баланс и состояние API отображаются отдельными карточками.
 3. Тарифы по странам и операторам отображаются таблицей; поиск фильтрует страну, оператора, MCC и MNC.
 4. Ошибка одного метода API не скрывает успешные результаты остальных.
+
+## GreenSMS — HLR number checks
+
+- [x] Superadmin can enable or disable HLR independently from Viber and WhatsApp in GreenSMS service availability settings.
+- [x] Disabled HLR rejects new lookups and status polling; existing history and expenses remain intact.
+- [x] A paid lookup is submitted once through `POST /hlr/send`; the returned `request_id` is stored before status polling.
+- [x] Result retrieval uses `GET /hlr/status` with the original number and provider request ID; no second paid lookup is issued.
+- [x] The history shows masked phone, request ID, status, raw provider response fields, error and confirmed cost.
+- [x] The original phone is encrypted at rest; only its masked form is returned in history lists.
+- [x] HLR costs enter common GreenSMS expense analytics only when GreenSMS explicitly returns an amount and ISO currency. Missing price is marked unconfirmed and is never estimated from a public tariff.
+- [x] Ambiguous network failures and accepted responses without a valid request ID are marked for manual reconciliation; automatic paid retries are prohibited.
+- [x] Unit tests cover request normalization, API endpoints, request IDs, status polling and confirmed-cost parsing; Playwright covers the admin form and history.
