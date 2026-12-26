@@ -493,7 +493,22 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     // Select SMS explicitly so this budget test exercises the budget guard, not channel consent.
     db.prepare("UPDATE greensms_channel_settings SET preferred_channel='sms',event_channels='{}',updated_at=? WHERE account=8").run(Date.now())
     assert.equal(green.queueGreenSms(8, 'created', 'budget-block-test', '79990000008', 'Не должно отправиться'), true)
-    globalThis.fetch = (async () => { throw new Error('Budget guard must stop before provider request') }) as typeof fetch
+    let blockedTestFetchCount = 0
+    globalThis.fetch = (async () => {
+      blockedTestFetchCount++
+      throw new Error('Budget guard must stop before provider request')
+    }) as typeof fetch
+    const testRowsBeforeBudgetBlock = (db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE account=8 AND event_type='test'").get() as any).count
+    await assert.rejects(
+      green.sendGreenSmsTest('organization-secret', 'SlotGo', '79990000008', 'Платный тест SMS', 8, 'organization'),
+      (error: Error & { httpStatus?: number }) => error.httpStatus === 409 && /месячного лимита/.test(error.message),
+    )
+    await assert.rejects(
+      green.sendGreenSmsChannelTest('organization-secret', 'viber', 'SlotGo Viber', '79990000008', 'Платный тест Viber', 8, 'organization'),
+      (error: Error & { httpStatus?: number }) => error.httpStatus === 409 && /месячного лимита/.test(error.message),
+    )
+    assert.equal(blockedTestFetchCount, 0)
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE account=8 AND event_type='test'").get() as any).count, testRowsBeforeBudgetBlock)
     assert.equal(await green.processGreenSmsQueue(Date.now() + 2000), 'budget_blocked')
     const budgetBlockedJob = db.prepare("SELECT status,error FROM greensms_outbox WHERE event_key='budget-block-test'").get() as any
     assert.equal(budgetBlockedJob.status, 'budget_blocked')
