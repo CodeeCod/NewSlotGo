@@ -464,7 +464,11 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     } catch (error) {
       throw new Error('GreenSMS account overview did not render. Body: ' + (await current.locator('body').innerText()) + '\\nBrowser diagnostics: ' + diagnostics.join('\\n'));
     }
-    await accountInfo.getByTestId('greensms-account-balance').getByText('125.50 RUB').waitFor();
+    try {
+      await accountInfo.getByTestId('greensms-account-balance').getByText('125.50 RUB').waitFor();
+    } catch (error) {
+      throw new Error('GreenSMS mocked balance did not render. Account overview: ' + (await accountInfo.innerText()) + '\\nBrowser diagnostics: ' + diagnostics.join('\\n'));
+    }
     const tariffTable = accountInfo.getByTestId('greensms-tariff-table');
     await tariffTable.getByText('MTS', { exact: true }).waitFor();
     await tariffTable.getByText('25.00', { exact: true }).first().waitFor();
