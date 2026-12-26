@@ -1,6 +1,6 @@
 import { greenSmsRequest, type GreenSmsApiResult } from './greensms-api'
 
-export type GreenSmsChannel = 'viber' | 'whatsapp'
+export type GreenSmsChannel = 'viber' | 'whatsapp' | 'vk'
 
 export type GreenSmsChannelMessage = {
   channel: GreenSmsChannel
@@ -24,10 +24,14 @@ function validateChannelMessage(input: GreenSmsChannelMessage) {
   if (input.channel === 'viber') {
     if (!input.recipientConsentConfirmed) throw new Error('Для отправки Viber необходимо подтверждённое согласие получателя.')
     if (input.message.length > 1000) throw new Error('Сообщение Viber не должно превышать 1000 символов.')
-  } else {
+  } else if (input.channel === 'whatsapp') {
     if (!input.sender || !PHONE.test(input.sender.replace(/\D/g, ''))) throw new Error('Для WhatsApp необходимо указать подключённый номер Business API.')
     if (!WHATSAPP_TEMPLATE.test(input.message.trim())) throw new Error('Первое сообщение WhatsApp должно содержать ID одобренного шаблона в формате @template.')
     if (input.message.length > 10000) throw new Error('Сообщение WhatsApp слишком длинное.')
+  } else {
+    if (!input.recipientConsentConfirmed) throw new Error('Для отправки VK необходимо подтверждённое согласие получателя.')
+    if (!input.sender.trim()) throw new Error('Для VK необходимо указать согласованное имя публичной страницы.')
+    if (input.message.length > 2048) throw new Error('Сообщение VK не должно превышать 2048 символов.')
   }
   return { recipient, message: input.message.trim() }
 }
@@ -38,7 +42,8 @@ export async function sendGreenSmsChannelMessage(input: GreenSmsChannelMessage) 
   if (input.sender) params.from = input.sender.trim()
   if (input.tag && input.channel === 'whatsapp') params.tag = input.tag.slice(0, 36)
   if (input.channel === 'viber' && input.cascade) params.cascade = input.cascade
-  const result = await greenSmsRequest(input.token, input.channel === 'viber' ? '/viber/send' : '/whatsapp/send', params, 'POST')
+  const endpoint = input.channel === 'viber' ? '/viber/send' : input.channel === 'whatsapp' ? '/whatsapp/send' : '/vk/send'
+  const result = await greenSmsRequest(input.token, endpoint, params, 'POST')
   const requestId = typeof result.request_id === 'string' ? result.request_id : ''
   if (!UUID.test(requestId)) throw new Error('GreenSMS не вернул корректный идентификатор сообщения; результат требует ручной проверки.')
   return { channel: input.channel, requestId, recipient: recipient.replace(/^(\d{2})\d+(\d{2})$/, '$1••••••$2') }
@@ -46,5 +51,6 @@ export async function sendGreenSmsChannelMessage(input: GreenSmsChannelMessage) 
 
 export async function getGreenSmsChannelStatus(token: string, channel: GreenSmsChannel, requestId: string): Promise<GreenSmsApiResult> {
   if (!UUID.test(requestId)) throw new Error('Некорректный идентификатор сообщения GreenSMS.')
-  return greenSmsRequest(token, channel === 'viber' ? '/viber/status' : '/whatsapp/status', { id: requestId }, 'GET')
+  const endpoint = channel === 'viber' ? '/viber/status' : channel === 'whatsapp' ? '/whatsapp/status' : '/vk/status'
+  return greenSmsRequest(token, endpoint, { id: requestId }, 'GET')
 }
