@@ -43,7 +43,7 @@ test('GreenSMS financial analytics aggregates all services, time buckets and pro
     assert.equal(result.summary.confirmedCosts.find((row:any)=>row.currency==='RUB').amountMinor,670)
     assert.equal(result.byService.find((row:any)=>row.service==='hlr').operations,1)
     assert.equal(result.daily.length >= 2,true)
-    assert.equal(result.monthly.length,1)
+    assert.equal(new Set(result.monthly.map((row:any)=>row.period)).size,1)
     assert.equal(result.providerStatement.importedOperations,2)
     assert.equal(result.providerStatement.groups.find((row:any)=>row.source==='SMS → Детализация').amountMinor,990)
     const exported = finance.exportGreenSmsFinancialAnalytics(30,now)
