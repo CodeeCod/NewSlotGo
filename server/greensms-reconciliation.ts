@@ -36,7 +36,8 @@ sql.exec(`
 
 function parseCsvRows(input: string): string[][] {
   const firstLine = input.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] || ''
-  const delimiter = ([';', ',', '\t'] as const).sort((a, b) => firstLine.split(b).length - firstLine.split(a).length)[0]
+  const delimiters: string[] = [';', ',', '\t']
+  const delimiter = delimiters.sort((a, b) => firstLine.split(b).length - firstLine.split(a).length)[0]
   const rows: string[][] = []
   let row: string[] = [], cell = '', quoted = false
   for (let i = 0; i < input.length; i++) {
