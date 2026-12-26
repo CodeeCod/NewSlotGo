@@ -5,6 +5,7 @@ import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
 import { checkGreenSmsAccount, greenSmsRequest } from './greensms-api'
+import { getGreenSmsReconciliation, importGreenSmsStatement, recordGreenSmsBalanceSnapshot } from './greensms-reconciliation'
 import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChannel } from './greensms-channels'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
@@ -834,6 +835,20 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     if (![7,30,90].includes(days)) { res.status(400).send('Период расходов должен быть 7, 30 или 90 дней.'); return }
     res.json(getGreenSmsCostAnalytics(null, days as 7 | 30 | 90))
   })
+  app.get('/api/admin/greensms/reconciliation', (_req, res) => {
+    res.json(getGreenSmsReconciliation())
+  })
+  app.post('/api/admin/greensms/reconciliation/import', (req, res) => {
+    const parsed = z.object({ csv: z.string().min(1).max(1_000_000) }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).json({ error: 'Передайте CSV детализации GreenSMS размером до 1 МБ.' }); return }
+    try {
+      const result = importGreenSmsStatement(parsed.data.csv)
+      audit('Импортирована детализация списаний GreenSMS', 'Строк: ' + result.rows + ', новых операций: ' + result.inserted + ', дубликатов: ' + result.duplicates)
+      res.json({ ok: true, ...result, reconciliation: getGreenSmsReconciliation() })
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Не удалось обработать детализацию GreenSMS.' })
+    }
+  })
   app.get('/api/private/greensms/costs', (req, res) => {
     const days = req.query.days === undefined ? 30 : Number(req.query.days)
     if (![7,30,90].includes(days)) { res.status(400).send('Период расходов должен быть 7, 30 или 90 дней.'); return }
@@ -983,6 +998,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const token = parsed.data.token?.trim() || (saved?.secret ? decryptPlatformSecret(saved.secret) : '')
     try {
       const account = await checkGreenSmsAccount(token)
+      recordGreenSmsBalanceSnapshot(account.balance ?? '', (account as any).currency || null)
       res.json({ ok: true, ...account })
     } catch (error) {
       res.status(502).send(error instanceof Error ? error.message : 'Ошибка подключения GreenSMS.')
