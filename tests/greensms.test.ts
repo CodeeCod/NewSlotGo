@@ -451,9 +451,93 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const recovered = db.prepare("SELECT status,error FROM greensms_outbox WHERE event_key='stale-sending-test'").get() as any
     assert.equal(recovered.status, 'unknown')
     assert.match(recovered.error, /повторная отправка запрещена/)
+    // Clear the intentionally retryable polling fixture before exercising the send path.
+    db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status='accepted'").run()
+
+    // SQLite conditional claims are shared across independent connections
+    // (the same primitive used by separate Amvera worker processes).
+    const claimNow = pollNow + 200_000
+    const claimJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,created_at,updated_at
+    ) VALUES(8,'platform','79990000881','Cross-process claim','SlotGo','created','cross-process-claim',?,'queued',0,0,?,?)`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), claimNow, claimNow)
+    const secondConnection = new (await import('better-sqlite3')).default(process.env.SLOTGO_DB!)
+    try {
+      const claimSql = "UPDATE greensms_outbox SET status='sending',error=NULL,updated_at=? WHERE id=? AND status IN ('queued','budget_blocked') AND next_attempt<=?"
+      assert.equal(db.prepare(claimSql).run(claimNow, Number(claimJob.lastInsertRowid), claimNow).changes, 1)
+      assert.equal(secondConnection.prepare(claimSql).run(claimNow, Number(claimJob.lastInsertRowid), claimNow).changes, 0)
+      db.prepare("UPDATE greensms_outbox SET status='failed' WHERE id=?").run(Number(claimJob.lastInsertRowid))
+    } finally {
+      secondConnection.close()
+    }
+
+    // If a provider request outlives the stale threshold, recovery must not
+    // allow its late completion to overwrite unknown or trigger a blind retry.
+    const lateRequestJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,created_at,updated_at
+    ) VALUES(7,'platform','79990000882','Late provider response','SlotGo','created','late-provider-response',?,'queued',0,0,?,?)`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), pollNow + 400_000, pollNow + 400_000)
+    let releaseLateSend!: (response: Response) => void
+    const lateSendResponse = new Promise<Response>(resolve => { releaseLateSend = resolve })
+    globalThis.fetch = (async () => lateSendResponse) as typeof fetch
+    const lateSendNow = pollNow + 400_000
+    const lateWorker = green.processGreenSmsQueue(lateSendNow)
+    await Promise.resolve()
+    assert.equal(green.recoverStaleGreenSmsSending(lateSendNow + 11 * 60_000), 1)
+    releaseLateSend(new Response(JSON.stringify({
+      request_id: '62345678-1234-4234-8234-123456789012', cost: 2, currency: 'RUB',
+    }), { status: 200 }))
+    assert.equal(await lateWorker, 'unknown')
+    const lateRecovered = db.prepare('SELECT status,provider_request_id FROM greensms_outbox WHERE id=?')
+      .get(Number(lateRequestJob.lastInsertRowid)) as any
+    assert.equal(lateRecovered.status, 'unknown')
+    assert.equal(lateRecovered.provider_request_id, '62345678-1234-4234-8234-123456789012')
+    assert.equal(green.processGreenSmsWebhook({
+      type: 'onSMSStatus', uuid: lateRecovered.provider_request_id, status: 'Delivery success', status_code: 1,
+    }).matched, true)
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(lateRequestJob.lastInsertRowid)) as any).status, 'delivered')
+
+    // HTTP 408 is ambiguous and must be reconciled, while an explicit 429
+    // remains safe to retry with exponential backoff.
+    const timeoutJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,created_at,updated_at
+    ) VALUES(7,'platform','79990000883','Timeout','SlotGo','created','http-408-unknown',?,'queued',0,0,?,?)`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), pollNow + 500_000, pollNow + 500_000)
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: 'Request timeout' }), { status: 408 })) as typeof fetch
+    assert.equal(await green.processGreenSmsQueue(pollNow + 500_000), 'unknown')
+    assert.equal((db.prepare('SELECT status,attempts FROM greensms_outbox WHERE id=?').get(Number(timeoutJob.lastInsertRowid)) as any).status, 'unknown')
+    const rateLimitJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,created_at,updated_at
+    ) VALUES(7,'platform','79990000884','Rate limited','SlotGo','created','http-429-retry',?,'queued',0,0,?,?)`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), pollNow + 600_000, pollNow + 600_000)
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: 'Rate limited' }), { status: 429 })) as typeof fetch
+    assert.equal(await green.processGreenSmsQueue(pollNow + 600_000), 'retry')
+    const rateLimited = db.prepare('SELECT status,attempts,next_attempt FROM greensms_outbox WHERE id=?')
+      .get(Number(rateLimitJob.lastInsertRowid)) as any
+    assert.equal(rateLimited.status, 'queued')
+    assert.equal(rateLimited.attempts, 1)
+    assert.ok(rateLimited.next_attempt > pollNow + 600_000)
+    db.prepare("UPDATE greensms_outbox SET status='failed' WHERE id=?").run(Number(rateLimitJob.lastInsertRowid))
+
+    const lateAmbiguousJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,created_at,updated_at
+    ) VALUES(7,'platform','79990000885','Ambiguous after retries','SlotGo','created','http-408-after-retries',?,'queued',7,0,?,?)`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), pollNow + 700_000, pollNow + 700_000)
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: 'Request timeout' }), { status: 408 })) as typeof fetch
+    assert.equal(await green.processGreenSmsQueue(pollNow + 700_000), 'unknown')
+    const lateAmbiguous = db.prepare('SELECT status,attempts FROM greensms_outbox WHERE id=?')
+      .get(Number(lateAmbiguousJob.lastInsertRowid)) as any
+    assert.equal(lateAmbiguous.status, 'unknown')
+    assert.equal(lateAmbiguous.attempts, 8)
+
     const reliability = green.getGreenSmsReliability(8, pollNow)
     assert.ok(reliability.requiresReview >= 1)
-    assert.equal(green.getGreenSmsReliability(7, pollNow).requiresReview, 0)
+    assert.ok(green.getGreenSmsReliability(7, pollNow).requiresReview >= 2)
     assert.equal(statusPollCount, 2)
 
   } finally {

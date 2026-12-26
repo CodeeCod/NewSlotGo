@@ -457,25 +457,56 @@ export async function processGreenSmsQueue(now = Date.now()) {
         providerCostResult = result.providerResult
       }
       if (!requestId || requestId.length !== 36) {
-        sql.prepare("UPDATE greensms_outbox SET status='unknown',error=?,updated_at=? WHERE id=?")
+        // Only the process that still owns the sending state may change it.
+        // A stale-send recovery may already have moved the row to unknown.
+        sql.prepare("UPDATE greensms_outbox SET status='unknown',error=?,updated_at=? WHERE id=? AND status='sending'")
           .run('GreenSMS принял запрос без request_id; автоматическая повторная отправка запрещена.', Date.now(), row.id)
         return 'unknown' as const
       }
       if (providerCostResult) recordProviderCost(row.id, providerCostResult)
-        sql.prepare("UPDATE greensms_outbox SET status='accepted',provider_request_id=?,error=NULL,updated_at=? WHERE id=?")
-        .run(requestId, Date.now(), row.id)
-      return 'accepted' as const
+      const persistedStatus = sql.transaction(() => {
+        const current = sql.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(row.id) as { status: string } | undefined
+        if (!current) return 'unknown'
+        if (current.status === 'sending') {
+          const updated = sql.prepare("UPDATE greensms_outbox SET status='accepted',provider_request_id=?,error=NULL,updated_at=? WHERE id=? AND status='sending'")
+            .run(requestId, Date.now(), row.id)
+          return updated.changes === 1 ? 'accepted' : 'unknown'
+        }
+        if (current.status === 'unknown') {
+          // Preserve the uncertainty state, but attach the provider ID so a late
+          // webhook can reconcile the already-accepted request without resending.
+          sql.prepare("UPDATE greensms_outbox SET provider_request_id=COALESCE(provider_request_id,?),updated_at=? WHERE id=? AND status='unknown'")
+            .run(requestId, Date.now(), row.id)
+          return 'unknown'
+        }
+        // Never overwrite a terminal status that may have been committed by a
+        // webhook or an operator while the provider request was in flight.
+        return current.status
+      })()
+      return persistedStatus === 'accepted' ? 'accepted' as const
+        : persistedStatus === 'unknown' ? 'unknown' as const
+        : persistedStatus as 'delivered' | 'undelivered' | 'failed' | 'cancelled'
     } catch (error) {
       const attempts = row.attempts + 1
       const details = error as Error & { providerCode?: number; httpStatus?: number }
-      const permanent = [400, 401, 402, 403, 422].includes(details.httpStatus || 0) || attempts >= 8
-      const retryable = [408, 429].includes(details.httpStatus || 0) && !permanent
+      const permanentHttpError = [400, 401, 402, 403, 422].includes(details.httpStatus || 0)
+      const exhaustedRateLimitRetries = details.httpStatus === 429 && attempts >= 8
+      const permanent = permanentHttpError || exhaustedRateLimitRetries
+      // HTTP 408 can mean the provider timed out after accepting the request.
+      // Only an explicit rate-limit response is safe for automatic retry.
+      const retryable = details.httpStatus === 429 && !permanent
       const delay = Math.min(6 * 60 * 60 * 1000, 30_000 * 2 ** Math.min(attempts - 1, 10))
       const nextStatus = permanent ? 'failed' : retryable ? 'queued' : 'unknown'
-      sql.prepare('UPDATE greensms_outbox SET status=?,attempts=?,next_attempt=?,error=?,updated_at=? WHERE id=?')
+      const updated = sql.prepare("UPDATE greensms_outbox SET status=?,attempts=?,next_attempt=?,error=?,updated_at=? WHERE id=? AND status='sending'")
         .run(nextStatus, attempts, retryable ? now + delay : 0,
           (error instanceof Error ? error.message : 'GreenSMS delivery result is uncertain').slice(0, 240), Date.now(), row.id)
-      return nextStatus === 'queued' ? 'retry' as const : nextStatus as 'failed' | 'unknown'
+      if (updated.changes) return nextStatus === 'queued' ? 'retry' as const : nextStatus as 'failed' | 'unknown'
+      const current = sql.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(row.id) as { status: string } | undefined
+      return current?.status === 'unknown' ? 'unknown' as const
+        : current?.status === 'failed' ? 'failed' as const
+        : current?.status === 'delivered' ? 'delivered' as const
+        : current?.status === 'undelivered' ? 'undelivered' as const
+        : 'unknown' as const
     }
   } finally {
     workerBusy = false
@@ -484,8 +515,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
 function startGreenSmsWorker() {
   // A process may have stopped after handing a request to GreenSMS but before persisting its ID.
   // Mark such jobs as uncertain instead of retrying blindly and sending a duplicate SMS.
-  sql.prepare("UPDATE greensms_outbox SET status='unknown',error='Не удалось определить результат отправки после перезапуска сервера.',updated_at=? WHERE status='sending' AND updated_at<?")
-    .run(Date.now(), Date.now() - 10 * 60 * 1000)
+  recoverStaleGreenSmsSending(Date.now(), 10 * 60 * 1000)
   const timer = setInterval(() => { void processGreenSmsQueue() }, 5000)
   timer.unref()
 }
