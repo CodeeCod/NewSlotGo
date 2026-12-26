@@ -461,7 +461,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const [balance, setBalance] = useState<string | number | null>(null)
   const [balanceCheckedAt, setBalanceCheckedAt] = useState<number | null>(null)
-  const [activeSection, setActiveSection] = useState< ('overview')
+  const [activeSection, setActiveSection] = useState<'overview' | 'sms' | 'viber' | 'whatsapp' | 'analytics' | 'history' | 'settings' | 'calls' | 'incoming' | 'hlr'>('overview')
   const [serviceTabs, setServiceTabs] = useState<Record<GreenSmsServiceKey, GreenSmsServiceTab>>({ sms: 'overview', viber: 'overview', whatsapp: 'overview', calls: 'overview', incoming: 'overview', hlr: 'overview' })
   const [error, setError] = useState('')
   function selectServiceTab(service: GreenSmsServiceKey, tab: GreenSmsServiceTab) {
