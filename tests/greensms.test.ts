@@ -289,6 +289,9 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const budgetState = green.getGreenSmsBudgetStatus(8)
     assert.equal(budgetState.limitExceeded, true)
     assert.equal(budgetState.usagePercent, 100)
+    // The earlier tenant-isolation scenario leaves account 8 on Viber without consent.
+    // Select SMS explicitly so this budget test exercises the budget guard, not channel consent.
+    db.prepare("UPDATE greensms_channel_settings SET preferred_channel='sms',event_channels='{}',updated_at=? WHERE account=8").run(Date.now())
     assert.equal(green.queueGreenSms(8, 'created', 'budget-block-test', '79990000008', 'Не должно отправиться'), true)
     globalThis.fetch = (async () => { throw new Error('Budget guard must stop before provider request') }) as typeof fetch
     assert.equal(await green.processGreenSmsQueue(Date.now() + 2000), 'budget_blocked')
