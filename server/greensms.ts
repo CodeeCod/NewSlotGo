@@ -113,12 +113,29 @@ export function queueGreenSms(
     if (!resolved.available) return false
     const phone = recipient.replace(/\D/g, '')
     if (!/^\d{11,14}$/.test(phone) || !message.trim()) return false
+    const channelSettings = readChannelSettings(account)
+    const channel = channelSettings.preferredChannel
+    let channelOptions: Record<string, unknown> = {}
+    let sender = resolved.sender
+    let queuedMessage = message.trim().slice(0, 4000)
+    if (channel === 'viber') {
+      if (!channelSettings.viberSender || !hasViberConsent(account, phone)) return false
+      sender = channelSettings.viberSender
+      channelOptions = { recipientConsentConfirmed: true, cascadeToSms: channelSettings.viberCascade === 'sms' }
+      queuedMessage = message.trim().slice(0, 1000)
+    } else if (channel === 'whatsapp') {
+      const template = channelSettings.whatsappTemplates[eventType]
+      if (!channelSettings.whatsappSender || !template) return false
+      sender = channelSettings.whatsappSender
+      queuedMessage = template
+      channelOptions = { approvedTemplate: true }
+    }
     const now = Date.now()
     const result = sql.prepare(
-      "INSERT OR IGNORE INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'queued',0,?,?,?)",
+      "INSERT OR IGNORE INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at,channel,channel_options) VALUES(?,?,?,?,?,?,?,?,'queued',0,?,?,?,?,?)",
     ).run(
-      account, resolved.scope, phone, message.trim().slice(0, 4000), resolved.sender,
-      eventType, eventKey, encryptPlatformSecret(resolved.token), now, now, now,
+      account, resolved.scope, phone, queuedMessage, sender,
+      eventType, eventKey, encryptPlatformSecret(resolved.token), now, now, now, channel, JSON.stringify(channelOptions),
     )
     return result.changes === 1
   } catch {
@@ -165,6 +182,7 @@ type GreenSmsOutboxRow = {
   id: number; account: number; account_scope: 'platform' | 'organization'
   recipient: string; message: string; sender: string; event_type: string
   secret_snapshot: string; attempts: number; next_attempt: number
+  channel?: GreenSmsChannel | 'sms'; channel_options?: string
 }
 
 let workerBusy = false
