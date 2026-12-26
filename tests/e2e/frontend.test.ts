@@ -341,6 +341,18 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
       await route.continue();
     }
   });
+  await current.route('**/api/admin/greensms/reconciliation', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      importedOperations: 1, unmatchedDebits: [{
+        operation_id: 'greensms-browser-row', occurred_at: Date.parse('2026-12-26T13:12:57Z'),
+        amount_minor: 1290, description: JSON.stringify({ source: 'greensms_sms_detail', fields: {
+          'Телефон': '79990000001', 'Дата отправки': '2026-12-26 13:12:57', 'Статус': 'Доставлено',
+          'Отправитель': 'GREENSMS', 'Текст': 'Полный текст', 'Страна': 'Россия', 'Оператор': 'Билайн',
+          'Регион': 'Москва', 'Тэг': 'slotgo-test', 'SMS': '1', 'Цена': '12,9',
+        } }),
+      }],
+    }) });
+  });
   await current.route('**/api/admin/greensms/reconciliation/import', async (route) => {
     importedCsv = route.request().postDataJSON().csv;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: 1, inserted: 1, duplicates: 0 }) });
@@ -404,12 +416,15 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await statementFile.setInputFiles({
       name: 'greensms-detail.csv',
       mimeType: 'text/csv',
-      buffer: Buffer.from('Телефон;Дата отправки;Статус;Отправитель;SMS;Цена\\n79990000001;2026-12-26 13:12:57;Доставлено;GREENSMS;1;12,9', 'utf8'),
+      buffer: Buffer.from('Телефон;Дата отправки;Статус;Отправитель;Текст;Страна;Оператор;Регион;Тэг;SMS;Цена\\n79990000001;2026-12-26 13:12:57;Доставлено;GREENSMS;Полный текст;Россия;Билайн;Москва;slotgo-test;1;12,9', 'utf8'),
     });
     await current.getByText('Выбран файл:').waitFor();
     await current.getByTestId('greensms-statement-import').click();
     await current.getByRole('status').filter({ hasText: 'Обработано строк: 1' }).waitFor();
     assert.match(importedCsv || '', /79990000001/);
+    for (const value of ['79990000001', 'Доставлено', 'GREENSMS', 'Полный текст', 'Россия', 'Билайн', 'Москва', 'slotgo-test', '12,9 RUB']) {
+      await current.getByText(value, { exact: true }).first().waitFor();
+    }
 
     const form = current.getByTestId('greensms-admin-channel-test');
     await form.getByRole('heading', { name: 'Тестовая отправка Viber и WhatsApp' }).waitFor();

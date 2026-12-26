@@ -88,8 +88,18 @@ export function parseGreenSmsStatementCsv(input: string): GreenSmsStatementOpera
   if (input.length > 1_000_000) throw new Error('Файл детализации слишком большой (максимум 1 МБ).')
   const rows = parseCsvRows(input)
   if (rows.length < 2) throw new Error('В CSV нет строк операций.')
-  const headers = rows[0].map(value => value.replace(/^\uFEFF/, '').trim().toLowerCase())
-  const find = (...names: string[]) => headers.findIndex(header => names.includes(header))
+  const normalizeHeader = (value: string) => value
+    .replace(/^\uFEFF/, '')
+    .normalize('NFKC')
+    .trim()
+    .toLocaleLowerCase('ru-RU')
+    .replace(/[ё]/g, 'е')
+    .replace(/[\s_№#().:/-]+/g, '')
+  const headers = rows[0].map(normalizeHeader)
+  const find = (...names: string[]) => {
+    const aliases = new Set(names.map(normalizeHeader))
+    return headers.findIndex(header => aliases.has(header))
+  }
   const idIndex = find('operation_id', 'transaction_id', 'id', 'номер операции')
   const dateIndex = find('date', 'datetime', 'date_time', 'дата', 'дата операции', 'дата отправки')
   const directionIndex = find('direction', 'type', 'тип', 'операция')
@@ -97,35 +107,51 @@ export function parseGreenSmsStatementCsv(input: string): GreenSmsStatementOpera
   const currencyIndex = find('currency', 'валюта')
   const requestIndex = find('request_id', 'message_id', 'uuid', 'id сообщения')
   const descriptionIndex = find('description', 'comment', 'описание', 'комментарий')
-  const greensmsSmsExport = headers.includes('телефон') && headers.includes('статус')
-    && headers.includes('отправитель') && headers.includes('sms') && headers.includes('цена')
+  const findHeader = find
+  const smsHeaderAliases = ['телефон', 'номер телефона', 'номер', 'номер получателя', 'phone', 'recipient']
+  const statusHeaderAliases = ['статус', 'статус отправки', 'status']
+  const senderHeaderAliases = ['отправитель', 'имя отправителя', 'sender']
+  const smsCountHeaderAliases = ['sms', 'количество sms', 'sms count']
+  const priceHeaderAliases = ['цена', 'стоимость', 'сумма', 'price', 'amount']
+  const greensmsSmsExport = [
+    smsHeaderAliases.some(name => headers.includes(normalizeHeader(name))),
+    statusHeaderAliases.some(name => headers.includes(normalizeHeader(name))),
+    senderHeaderAliases.some(name => headers.includes(normalizeHeader(name))),
+    smsCountHeaderAliases.some(name => headers.includes(normalizeHeader(name))),
+    priceHeaderAliases.some(name => headers.includes(normalizeHeader(name))),
+  ].every(Boolean)
   if (greensmsSmsExport) {
-    const statusIndex = find('статус'), senderIndex = find('отправитель')
-    const tagIndex = find('тэг', 'тег'), smsIndex = find('sms'), phoneIndex = find('телефон')
+    // GreenSMS keeps a stable 11-column order. Prefer named headers, but retain
+    // positional fallbacks for provider exports whose localized captions vary.
+    const columns = [
+      { key: 'Телефон', aliases: ['телефон', 'номер телефона', 'номер', 'номер получателя', 'phone', 'recipient'], position: 0 },
+      { key: 'Дата отправки', aliases: ['дата отправки', 'дата', 'дата и время', 'время отправки', 'date', 'datetime'], position: 1 },
+      { key: 'Статус', aliases: ['статус', 'статус отправки', 'status'], position: 2 },
+      { key: 'Отправитель', aliases: ['отправитель', 'имя отправителя', 'sender'], position: 3 },
+      { key: 'Текст', aliases: ['текст', 'текст сообщения', 'сообщение', 'message', 'text'], position: 4 },
+      { key: 'Страна', aliases: ['страна', 'country'], position: 5 },
+      { key: 'Оператор', aliases: ['оператор', 'мобильный оператор', 'operator'], position: 6 },
+      { key: 'Регион', aliases: ['регион', 'region'], position: 7 },
+      { key: 'Тэг', aliases: ['тэг', 'тег', 'tag'], position: 8 },
+      { key: 'SMS', aliases: ['sms', 'количество sms', 'sms count'], position: 9 },
+      { key: 'Цена', aliases: ['цена', 'стоимость', 'сумма', 'price', 'amount'], position: 10 },
+    ]
+    const indexes = columns.map(column => {
+      const byName = findHeader(...column.aliases)
+      return byName >= 0 ? byName : (column.position < headers.length ? column.position : -1)
+    })
     const seen = new Set<string>()
     return rows.slice(1).map((row, index) => {
       const line = index + 2
       const get = (column: number) => column < 0 ? '' : row[column] || ''
-      const occurredAt = parseDate(get(dateIndex))
-      const amountMinor = parseAmount(get(amountIndex))
-      const fingerprint = [occurredAt, get(phoneIndex), get(statusIndex), get(senderIndex), get(tagIndex), get(smsIndex), get(amountIndex)].join('\u001f')
+      const values = Object.fromEntries(columns.map((column, i) => [column.key, get(indexes[i])])) as Record<string, string>
+      const occurredAt = parseDate(values['Дата отправки'])
+      const amountMinor = parseAmount(values['Цена'])
+      const fingerprint = [occurredAt, values['Телефон'], values['Статус'], values['Отправитель'], values['Тэг'], values['SMS'], values['Цена']].join('\\u001f')
       const operationId = 'greensms-csv-' + createHash('sha256').update(fingerprint).digest('hex')
       if (seen.has(operationId)) throw new Error('Строка ' + line + ': повторяется одинаковая запись детализации.')
       seen.add(operationId)
-      const providerFields = {
-        'Телефон': get(phoneIndex),
-        'Дата отправки': get(dateIndex),
-        'Статус': get(statusIndex),
-        'Отправитель': get(senderIndex),
-        'Текст': get(find('текст')),
-        'Страна': get(find('страна')),
-        'Оператор': get(find('оператор')),
-        'Регион': get(find('регион')),
-        'Тэг': get(tagIndex),
-        'SMS': get(smsIndex),
-        'Цена': get(amountIndex),
-      }
-      const description = JSON.stringify({ source: 'greensms_sms_detail', fields: providerFields })
+      const description = JSON.stringify({ source: 'greensms_sms_detail', fields: values })
       return { operationId, occurredAt, direction: 'debit' as const, amountMinor,
         currency: 'RUB', requestId: null, description }
     })
