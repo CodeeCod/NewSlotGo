@@ -280,8 +280,8 @@ export function processGreenSmsWebhook(input: unknown) {
     if (!inserted.changes) return { accepted: true as const, matched: true as const, duplicate: true }
     // A callback can only settle a message still awaiting delivery. It cannot
     // reopen or downgrade a terminal state, nor alter an unrelated outbox row.
-    if (mapped && row.status === 'accepted') {
-      sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='accepted'")
+    if (mapped && (row.status === 'accepted' || row.status === 'unknown')) {
+      sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
         .run(mapped, mapped === 'delivered' ? null : event.status.slice(0,180), now, row.id)
     }
     return { accepted: true as const, matched: true as const, duplicate: false }
@@ -328,6 +328,20 @@ type GreenSmsOutboxRow = {
   recipient: string; message: string; sender: string; event_type: string
   secret_snapshot: string; attempts: number; next_attempt: number
   channel?: GreenSmsChannel | 'sms'; channel_options?: string
+}
+
+export function resolveUnknownGreenSmsMessage(
+  id: number,
+  status: 'delivered' | 'undelivered' | 'failed',
+  note: string,
+  now = Date.now(),
+) {
+  const cleanNote = note.trim().slice(0, 500)
+  if (!Number.isSafeInteger(id) || id <= 0 || !cleanNote) return false
+  const result = sql.prepare(
+    "UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='unknown'",
+  ).run(status, 'Ручная сверка: ' + cleanNote, now, id)
+  return result.changes === 1
 }
 
 export function recoverStaleGreenSmsSending(now = Date.now(), staleAfterMs = 10 * 60_000) {
@@ -438,6 +452,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
           cascade: options.cascade,
         })
         requestId = result.requestId
+        providerCostResult = result.providerResult
       }
       if (!requestId || requestId.length !== 36) {
         sql.prepare("UPDATE greensms_outbox SET status='unknown',error=?,updated_at=? WHERE id=?")
@@ -680,6 +695,25 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     sql.prepare("UPDATE greensms_outbox SET status='queued',next_attempt=?,error=NULL,updated_at=? WHERE account=? AND status='budget_blocked'")
       .run(now, now, account)
     res.json({ ok: true, ...parsed.data })
+  })
+
+  app.post('/api/admin/greensms/messages/:id/resolve', (req, res) => {
+    const id = Number(req.params.id)
+    const parsed = z.object({
+      status: z.enum(['delivered', 'undelivered', 'failed']),
+      note: z.string().trim().min(3).max(500),
+    }).strict().safeParse(req.body)
+    if (!Number.isSafeInteger(id) || id <= 0 || !parsed.success) {
+      res.status(400).json({ error: 'Укажите корректный итоговый статус и пояснение ручной сверки.' })
+      return
+    }
+    const resolved = resolveUnknownGreenSmsMessage(id, parsed.data.status, parsed.data.note)
+    if (!resolved) {
+      res.status(409).json({ error: 'Сообщение уже обработано или не требует ручной сверки. Обновите список.' })
+      return
+    }
+    audit('Вручную разрешён неопределённый результат GreenSMS', 'Сообщение № ' + id + ' · статус: ' + parsed.data.status)
+    res.json({ ok: true, id, status: parsed.data.status })
   })
 
   app.get('/api/admin/greensms/messages', (_req, res) => {

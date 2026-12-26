@@ -166,6 +166,30 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
     assert.equal(green.processGreenSmsWebhook({ ...callback, uuid: 'unknown-request-id' }).matched, false)
     assert.equal(green.processGreenSmsWebhook({ type: 'unexpected', uuid: webhookRequestId, status: 'x', status_code: 1 }).reason, 'unsupported_event')
+
+    // A genuine late provider callback can settle an ambiguous send.
+    const uncertainRequestId = '32345678-1234-1234-1234-123456789012'
+    const uncertainJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,provider_request_id,created_at,updated_at,channel
+    ) VALUES(7,'platform','79990000002','Uncertain','SlotGo','created','uncertain-test',?,'unknown',1,0,?,?,?,'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), uncertainRequestId, Date.now(), Date.now())
+    assert.equal(green.processGreenSmsWebhook({
+      type: 'onSMSStatus', uuid: uncertainRequestId, status: 'Delivery success', status_code: 1,
+    }).matched, true)
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(uncertainJob.lastInsertRowid)) as any).status, 'delivered')
+
+    const manualJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,created_at,updated_at
+    ) VALUES(7,'platform','79990000003','Manual','SlotGo','created','manual-test',?,'unknown',1,0,?,?)`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), Date.now(), Date.now())
+    assert.equal(green.resolveUnknownGreenSmsMessage(Number(manualJob.lastInsertRowid), 'failed', 'Проверено в кабинете провайдера'), true)
+    assert.equal(green.resolveUnknownGreenSmsMessage(Number(manualJob.lastInsertRowid), 'delivered', 'Повторная сверка'), false)
+    const manualResolved = db.prepare('SELECT status,error FROM greensms_outbox WHERE id=?').get(Number(manualJob.lastInsertRowid)) as any
+    assert.equal(manualResolved.status, 'failed')
+    assert.match(manualResolved.error, /Ручная сверка/)
+
     const testSms = await green.sendGreenSmsTest('platform-secret', 'SlotGo', '+7 (999) 000-00-00', 'Проверка SlotGo')
     assert.equal(testSms.ok, true)
     assert.equal(testSms.requestId, '12345678-1234-1234-1234-123456789012')
