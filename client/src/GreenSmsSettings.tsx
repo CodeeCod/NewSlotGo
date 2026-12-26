@@ -159,6 +159,25 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   return <div className="mailSettings">
     <div>
       <h2><Plug/>Общий аккаунт GreenSMS SlotGo</h2>
+      <section className="greenSmsAnalytics" aria-labelledby="greensms-webhook-title">
+        <h3 id="greensms-webhook-title">Webhook статусов доставки</h3>
+        <p>Укажите этот адрес в личном кабинете GreenSMS в настройках callback/webhook. GreenSMS будет отправлять сюда изменения статусов SMS, Viber и WhatsApp. Адрес автоматически соответствует текущему домену SlotGo.</p>
+        <label>URL для настройки в GreenSMS
+          <input readOnly value={window.location.origin + '/api/greensms/webhook'} onFocus={e => e.currentTarget.select()} aria-label="URL webhook GreenSMS"/>
+        </label>
+        <button type="button" className="border wide" onClick={() => {
+          const url = window.location.origin + '/api/greensms/webhook'
+          navigator.clipboard.writeText(url).then(() => setNotice('URL webhook скопирован.')).catch(() => setError('Не удалось скопировать URL. Выделите адрес в поле и скопируйте его вручную.'))
+        }}>Скопировать URL webhook</button>
+        <h4>Какие события включить в GreenSMS</h4>
+        <ul>
+          <li><code>onSMSStatus</code> — статусы SMS;</li>
+          <li><code>onViberStatus</code> — статусы Viber;</li>
+          <li><code>onWhatsappStatus</code> или <code>onWhatsAppStatus</code> — статусы WhatsApp.</li>
+        </ul>
+        <p>Webhook передаёт статус в SlotGo по идентификатору запроса GreenSMS. Если callback временно недоступен, SlotGo продолжает резервную проверку статуса через API GreenSMS.</p>
+        <p>После сохранения callback в GreenSMS отправьте тестовое сообщение и проверьте, что его статус обновился в таблице «Последние сообщения» ниже.</p>
+      </section>
       <p>Этот аккаунт используется организациями, выбравшими оплату через SlotGo. API Token хранится только на сервере в зашифрованном виде. Доступ организациям выдаётся через SMS-опцию тарифа.</p>
       <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/> Разрешить использование общего аккаунта</label>
       <label>API Token GreenSMS<input type="password" autoComplete="new-password" value={apiToken} onChange={e => setApiToken(e.target.value)} placeholder={config.tokenSaved ? 'Токен сохранён — пустое поле оставит его без изменений' : 'Вставьте API Token'}/></label>
