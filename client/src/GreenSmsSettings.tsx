@@ -598,7 +598,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       </nav>}
       {isServicePage && <section className="greenSmsServiceOverview" hidden={currentServiceTab !== 'overview'} data-testid="greensms-service-overview">
         <div className="greenSmsMetricGrid">
-          <p><strong>{activeSection === 'sms' ? messages.filter(row => (row.channel || 'sms') === 'sms').length : activeSection === 'viber' || activeSection === 'whatsapp' ? messages.filter(row => row.channel === activeSection).length : '—'}</strong><span>{['sms', 'viber', 'whatsapp'].includes(activeSection) ? 'Сообщений в истории' : 'История доступна во вкладке «История»'}</span></p>
+          <p><strong>{activeSection === 'sms' ? messages.filter(row => (row.channel || 'sms') === 'sms').length : activeSection === 'viber' || activeSection === 'whatsapp' ? messages.filter(row => row.channel === activeSection).length : '—'}</strong><span>{(activeSection === 'sms' || activeSection === 'viber' || activeSection === 'whatsapp') ? 'Сообщений в истории' : 'История доступна во вкладке «История»'}</span></p>
           <p><strong>{activeSection === 'sms' ? (enabled ? 'Включён' : 'Отключён') : activeSection === 'viber' ? (channelAvailability.viberEnabled ? 'Разрешён' : 'Отключён') : activeSection === 'whatsapp' ? (channelAvailability.whatsappEnabled ? 'Разрешён' : 'Отключён') : activeSection === 'calls' ? (channelAvailability.callPasswordEnabled ? 'Разрешён' : 'Отключён') : activeSection === 'incoming' ? (channelAvailability.incomingCallEnabled ? 'Разрешён' : 'Отключён') : (channelAvailability.hlrEnabled ? 'Разрешён' : 'Отключён')}</strong><span>Доступность сервиса</span></p>
           <p><strong>{enabled ? 'SlotGo' : '—'}</strong><span>Общий аккаунт</span></p>
         </div>
