@@ -1,0 +1,84 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+test('GreenSMS statement import is validated, idempotent and reconciles exact request IDs', async () => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const directory = await mkdtemp(join(tmpdir(), 'slotgo-greensms-reconcile-'))
+  const previousDb = process.env.SLOTGO_DB
+  const previousKey = process.env.SLOTGO_KEY_FILE
+  process.env.SLOTGO_DB = join(directory, 'reconcile.sqlite')
+  process.env.SLOTGO_KEY_FILE = join(directory, 'slotgo-key')
+  try {
+    const { sql } = await import('../server/storage')
+    sql.exec(`CREATE TABLE greensms_outbox(
+      id INTEGER PRIMARY KEY, provider_request_id TEXT, provider_cost_minor INTEGER,
+      provider_cost_currency TEXT, status TEXT NOT NULL
+    )`)
+    const reconcile = await import('../server/greensms-reconciliation')
+    const requestId = '12345678-1234-1234-1234-123456789012'
+    sql.prepare('INSERT INTO greensms_outbox(id,provider_request_id,provider_cost_minor,provider_cost_currency,status) VALUES(1,?,?,?,?)')
+      .run(requestId, 160, 'RUB', 'delivered')
+    const csv = [
+      'operation_id;date;direction;amount;currency;request_id;description',
+      `charge-1;2026-12-26T10:30:00Z;debit;1,60;RUB;${requestId};SMS delivery`,
+      'topup-1;26.12.2026 11:00;credit;100,00;RUB;;Account top up',
+    ].join('\\n')
+    const imported = reconcile.importGreenSmsStatement(csv, 1_798_000_000_000)
+    assert.deepEqual(imported, { rows: 2, inserted: 2, duplicates: 0 })
+    const duplicateImport = reconcile.importGreenSmsStatement(csv, 1_798_000_000_001)
+    assert.deepEqual(duplicateImport, { rows: 2, inserted: 0, duplicates: 2 })
+    const summary = reconcile.getGreenSmsReconciliation()
+    assert.equal(summary.importedOperations, 2)
+    assert.equal(summary.currencies[0].debitsMinor, 160)
+    assert.equal(summary.currencies[0].creditsMinor, 10000)
+    assert.equal(summary.currencies[0].matchedDebits, 1)
+    assert.equal(summary.currencies[0].matchedDebitMinor, 160)
+    assert.equal(summary.currencies[0].outboxConfirmedMinor, 160)
+    assert.equal(summary.currencies[0].differenceMinor, 0)
+    assert.equal(summary.unmatchedDebits.length, 0)
+    assert.equal(reconcile.recordGreenSmsBalanceSnapshot('125.50', 'RUB', 1_798_000_000_002), true)
+    assert.equal(reconcile.getGreenSmsReconciliation().latestBalance.balance, '125.50')
+  } finally {
+    const { sql } = await import('../server/storage').catch(() => ({ sql: null as any }))
+    try { sql?.close?.() } catch {}
+    if (previousDb === undefined) delete process.env.SLOTGO_DB
+    else process.env.SLOTGO_DB = previousDb
+    if (previousKey === undefined) delete process.env.SLOTGO_KEY_FILE
+    else process.env.SLOTGO_KEY_FILE = previousKey
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('GreenSMS statement parser rejects malformed headers, duplicate IDs and invalid amounts', async () => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const directory = await mkdtemp(join(tmpdir(), 'slotgo-greensms-reconcile-invalid-'))
+  const previousDb = process.env.SLOTGO_DB
+  const previousKey = process.env.SLOTGO_KEY_FILE
+  process.env.SLOTGO_DB = join(directory, 'reconcile.sqlite')
+  process.env.SLOTGO_KEY_FILE = join(directory, 'slotgo-key')
+  try {
+    const reconcile = await import('../server/greensms-reconciliation')
+    assert.throws(() => reconcile.parseGreenSmsStatementCsv('foo,bar\\na,b'), /обязательные столбцы/)
+    assert.throws(() => reconcile.parseGreenSmsStatementCsv([
+      'operation_id,date,direction,amount,currency',
+      'same,2026-12-26,debit,1.00,RUB',
+      'same,2026-12-26,debit,2.00,RUB',
+    ].join('\\n')), /повторяется operation_id/)
+    assert.throws(() => reconcile.parseGreenSmsStatementCsv([
+      'operation_id,date,direction,amount,currency',
+      'bad,2026-12-26,debit,-1.00,RUB',
+    ].join('\\n')), /Некорректная сумма/)
+  } finally {
+    const { sql } = await import('../server/storage').catch(() => ({ sql: null as any }))
+    try { sql?.close?.() } catch {}
+    if (previousDb === undefined) delete process.env.SLOTGO_DB
+    else process.env.SLOTGO_DB = previousDb
+    if (previousKey === undefined) delete process.env.SLOTGO_KEY_FILE
+    else process.env.SLOTGO_KEY_FILE = previousKey
+    await rm(directory, { recursive: true, force: true })
+  }
+})
