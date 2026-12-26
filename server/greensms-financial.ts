@@ -73,9 +73,24 @@ function statementAnalytics(since: number, until: number) {
     }
     grouped.set(key, item)
   }
+  const timeGroups = (period: 'day' | 'month') => {
+    const buckets = new Map<string, { period: string; source: string; direction: string; currency: string; operations: number; amountMinor: number }>()
+    for (const row of rows) {
+      const date = new Date(Number(row.occurred_at))
+      const periodKey = period === 'day' ? date.toISOString().slice(0, 10) : date.toISOString().slice(0, 7)
+      let source = 'Финансовая детализация'
+      try { if (JSON.parse(row.description || '{}').source === 'greensms_sms_detail') source = 'SMS → Детализация' } catch {}
+      const key = [periodKey, source, row.direction, row.currency].join('|')
+      const item = buckets.get(key) || { period: periodKey, source, direction: row.direction, currency: row.currency, operations: 0, amountMinor: 0 }
+      item.operations++; item.amountMinor += Number(row.amount_minor); buckets.set(key, item)
+    }
+    return Array.from(buckets.values()).sort((a, b) => a.period.localeCompare(b.period) || a.currency.localeCompare(b.currency) || a.source.localeCompare(b.source))
+  }
   return {
     importedOperations: rows.length,
     groups: Array.from(grouped.values()).sort((a, b) => a.currency.localeCompare(b.currency) || a.source.localeCompare(b.source) || a.direction.localeCompare(b.direction)),
+    daily: timeGroups('day'),
+    monthly: timeGroups('month'),
     note: 'Импортированная детализация — отдельный источник сверки. Не складывайте её с подтверждёнными API-ценами: строки SMS → Детализация могут описывать те же отправки, но не содержат request ID.',
   }
 }
@@ -134,6 +149,8 @@ export function exportGreenSmsFinancialAnalytics(days: 7 | 30 | 90 | 365 = 30, n
   for (const row of report.daily) lines.push(['По дням', row.period, SERVICE_LABELS[row.service], row.currency, row.operations, row.amountMinor, '', '', ''])
   for (const row of report.monthly) lines.push(['По месяцам', row.period, SERVICE_LABELS[row.service], row.currency, row.operations, row.amountMinor, '', '', ''])
   for (const row of report.providerStatement.groups) lines.push(['Детализация GreenSMS', 'За период', row.source + ' · ' + row.direction, row.currency, row.operations, row.amountMinor, '', '', ''])
+  for (const row of report.providerStatement.daily) lines.push(['Детализация по дням', row.period, row.source + ' · ' + row.direction, row.currency, row.operations, row.amountMinor, '', '', ''])
+  for (const row of report.providerStatement.monthly) lines.push(['Детализация по месяцам', row.period, row.source + ' · ' + row.direction, row.currency, row.operations, row.amountMinor, '', '', ''])
   return { filename: 'greensms-financial-report-' + new Date(now).toISOString().slice(0, 10) + '.csv', content: '\uFEFF' + lines.map(row => row.map(csvCell).join(';')).join('\r\n') }
 }
 
