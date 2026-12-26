@@ -52,6 +52,23 @@ test('GreenSMS financial analytics aggregates all services, time buckets and pro
     assert.equal(exported.content.includes('79990000000'),false)
     const invalid = finance.getGreenSmsFinancialAnalytics(30,now)
     assert.equal(invalid.summary.confirmedCosts.length,1)
+    const handlers: Record<string, (req: any, res: any) => void> = {}
+    finance.registerGreenSmsFinancialRoutes({
+      get(path: string, handler: (req: any, res: any) => void) { handlers[path] = handler },
+    } as any)
+    const invoke = (path: string, days: string) => {
+      let status = 200
+      let body: any
+      const res = {
+        status(value: number) { status = value; return this },
+        json(value: unknown) { body = value; return this },
+      }
+      handlers[path]({ query: { days } }, res)
+      return { status, body }
+    }
+    assert.equal(invoke('/api/admin/greensms/financial-analytics', '14').status, 400)
+    assert.equal(invoke('/api/admin/greensms/financial-analytics', '30').body.summary.operations, 5)
+    assert.match(invoke('/api/admin/greensms/financial-analytics/export', '30').body.content, /Детализация GreenSMS/)
   } finally {
     if (previousDb === undefined) delete process.env.SLOTGO_DB
     else process.env.SLOTGO_DB = previousDb
