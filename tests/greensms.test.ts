@@ -200,6 +200,19 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.cancelPendingGreenSmsReminders(7, 103), 1)
     assert.equal((db.prepare("SELECT status FROM greensms_outbox WHERE event_key LIKE 'appointment-103-%'").get() as any).status, 'cancelled')
 
+
+    const accountSevenStats = green.getGreenSmsAnalytics(7, 30)
+    assert.equal(accountSevenStats.total, 3)
+    assert.equal(accountSevenStats.statuses.delivered, 1)
+    assert.equal(accountSevenStats.statuses.cancelled, 1)
+    assert.equal(accountSevenStats.events.length, 3)
+    assert.equal(accountSevenStats.daily.length, 30)
+    assert.equal(accountSevenStats.delivery.rate, 100)
+    const accountEightStats = green.getGreenSmsAnalytics(8, 7)
+    assert.equal(accountEightStats.total, 3)
+    assert.equal(accountEightStats.daily.length, 7)
+    assert.equal(green.getGreenSmsAnalytics(null, 30).total, accountSevenStats.total + accountEightStats.total)
+
     const restricted = plans.pricing()
     const restrictedProfessional = restricted.plans.find((plan: any) => plan.id === 'professional')!
     restrictedProfessional.options = restrictedProfessional.options.filter((option: string) => option !== 'sms')
