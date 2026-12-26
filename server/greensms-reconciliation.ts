@@ -105,7 +105,7 @@ export function parseGreenSmsStatementCsv(input: string): GreenSmsStatementOpera
       const get = (column: number) => column < 0 ? '' : row[column] || ''
       const occurredAt = parseDate(get(dateIndex))
       const amountMinor = parseAmount(get(amountIndex))
-      const fingerprint = [occurredAt, get(phoneIndex), get(statusIndex), get(senderIndex), get(tagIndex), get(smsIndex), get(amountIndex)].join('\\u001f')
+      const fingerprint = [occurredAt, get(phoneIndex), get(statusIndex), get(senderIndex), get(tagIndex), get(smsIndex), get(amountIndex)].join('\u001f')
       const operationId = 'greensms-csv-' + createHash('sha256').update(fingerprint).digest('hex')
       if (seen.has(operationId)) throw new Error('Строка ' + line + ': повторяется одинаковая запись детализации.')
       seen.add(operationId)
