@@ -63,7 +63,7 @@ test('GreenSMS statement import is validated, idempotent and reconciles exact re
     const variedHeaders = [
       'Номер телефона;Дата отправки;Статус отправки;Имя отправителя;Текст сообщения;Страна;Мобильный оператор;Регион;Тег;SMS;Стоимость',
       '79990000003;"26.12.2026, 22:54:21";"Доставлено";"SLOTGO";"Полный текст";"Россия";"Билайн";"Москва";"slotgo-test";"2";"12,90"',
-    ].join('\\n')
+    ].join(String.fromCharCode(10))
     const varied = reconcile.parseGreenSmsStatementCsv(variedHeaders)
     const variedFields = JSON.parse(varied[0].description).fields
     assert.deepEqual(Object.values(variedFields), [
