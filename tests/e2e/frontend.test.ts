@@ -357,7 +357,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await current.getByRole('heading', { name: 'Организации' }).waitFor();
     await current.getByRole('button', { name: 'GreenSMS', exact: true }).click();
 
-    const greenSmsHeading = current.getByRole('heading', { name: 'GreenSMS', exact: true });
+    const greenSmsHeading = current.locator('h1').filter({ hasText: 'GreenSMS' });
     await greenSmsHeading.waitFor();
     const balanceSummary = current.locator('#greensms-overview');
     await balanceSummary.waitFor({ state: 'attached' });
