@@ -294,7 +294,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   async function readStatementFile(file?: File) {
     if (!file) return
     setError(''); setNotice(''); setImportResult(null)
-    if (!/\\.csv$/i.test(file.name)) { setError('Выберите файл с расширением .csv.'); return }
+    if (!/\.csv$/i.test(file.name)) { setError('Выберите файл с расширением .csv.'); return }
     if (file.size > 1_000_000) { setError('Файл детализации слишком большой (максимум 1 МБ).'); return }
     try {
       const csv = await file.text()
