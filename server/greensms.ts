@@ -121,7 +121,7 @@ export function queueGreenSms(
     if (channel === 'viber') {
       if (!channelSettings.viberSender || !hasViberConsent(account, phone)) return false
       sender = channelSettings.viberSender
-      channelOptions = { recipientConsentConfirmed: true, cascadeToSms: channelSettings.viberCascade === 'sms' }
+      channelOptions = { recipientConsentConfirmed: true, cascade: channelSettings.viberCascade || undefined }
       queuedMessage = message.trim().slice(0, 1000)
     } else if (channel === 'whatsapp') {
       const template = channelSettings.whatsappTemplates[eventType]
@@ -234,12 +234,12 @@ export async function processGreenSmsQueue(now = Date.now()) {
         const result = await greenSmsRequest(token, '/sms/send', params, 'POST')
         requestId = typeof result.request_id === 'string' ? result.request_id : ''
       } else {
-        const options = JSON.parse(row.channel_options || '{}') as { recipientConsentConfirmed?: boolean; cascadeToSms?: boolean }
+        const options = JSON.parse(row.channel_options || '{}') as { recipientConsentConfirmed?: boolean; cascade?: 'sms' | 'voice' }
         const result = await sendGreenSmsChannelMessage({
           channel, token, recipient: row.recipient, message: row.message, sender: row.sender,
           tag: ('slotgo-' + row.account + '-' + row.id).slice(0, 36),
           recipientConsentConfirmed: options.recipientConsentConfirmed,
-          cascadeToSms: options.cascadeToSms,
+          cascade: options.cascade,
         })
         requestId = result.requestId
       }
