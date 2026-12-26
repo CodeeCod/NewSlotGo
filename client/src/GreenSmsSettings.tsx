@@ -215,6 +215,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [costAnalytics, setCostAnalytics] = useState<any>(null)
   const [reconciliation, setReconciliation] = useState<any>(null)
   const [statementCsv, setStatementCsv] = useState('')
+  const [statementFileName, setStatementFileName] = useState('')
+  const [statementDragActive, setStatementDragActive] = useState(false)
   const [importResult, setImportResult] = useState<any>(null)
   const [days, setDays] = useState<7 | 30 | 90>(30)
   const [apiToken, setApiToken] = useState('')
@@ -276,17 +278,34 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
     } catch (e: any) { setError(e.message || 'Не удалось отправить тестовое сообщение.') }
     finally { setBusy(false) }
   }
-  async function importProviderStatement() {
+  async function importProviderStatement(csv = statementCsv) {
     setBusy(true); setError(''); setNotice(''); setImportResult(null)
     try {
-      const result = await request('admin/greensms/reconciliation/import', token, { csv: statementCsv })
+      const result = await request('admin/greensms/reconciliation/import', token, { csv })
       setImportResult(result)
       setStatementCsv('')
+      setStatementFileName('')
       setNotice('Детализация обработана: новых операций ' + result.inserted + ', дубликатов ' + result.duplicates + '.')
       await load()
     } catch (e: any) {
       setError(e.message || 'Не удалось импортировать детализацию GreenSMS.')
     } finally { setBusy(false) }
+  }
+  async function readStatementFile(file?: File) {
+    if (!file) return
+    setError(''); setNotice(''); setImportResult(null)
+    if (!/\.csv$/i.test(file.name)) { setError('Выберите файл с расширением .csv.'); return }
+    if (file.size > 1_000_000) { setError('Файл детализации слишком большой (максимум 1 МБ).'); return }
+    try {
+      const csv = await file.text()
+      if (!csv.trim()) throw new Error('CSV-файл пустой.')
+      setStatementCsv(csv)
+      setStatementFileName(file.name)
+      setNotice('Файл «' + file.name + '» готов к проверке и импорту.')
+    } catch (e: any) { setError(e.message || 'Не удалось прочитать CSV-файл.') }
+  }
+  async function importSelectedStatement() {
+    if (statementCsv.trim()) await importProviderStatement(statementCsv)
   }
   async function resolveUnknownMessage(row: any) {
     const note = window.prompt('Укажите основание сверки с GreenSMS (например, подтверждение в кабинете провайдера):')
@@ -403,11 +422,29 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
           <p><strong>{costAnalytics?.unconfirmedMessages ?? '—'}</strong><span>Стоимость не подтверждена</span></p>
         </div>
         <h4>Сверка с детализацией GreenSMS</h4>
-        <p>Вставьте CSV из GreenSMS → SMS → Детализация (русские колонки «Дата отправки», «Статус», «SMS», «Цена») либо нормализованную финансовую выгрузку. Все строки SMS-детализации считаются расходами, включая тестовые и недоставленные сообщения. Если валюта и request ID отсутствуют, они помечаются как неизвестные и не сопоставляются с outbox.</p>
-        <label>CSV детализации провайдера
-          <textarea data-testid="greensms-statement-csv" rows={6} value={statementCsv} onChange={e => setStatementCsv(e.target.value)} placeholder={'operation_id,date,direction,amount,currency,request_id\nTX-1001,2026-12-26T10:30:00Z,debit,1.60,RUB,xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'} />
-        </label>
-        <button type="button" className="border wide" data-testid="greensms-statement-import" disabled={busy || !statementCsv.trim()} onClick={importProviderStatement}>{busy ? 'Импорт…' : 'Импортировать и сверить'}</button>
+        <p>Загрузите CSV из GreenSMS → SMS → Детализация (русские колонки «Дата отправки», «Статус», «SMS», «Цена») или нормализованную финансовую выгрузку. Все строки SMS-детализации считаются расходами, включая тестовые и недоставленные сообщения. Если валюта и request ID отсутствуют, они помечаются как неизвестные и не сопоставляются с outbox.</p>
+        <div
+          className={'greenSmsCsvDropzone' + (statementDragActive ? ' isActive' : '')}
+          data-testid="greensms-statement-dropzone"
+          onDragOver={event => { event.preventDefault(); setStatementDragActive(true) }}
+          onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setStatementDragActive(false) }}
+          onDrop={event => { event.preventDefault(); setStatementDragActive(false); void readStatementFile(event.dataTransfer.files[0]) }}
+        >
+          <input data-testid="greensms-statement-file" type="file" accept=".csv,text/csv" hidden disabled={busy}
+            onChange={event => { void readStatementFile(event.target.files?.[0]); event.currentTarget.value = '' }} />
+          <strong>Перетащите CSV-файл сюда</strong>
+          <span>или</span>
+          <button type="button" className="border" disabled={busy} onClick={() => document.querySelector<HTMLInputElement>('[data-testid="greensms-statement-file"]')?.click()}>Выбрать CSV-файл</button>
+          <small>Формат CSV, размер до 1 МБ. Файл проверяется перед импортом.</small>
+          {statementFileName && <p role="status">Выбран файл: <strong>{statementFileName}</strong> · {(new TextEncoder().encode(statementCsv).length / 1024).toFixed(1)} КБ</p>}
+        </div>
+        <details>
+          <summary>Или вставить CSV вручную</summary>
+          <label>Содержимое CSV
+            <textarea data-testid="greensms-statement-csv" rows={6} value={statementCsv} onChange={e => { setStatementCsv(e.target.value); setStatementFileName('') }} placeholder={'operation_id,date,direction,amount,currency,request_id\\nTX-1001,2026-12-26T10:30:00Z,debit,1.60,RUB,xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'} />
+          </label>
+        </details>
+        <button type="button" className="border wide" data-testid="greensms-statement-import" disabled={busy || !statementCsv.trim()} onClick={importSelectedStatement}>{busy ? 'Импорт…' : 'Импортировать и сверить'}</button>
         {importResult && <p role="status">Обработано строк: {importResult.rows}; добавлено: {importResult.inserted}; пропущено повторов: {importResult.duplicates}.</p>}
         <div className="greenSmsMetricGrid">
           <p><strong>{reconciliation?.importedOperations ?? 0}</strong><span>Операций из детализации</span></p>

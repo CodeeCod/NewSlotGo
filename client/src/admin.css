@@ -227,3 +227,10 @@
 .greenSmsChartLegend span{display:flex;align-items:center;gap:6px}
 .greenSmsChartLegend i{display:inline-block;width:9px;height:9px;border-radius:3px;background:#26966f}
 .greenSmsChartLegend i.failed{background:#d36a62}
+
+.greenSmsCsvDropzone{display:grid;justify-items:center;gap:9px;padding:24px 18px;border:2px dashed var(--line);border-radius:14px;background:#fafaff;text-align:center;transition:border-color .15s,background .15s}
+.greenSmsCsvDropzone.isActive{border-color:var(--blue);background:#f0edff}
+.greenSmsCsvDropzone>strong{font-size:15px}
+.greenSmsCsvDropzone>span,.greenSmsCsvDropzone>small{color:var(--gray);font-size:12px}
+.greenSmsCsvDropzone>p{margin:4px 0 0;font-size:13px;overflow-wrap:anywhere}
+.greenSmsCsvDropzone button{min-width:170px}
