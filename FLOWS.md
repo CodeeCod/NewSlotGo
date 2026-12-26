@@ -787,7 +787,7 @@
 - [ ] Убедиться, что аналитика не раскрывает номера телефонов, тексты SMS и API Token.
 
 
-## GreenSMS — этап 5 (подготовка каналов)
+## GreenSMS — этап 5 (исторический чек-лист каналов)
 
 - [ ] Для Viber нельзя создать отправку без подтверждённого согласия получателя.
 - [ ] Для Viber проверяется международный номер, текст до 1000 символов и имя отправителя.
@@ -797,7 +797,7 @@
 - [ ] Статусы Viber и WhatsApp запрашиваются через собственные endpoint-ы каналов.
 - [ ] Неопределённый ответ без корректного `request_id` не приводит к автоматической повторной отправке.
 - [ ] Тесты каналов используют подмену HTTP и не создают платных сообщений.
-- [ ] После подключения каналов к outbox проверить идемпотентность, разделение плательщиков, изоляцию организаций и аналитику отдельно по каждому каналу.
+- [ ] Проверить действующую интеграцию Viber/WhatsApp с outbox: идемпотентность, разделение плательщиков, изоляцию организаций и аналитику отдельно по каждому каналу.
 
 ## GreenSMS — надёжный опрос статусов (этап 6)
 
@@ -984,9 +984,9 @@
 ## Панель суперадминистратора GreenSMS
 
 1. Суперадминистратор открывает общий обзор аккаунта и состояния подключения.
-2. Через горизонтальную панель сервисов переходит к SMS, Viber, WhatsApp, Voice, Call Password, входящим звонкам или HLR.
+2. Через горизонтальную панель сервисов переходит к SMS, Viber, WhatsApp, Call Password, входящим звонкам или HLR.
 3. Общие расходы и история доступны независимо от выбранного сервиса.
-4. Переключатели доступности находятся в общих настройках; отключение сервиса не удаляет историю и подтверждённые расходы.
+4. Переключатели доступности находятся в настройках соответствующего сервиса; общие credentials и webhook остаются в глобальных настройках. Отключение сервиса не удаляет историю и подтверждённые расходы.
 
 
 ## GreenSMS superadmin navigation
@@ -995,7 +995,7 @@
 2. Select SMS, Viber, WhatsApp, Call Password, Incoming calls, or HLR in the service navigation to open that service workspace.
 3. Use Expenses for delivery analytics, queue reliability, provider statement reconciliation, and confirmed costs.
 4. Use Journal for the shared message history.
-5. Use Settings for shared-account credentials, webhook information, and service availability toggles.
+5. Use Settings for shared-account credentials and webhook information; each service's availability toggle is in that service's own Settings tab.
 6. Switching workspaces hides unrelated forms and tables; it does not trigger provider requests or change service settings.
 
 
