@@ -1,0 +1,101 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Plug, ShieldCheck } from 'lucide-react'
+import { request } from './Owner'
+
+export function GreenSmsAdminPanel({ token }: { token: string }) {
+  const [config, setConfig] = useState<any>(null)
+  const [apiToken, setApiToken] = useState('')
+  const [sender, setSender] = useState('')
+  const [enabled, setEnabled] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  async function load() {
+    const value = await request('admin/greensms', token)
+    setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled)
+  }
+  useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token])
+  async function action(kind: 'save' | 'test') {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      if (kind === 'test') {
+        const result = await request('admin/greensms/test', token, apiToken ? { token: apiToken } : {})
+        setNotice(result.balance === null ? 'Подключение успешно. Баланс не предоставлен API.' : 'Подключение успешно. Баланс: ' + result.balance)
+      } else {
+        const result = await request('admin/greensms', token, { enabled, sender, ...(apiToken ? { token: apiToken } : {}) })
+        setApiToken(''); setConfig(result); setNotice('Настройки общего аккаунта GreenSMS сохранены.')
+        await load()
+      }
+    } catch (e: any) { setError(e.message || 'Не удалось выполнить запрос GreenSMS.') }
+    finally { setBusy(false) }
+  }
+  if (!config) return <div className="mailSettings"><p>{error || 'Загрузка GreenSMS…'}</p></div>
+  return <div className="mailSettings">
+    <div>
+      <h2><Plug/>Общий аккаунт GreenSMS SlotGo</h2>
+      <p>Этот аккаунт используется организациями, выбравшими оплату через SlotGo. API Token хранится только на сервере в зашифрованном виде.</p>
+      <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/> Разрешить использование общего аккаунта</label>
+      <label>API Token GreenSMS<input type="password" autoComplete="new-password" value={apiToken} onChange={e => setApiToken(e.target.value)} placeholder={config.tokenSaved ? 'Токен сохранён — пустое поле оставит его без изменений' : 'Вставьте API Token'}/></label>
+      <label>Имя отправителя SMS<input value={sender} maxLength={11} onChange={e => setSender(e.target.value)} placeholder="SlotGo"/></label>
+      <button className="border wide" disabled={busy} onClick={() => action('test')}>Проверить подключение и баланс</button>
+      <button className="primary wide" disabled={busy} onClick={() => action('save')}>{busy ? 'Выполняется…' : 'Сохранить настройки'}</button>
+      {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
+      {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+    </div>
+    <div>
+      <h2>Гибридная модель</h2>
+      <p>Организации могут использовать общий аккаунт SlotGo или подключить собственный GreenSMS. Отключение общего аккаунта не переводит организации на чужой источник оплаты.</p>
+      <p>Проверка подключения обращается к GreenSMS API и не отправляет SMS клиентам.</p>
+    </div>
+  </div>
+}
+
+export function GreenSmsSettings({ token }: { token: string }) {
+  const [settings, setSettings] = useState<any>(null)
+  const [apiToken, setApiToken] = useState('')
+  const [mode, setMode] = useState<'platform' | 'organization' | 'disabled'>('platform')
+  const [sender, setSender] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  async function load() {
+    const value = await request('private/greensms', token)
+    setSettings(value); setMode(value.mode); setSender(value.sender || '')
+  }
+  useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить настройки GreenSMS.')) }, [token])
+  async function save(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request('private/greensms', token, { mode, sender, ...(apiToken ? { token: apiToken } : {}) })
+      setApiToken(''); setSettings((old: any) => ({ ...old, ...result }))
+      setNotice('Настройки GreenSMS сохранены.')
+    } catch (e: any) { setError(e.message || 'Не удалось сохранить настройки GreenSMS.') }
+    finally { setBusy(false) }
+  }
+  async function test() {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request('private/greensms/test', token, {})
+      setNotice(result.balance === null ? 'Подключение успешно.' : 'Подключение успешно. Баланс: ' + result.balance)
+    } catch (e: any) { setError(e.message || 'Не удалось проверить GreenSMS.') }
+    finally { setBusy(false) }
+  }
+  if (!settings) return <article className="settingsCard"><h2>GreenSMS</h2><p>{error || 'Загрузка настроек…'}</p></article>
+  return <article className="settingsCard">
+    <div className="settingsHeading"><Plug/><div><h2>SMS через GreenSMS</h2><p>Выберите, чей аккаунт будет использоваться для будущих сообщений. SlotGo не переключает плательщика автоматически.</p></div></div>
+    <form onSubmit={save}>
+      <label>Источник отправки<select value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
+        <option value="platform">Общий аккаунт SlotGo {settings.platformAvailable ? '(доступен)' : '(пока недоступен)'}</option>
+        <option value="organization">Мой аккаунт GreenSMS</option>
+        <option value="disabled">Отключить GreenSMS</option>
+      </select></label>
+      {mode === 'organization' && <label>API Token собственного аккаунта<input type="password" autoComplete="new-password" value={apiToken} onChange={e => setApiToken(e.target.value)} placeholder={settings.tokenSaved ? 'Токен сохранён — пустое поле оставит его без изменений' : 'Вставьте API Token GreenSMS'}/></label>}
+      {mode !== 'disabled' && <label>Имя отправителя SMS<input value={sender} maxLength={11} onChange={e => setSender(e.target.value)} placeholder="Согласованное имя отправителя"/></label>}
+      {mode === 'organization' && <p>Расходы на сообщения оплачиваются непосредственно из вашего аккаунта GreenSMS.</p>}
+      {mode === 'platform' && <p>{settings.platformAvailable ? 'Расходы учитываются в рамках условий тарифа и лимитов SlotGo.' : 'Общий аккаунт пока не включён администратором SlotGo.'}</p>}
+      <button className="primary" disabled={busy || (mode === 'platform' && !settings.platformAvailable)}>{busy ? 'Сохранение…' : 'Сохранить настройки'}</button>
+      <button type="button" className="border" disabled={busy || mode === 'disabled'} onClick={test}>Проверить подключение</button>
+    </form>
+    {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+  </article>
+}
