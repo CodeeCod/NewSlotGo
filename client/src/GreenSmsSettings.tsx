@@ -236,7 +236,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [error, setError] = useState('')
   async function load() {
     const [value, history, stats, channels, costs, reconcile] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token), request('admin/greensms/reconciliation', token)])
-    setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setReconciliation(reconcile); setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability(channels)
+    setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setReconciliation(reconcile); if (reconcile.latestBalance) { setBalance(reconcile.latestBalance.balance); setBalanceCheckedAt(reconcile.latestBalance.checked_at) }; setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability(channels)
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token, days])
   async function action(kind: 'save' | 'test' | 'testSend') {
@@ -414,8 +414,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
           <p><strong>{reconciliation?.unpricedOutboxMessages ?? '—'}</strong><span>Отправок без подтверждённой цены</span></p>
           <p><strong>{reconciliation?.unmatchedDebits?.length ?? 0}</strong><span>Списаний без совпадения по request ID (последние 100)</span></p>
         </div>
-        {reconciliation?.currencies?.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Списания провайдера</th><th>Пополнения/возвраты</th><th>Сопоставлено</th></tr></thead><tbody>
-          {reconciliation.currencies.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{(row.debitsMinor / 100).toFixed(2)}</td><td>{(row.creditsMinor / 100).toFixed(2)}</td><td>{row.matchedDebits} из {row.operations}</td></tr>)}
+        {reconciliation?.currencies?.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Списания провайдера</th><th>Пополнения/возвраты</th><th>Сопоставлено</th><th>Расхождение по совпавшим ID</th></tr></thead><tbody>
+          {reconciliation.currencies.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{(row.debitsMinor / 100).toFixed(2)}</td><td>{(row.creditsMinor / 100).toFixed(2)}</td><td>{row.matchedDebits} из {row.debitOperations}</td><td>{(row.differenceMinor / 100).toFixed(2)} {row.currency}</td></tr>)}
         </tbody></table></div> : <p>Детализация ещё не импортирована.</p>}
         <h4>Последние снимки баланса</h4>
         {reconciliation?.balanceSnapshots?.length ? <div className="tableWrap"><table><thead><tr><th>Проверен</th><th>Баланс</th><th>Валюта</th></tr></thead><tbody>
