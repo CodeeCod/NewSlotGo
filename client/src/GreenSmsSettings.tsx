@@ -648,7 +648,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
   if (!settings) return <article className="settingsCard"><h2>GreenSMS</h2><p>{error || 'Загрузка настроек…'}</p></article>
   return <article className="settingsCard">
     <div className="settingsHeading"><Plug/><div><h2>SMS через GreenSMS</h2><p>Выберите аккаунт для будущих сообщений. SlotGo не переключает плательщика автоматически.</p></div></div>
-    {settings.planAvailable && mode !== 'disabled' && <GreenSmsAccountOverview token={token}/ >}
+    {settings.planAvailable && mode !== 'disabled' && <GreenSmsAccountOverview token={token}/>}
     <form onSubmit={save}>
       <label>Источник отправки<select value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
         <option value="platform" disabled={!settings.planAvailable}>Общий аккаунт SlotGo {settings.platformAvailable ? '(доступен)' : '(пока недоступен)'}</option>
