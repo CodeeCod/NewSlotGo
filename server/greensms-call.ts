@@ -170,7 +170,6 @@ export function registerGreenSmsCallRoutes(
     const saved = options.readPlatform()
     if (!saved?.secret) { res.status(409).json({ error: 'API Token общего аккаунта GreenSMS не настроен.' }); return }
     try {
-      const phone = decryptPlatformSecret(row.phone_secret)
       const result = await getGreenSmsCallStatus(decryptPlatformSecret(saved.secret), row.provider_request_id)
       const pending = callStatusIsPending(result)
       const cost = readGreenSmsCallCost(result)
