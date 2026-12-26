@@ -40,28 +40,6 @@ test('GreenSMS statement import is validated, idempotent and reconciles exact re
     assert.equal(summary.unmatchedDebits.length, 0)
     assert.equal(reconcile.recordGreenSmsBalanceSnapshot('125.50', 'RUB', 1_798_000_000_002), true)
     assert.equal(reconcile.getGreenSmsReconciliation().latestBalance.balance, '125.50')
-  } finally {
-    const { sql } = await import('../server/storage').catch(() => ({ sql: null as any }))
-    try { sql?.close?.() } catch {}
-    if (previousDb === undefined) delete process.env.SLOTGO_DB
-    else process.env.SLOTGO_DB = previousDb
-    if (previousKey === undefined) delete process.env.SLOTGO_KEY_FILE
-    else process.env.SLOTGO_KEY_FILE = previousKey
-    await rm(directory, { recursive: true, force: true })
-  }
-})
-
-test('GreenSMS statement parser rejects malformed headers, duplicate IDs and invalid amounts', async () => {
-  const { mkdtemp, rm } = await import('node:fs/promises')
-  const { tmpdir } = await import('node:os')
-  const { join } = await import('node:path')
-  const directory = await mkdtemp(join(tmpdir(), 'slotgo-greensms-reconcile-invalid-'))
-  const previousDb = process.env.SLOTGO_DB
-  const previousKey = process.env.SLOTGO_KEY_FILE
-  process.env.SLOTGO_DB = join(directory, 'reconcile.sqlite')
-  process.env.SLOTGO_KEY_FILE = join(directory, 'slotgo-key')
-  try {
-    const reconcile = await import('../server/greensms-reconciliation')
     assert.throws(() => reconcile.parseGreenSmsStatementCsv('foo,bar\\na,b'), /обязательные столбцы/)
     assert.throws(() => reconcile.parseGreenSmsStatementCsv([
       'operation_id,date,direction,amount,currency',
