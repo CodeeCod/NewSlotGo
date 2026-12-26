@@ -1,4 +1,5 @@
 import type { Express } from 'express'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
@@ -157,6 +158,22 @@ if (!greenSmsOutboxColumns.some(column => column.name === 'channel_options')) {
   sql.exec("ALTER TABLE greensms_outbox ADD COLUMN channel_options TEXT NOT NULL DEFAULT '{}'")
 }
 
+sql.exec(`
+  CREATE TABLE IF NOT EXISTS greensms_webhook_events(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_key TEXT NOT NULL UNIQUE,
+    outbox_id INTEGER NOT NULL,
+    account INTEGER NOT NULL,
+    channel TEXT NOT NULL,
+    provider_request_id TEXT NOT NULL,
+    provider_status TEXT NOT NULL,
+    status_code INTEGER NOT NULL,
+    provider_at TEXT,
+    received_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS greensms_webhook_events_outbox ON greensms_webhook_events(outbox_id,received_at);
+`)
+
 sql.exec(`CREATE TABLE IF NOT EXISTS greensms_cost_settings(
   account INTEGER PRIMARY KEY,
   monthly_limit_minor INTEGER,
@@ -224,6 +241,52 @@ export function queueGreenSms(
     // Messaging failures must never roll back or fail the booking operation.
     return false
   }
+}
+
+type GreenSmsWebhookPayload = {
+  type: string; uuid: string; dt?: string; status: string; status_code: number
+}
+
+export function processGreenSmsWebhook(input: unknown) {
+  const parsed = z.object({
+    type: z.string().trim().min(1).max(64),
+    uuid: z.string().trim().min(1).max(128),
+    dt: z.string().trim().max(64).optional(),
+    status: z.string().trim().min(1).max(180),
+    status_code: z.coerce.number().int().min(-1000).max(1000),
+  }).passthrough().safeParse(input)
+  if (!parsed.success) return { accepted: false as const, reason: 'invalid_payload' as const }
+  const event = parsed.data as GreenSmsWebhookPayload
+  const channelByType: Record<string, 'sms' | 'viber' | 'whatsapp'> = {
+    onSMSStatus: 'sms', onSmsStatus: 'sms',
+    onViberStatus: 'viber',
+    onWhatsappStatus: 'whatsapp', onWhatsAppStatus: 'whatsapp',
+  }
+  const channel = channelByType[event.type]
+  if (!channel) return { accepted: false as const, reason: 'unsupported_event' as const }
+  const row = sql.prepare("SELECT id,account,channel,status FROM greensms_outbox WHERE provider_request_id=? AND channel=? ORDER BY id DESC LIMIT 1")
+    .get(event.uuid, channel) as { id: number; account: number; channel: string; status: string } | undefined
+  if (!row) return { accepted: true as const, matched: false as const, duplicate: false }
+  const eventKey = createHash('sha256').update([event.type,event.uuid,event.status_code,event.dt || '',event.status].join('|')).digest('hex')
+  const now = Date.now()
+  const mapped = event.status_code === 1 ? 'delivered'
+    : event.status_code === 2 ? 'undelivered'
+    : event.status_code === 16 || event.status_code === 34 ? 'failed' : null
+  const apply = sql.transaction(() => {
+    const inserted = sql.prepare(`INSERT OR IGNORE INTO greensms_webhook_events
+      (event_key,outbox_id,account,channel,provider_request_id,provider_status,status_code,provider_at,received_at)
+      VALUES(?,?,?,?,?,?,?,?,?)`)
+      .run(eventKey,row.id,row.account,channel,event.status,event.status_code,event.dt || null,now)
+    if (!inserted.changes) return { accepted: true as const, matched: true as const, duplicate: true }
+    // A callback can only settle a message still awaiting delivery. It cannot
+    // reopen or downgrade a terminal state, nor alter an unrelated outbox row.
+    if (mapped && row.status === 'accepted') {
+      sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='accepted'")
+        .run(mapped, mapped === 'delivered' ? null : event.status.slice(0,180), now, row.id)
+    }
+    return { accepted: true as const, matched: true as const, duplicate: false }
+  })
+  return apply()
 }
 
 let lastReminderScan = 0
@@ -532,6 +595,14 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
 }
 
 export function registerGreenSmsRoutes(app: Express, audit: Audit) {
+  // GreenSMS callbacks are unauthenticated: its documented callback example
+  // does not specify a verifiable signature/header. Only known request IDs and
+  // monotonic terminal status transitions can affect the outbox.
+  app.post('/api/greensms/webhook', (req, res) => {
+    const result = processGreenSmsWebhook(req.body)
+    if (!result.accepted) { res.status(400).json({ ok: false, reason: result.reason }); return }
+    res.status(200).json({ success: true })
+  })
   if (process.env.NODE_ENV !== 'test') startGreenSmsWorker()
   app.get('/api/admin/greensms/analytics', (req, res) => {
     const days = req.query.days === undefined ? 30 : Number(req.query.days)
