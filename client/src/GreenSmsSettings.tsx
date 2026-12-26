@@ -455,8 +455,20 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
           {reconciliation.currencies.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{(row.debitsMinor / 100).toFixed(2)}</td><td>{(row.creditsMinor / 100).toFixed(2)}</td><td>{row.matchedDebits} из {row.debitOperations}</td><td>{(row.differenceMinor / 100).toFixed(2)} {row.currency}</td></tr>)}
         </tbody></table></div> : <p>Детализация ещё не импортирована.</p>}
         {reconciliation?.unmatchedDebits?.length > 0 && <><h4>Списания без сопоставленного сообщения</h4>
-          <div className="tableWrap"><table><thead><tr><th>Дата</th><th>ID операции</th><th>Сумма</th><th>Request ID</th><th>Описание</th></tr></thead><tbody>
-            {reconciliation.unmatchedDebits.map((row: any) => <tr key={row.operation_id}><td>{new Date(row.occurred_at).toLocaleString('ru-RU')}</td><td>{row.operation_id}</td><td>{(row.amount_minor / 100).toFixed(2)} {row.currency}</td><td>{row.request_id || 'не указан'}</td><td>{row.description || '—'}</td></tr>)}
+          <div className="tableWrap"><table><thead><tr><th>Телефон</th><th>Дата отправки</th><th>Статус</th><th>Отправитель</th><th>Текст</th><th>Страна</th><th>Оператор</th><th>Регион</th><th>Тэг</th><th>SMS</th><th>Цена</th></tr></thead><tbody>
+            {reconciliation.unmatchedDebits.map((row: any) => {
+              let fields: Record<string, string> = {}
+              try {
+                const parsed = JSON.parse(row.description || '{}')
+                if (parsed.source === 'greensms_sms_detail' && parsed.fields) fields = parsed.fields
+              } catch {}
+              return <tr key={row.operation_id}>
+                <td>{fields['Телефон'] || '—'}</td><td>{fields['Дата отправки'] || new Date(row.occurred_at).toLocaleString('ru-RU')}</td>
+                <td>{fields['Статус'] || '—'}</td><td>{fields['Отправитель'] || '—'}</td><td>{fields['Текст'] || '—'}</td>
+                <td>{fields['Страна'] || '—'}</td><td>{fields['Оператор'] || '—'}</td><td>{fields['Регион'] || '—'}</td>
+                <td>{fields['Тэг'] || '—'}</td><td>{fields['SMS'] || '—'}</td><td>{fields['Цена'] ? fields['Цена'] + ' RUB' : (row.amount_minor / 100).toFixed(2) + ' RUB'}</td>
+              </tr>
+            })}
           </tbody></table></div></>}
         <h4>Последние снимки баланса</h4>
         {reconciliation?.balanceSnapshots?.length ? <div className="tableWrap"><table><thead><tr><th>Проверен</th><th>Баланс</th><th>Валюта</th></tr></thead><tbody>

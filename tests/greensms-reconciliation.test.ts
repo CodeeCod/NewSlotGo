@@ -54,11 +54,15 @@ test('GreenSMS statement import is validated, idempotent and reconciles exact re
     assert.equal(providerRows.length, 2)
     assert.equal(providerRows[0].direction, 'debit')
     assert.equal(providerRows[0].amountMinor, 1290)
-    assert.equal(providerRows[0].currency, 'UNK')
+    assert.equal(providerRows[0].currency, 'RUB')
+    const providerFields = JSON.parse(providerRows[0].description).fields
+    assert.deepEqual(Object.keys(providerFields), ['Телефон', 'Дата отправки', 'Статус', 'Отправитель', 'Текст', 'Страна', 'Оператор', 'Регион', 'Тэг', 'SMS', 'Цена'])
+    assert.equal(providerFields['Телефон'], '79990000001')
+    assert.equal(providerFields['Цена'], '12,9')
     assert.equal(providerRows[0].requestId, null)
     assert.deepEqual(reconcile.importGreenSmsStatement(greensmsExport), { rows: 2, inserted: 2, duplicates: 0 })
     assert.deepEqual(reconcile.importGreenSmsStatement(greensmsExport), { rows: 2, inserted: 0, duplicates: 2 })
-    assert.equal(reconcile.getGreenSmsReconciliation().currencies.find((row: any) => row.currency === 'UNK').debitsMinor, 2580)
+    assert.equal(reconcile.getGreenSmsReconciliation().currencies.find((row: any) => row.currency === 'RUB').debitsMinor, 2740)
     assert.throws(() => reconcile.parseGreenSmsStatementCsv('foo,bar\na,b'), /обязательные столбцы/)
     assert.throws(() => reconcile.parseGreenSmsStatementCsv([
       'operation_id,date,direction,amount,currency',

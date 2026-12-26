@@ -35,6 +35,9 @@ sql.exec(`
   CREATE INDEX IF NOT EXISTS greensms_balance_snapshots_date ON greensms_balance_snapshots(checked_at);
 `)
 
+// The GreenSMS SMS detail export is always denominated in Russian rubles.
+sql.exec("UPDATE greensms_provider_operations SET currency='RUB' WHERE currency='UNK'")
+
 function parseCsvRows(input: string): string[][] {
   const firstLine = input.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] || ''
   const delimiters: string[] = [';', ',', '\t']
@@ -109,10 +112,22 @@ export function parseGreenSmsStatementCsv(input: string): GreenSmsStatementOpera
       const operationId = 'greensms-csv-' + createHash('sha256').update(fingerprint).digest('hex')
       if (seen.has(operationId)) throw new Error('Строка ' + line + ': повторяется одинаковая запись детализации.')
       seen.add(operationId)
-      const description = ['SMS из детализации GreenSMS', get(statusIndex), get(senderIndex), get(tagIndex), 'SMS: ' + get(smsIndex)]
-        .filter(Boolean).join('; ').slice(0, 240)
+      const providerFields = {
+        'Телефон': get(phoneIndex),
+        'Дата отправки': get(dateIndex),
+        'Статус': get(statusIndex),
+        'Отправитель': get(senderIndex),
+        'Текст': get(find('текст')),
+        'Страна': get(find('страна')),
+        'Оператор': get(find('оператор')),
+        'Регион': get(find('регион')),
+        'Тэг': get(tagIndex),
+        'SMS': get(smsIndex),
+        'Цена': get(amountIndex),
+      }
+      const description = JSON.stringify({ source: 'greensms_sms_detail', fields: providerFields })
       return { operationId, occurredAt, direction: 'debit' as const, amountMinor,
-        currency: 'UNK', requestId: null, description }
+        currency: 'RUB', requestId: null, description }
     })
   }
   if ([idIndex, dateIndex, directionIndex, amountIndex, currencyIndex].some(index => index < 0)) {
