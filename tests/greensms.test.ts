@@ -213,6 +213,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(JSON.parse(viberJob.channel_options).cascade, 'voice')
     assert.equal(viberJob.account_scope, 'organization')
     assert.equal(secrets.decryptPlatformSecret(viberJob.secret_snapshot), 'organization-secret')
+    db.prepare("UPDATE greensms_outbox SET status='cancelled' WHERE id=? AND channel='viber' AND status='queued'").run(viberJob.id)
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(viberJob.id) as any).status, 'cancelled')
 
     const approvedTemplate = '@template: 2265f0d8-1481-4fb5-a236-55aa63cd4ac1 { [[client]]; [[date]] }'
     db.prepare(`UPDATE greensms_channel_settings SET preferred_channel='whatsapp',whatsapp_sender='79991112233',
