@@ -106,7 +106,7 @@ test('call status refresh reads the existing request and never creates a second 
   assert.equal(new URL(requestedUrl).pathname, '/call/status')
   assert.equal(new URL(requestedUrl).searchParams.get('id'), requestId)
   assert.equal(response.payload.status, 'completed')
-  assert.equal(sql.prepare('SELECT COUNT(*) AS count FROM greensms_call_requests').get()?.count, 2)
+  assert.equal((sql.prepare('SELECT COUNT(*) AS count FROM greensms_call_requests').get() as any).count, 2)
   assert.equal(getGreenSmsCallCostSummary(Date.now() - 60_000).total, 2)
 })
 
