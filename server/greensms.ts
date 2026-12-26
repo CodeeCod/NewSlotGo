@@ -175,7 +175,11 @@ export async function processGreenSmsQueue(now = Date.now()) {
       if (row.sender) params.from = row.sender
       const result = await greenSmsRequest(token, '/sms/send', params, 'POST')
       const requestId = typeof result.request_id === 'string' ? result.request_id : ''
-      if (!requestId) throw new Error('GreenSMS не вернул request_id для отправленного SMS.')
+      if (!requestId) {
+        sql.prepare("UPDATE greensms_outbox SET status='unknown',error=?,updated_at=? WHERE id=?")
+          .run('GreenSMS принял запрос без request_id; автоматическая повторная отправка запрещена.', Date.now(), row.id)
+        return 'unknown' as const
+      }
       sql.prepare("UPDATE greensms_outbox SET status='accepted',provider_request_id=?,error=NULL,updated_at=? WHERE id=?")
         .run(requestId, Date.now(), row.id)
       return 'accepted' as const
@@ -183,11 +187,13 @@ export async function processGreenSmsQueue(now = Date.now()) {
       const attempts = row.attempts + 1
       const details = error as Error & { providerCode?: number; httpStatus?: number }
       const permanent = [400, 401, 402, 403, 422].includes(details.httpStatus || 0) || attempts >= 8
+      const retryable = [408, 429].includes(details.httpStatus || 0) && !permanent
       const delay = Math.min(6 * 60 * 60 * 1000, 30_000 * 2 ** Math.min(attempts - 1, 10))
+      const nextStatus = permanent ? 'failed' : retryable ? 'queued' : 'unknown'
       sql.prepare('UPDATE greensms_outbox SET status=?,attempts=?,next_attempt=?,error=?,updated_at=? WHERE id=?')
-        .run(permanent ? 'failed' : 'queued', attempts, now + delay,
-          (error instanceof Error ? error.message : 'GreenSMS delivery failed').slice(0, 240), Date.now(), row.id)
-      return permanent ? 'failed' as const : 'retry' as const
+        .run(nextStatus, attempts, retryable ? now + delay : 0,
+          (error instanceof Error ? error.message : 'GreenSMS delivery result is uncertain').slice(0, 240), Date.now(), row.id)
+      return nextStatus === 'queued' ? 'retry' as const : nextStatus as 'failed' | 'unknown'
     }
   } finally {
     workerBusy = false
