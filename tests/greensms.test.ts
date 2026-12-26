@@ -451,6 +451,9 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const recovered = db.prepare("SELECT status,error FROM greensms_outbox WHERE event_key='stale-sending-test'").get() as any
     assert.equal(recovered.status, 'unknown')
     assert.match(recovered.error, /повторная отправка запрещена/)
+    // Clear the intentionally retryable polling fixture before exercising the send path.
+    db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status='accepted'").run()
+
     // SQLite conditional claims are shared across independent connections
     // (the same primitive used by separate Amvera worker processes).
     const claimNow = pollNow + 200_000
@@ -464,6 +467,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
       const claimSql = "UPDATE greensms_outbox SET status='sending',error=NULL,updated_at=? WHERE id=? AND status IN ('queued','budget_blocked') AND next_attempt<=?"
       assert.equal(db.prepare(claimSql).run(claimNow, Number(claimJob.lastInsertRowid), claimNow).changes, 1)
       assert.equal(secondConnection.prepare(claimSql).run(claimNow, Number(claimJob.lastInsertRowid), claimNow).changes, 0)
+      db.prepare("UPDATE greensms_outbox SET status='failed' WHERE id=?").run(Number(claimJob.lastInsertRowid))
     } finally {
       secondConnection.close()
     }
