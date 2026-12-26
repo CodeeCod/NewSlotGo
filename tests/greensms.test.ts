@@ -178,7 +178,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_type='reminder2h' AND account=8").get() as any).count, 1)
 
     db.prepare("INSERT INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at) VALUES(7,'platform','79990000103','Тест','SlotGo','reminder24h','appointment-103-reminder24h-2030-01-01-10',?,'queued',0,0,?,?)")
-      .run(secrets.encryptPlatformSecret('platform-secret'), Date.now(), Date.now(), Date.now())
+      .run(secrets.encryptPlatformSecret('platform-secret'), Date.now(), Date.now())
     assert.equal(green.cancelPendingGreenSmsReminders(7, 103), 1)
     assert.equal((db.prepare("SELECT status FROM greensms_outbox WHERE event_key LIKE 'appointment-103-%'").get() as any).status, 'cancelled')
 
