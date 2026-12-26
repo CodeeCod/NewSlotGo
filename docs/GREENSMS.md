@@ -15,7 +15,7 @@
 
 ## API GreenSMS
 
-SlotGo обращается к `https://api3.greensms.ru` с серверной авторизацией `Authorization: Bearer <token>`. В текущем адаптере проверка подключения выполняется методом `POST /account/balance`. Секреты не возвращаются браузеру и не записываются в журнал.
+SlotGo обращается к `https://api3.greensms.ru` с серверной авторизацией `Authorization: Bearer <token>`. В текущем адаптере проверка подключения выполняется методом `GET /account/balance`. Секреты не возвращаются браузеру и не записываются в журнал.
 
 ## API SlotGo
 
