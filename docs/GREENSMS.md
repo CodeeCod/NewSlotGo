@@ -125,11 +125,12 @@ API:
 ## Основные маршруты SlotGo
 
 - Обзор аккаунта: `GET /api/admin/greensms/account-info` и `GET /api/private/greensms/account-info`.
-- История сообщений: `GET /api/admin/greensms/messages` и `GET /api/private/greensms/messages`.
-- Аналитика, расходы и надёжность: `/api/admin/greensms/analytics`, `/costs`, `/reliability`; приватные аналоги находятся под `/api/private/greensms/`.
+- История сообщений: `GET /api/admin/greensms/messages` и `GET /api/private/greensms/messages`; ручная сверка неизвестного результата — `POST /api/admin/greensms/messages/:id/resolve`.
+- Аналитика, расширенная аналитика, расходы и надёжность: `/api/admin/greensms/analytics`, `/advanced-analytics`, `/costs`, `/reliability`; приватные аналоги находятся под `/api/private/greensms/`.
 - Сверка финансовой детализации: `GET /api/admin/greensms/reconciliation` и `POST /api/admin/greensms/reconciliation/import`.
 - HLR: `GET /api/admin/greensms/hlr`, `POST /api/admin/greensms/hlr/check`, `POST /api/admin/greensms/hlr/:id/status`.
 - Call Password и входящие звонки: `GET /api/admin/greensms/calls`, `POST /api/admin/greensms/calls/password`, `POST /api/admin/greensms/calls/incoming`, `POST /api/admin/greensms/calls/:id/status`.
+- Настройки каналов и тестовые отправки: `/api/admin/greensms/channels`, `/api/admin/greensms/test-channel-send`, `/api/private/greensms/channels`, `/api/private/greensms/test-channel-send`.
 - Callback статусов: публичный `POST /api/greensms/webhook`.
 
 ## Структура панели суперадминистратора
@@ -222,7 +223,7 @@ API:
 
 В панели владельца и суперадминистратора доступен обзор аккаунта GreenSMS. Он независимо вызывает `GET /account/balance`, `GET /account/tariff` и `GET /general/status`. Если один метод недоступен или запрещён настройками аккаунта, остальные ответы всё равно показываются. Успешный баланс сохраняется как снимок для существующей сверки. API Token не передаётся в браузер.
 
-Полная инвентаризация методов официальных Node.js SDK 1.9.1 и PHP SDK 4.0.0, текущего покрытия SlotGo, непроверенных сервисов и этапов реализации находится в `docs/GREENSMS-API-COVERAGE.md`. PHP SDK 4.0.0 дополнительно документирует account v4.0.0 blacklist/whitelist/limits, Telegram send/status и WhatsApp channel; эти методы пока не считаются реализованными. В частности, SDK включает модули Call, Voice, HLR, Whois, VK, Social и Pay, которые нельзя считать подключёнными только потому, что уже работают SMS/Viber/WhatsApp.
+Полная инвентаризация методов официальных Node.js SDK 1.9.1 и PHP SDK 4.0.0, текущего покрытия SlotGo, непроверенных сервисов и этапов реализации находится в `docs/GREENSMS-API-COVERAGE.md`. Состав расширенной аналитики описан в `docs/GREENSMS-STAGE-12.md`. PHP SDK 4.0.0 дополнительно документирует account v4.0.0 blacklist/whitelist/limits, Telegram send/status и WhatsApp channel; эти методы пока не считаются реализованными. В частности, SDK включает модули Call, Voice, HLR, Whois, VK, Social и Pay, которые нельзя считать подключёнными только потому, что уже работают SMS/Viber/WhatsApp.
 
 Безопасность входящего `POST /api/greensms/webhook` по прямому решению владельца проекта остаётся вне объёма работ и не изменяется.
 
