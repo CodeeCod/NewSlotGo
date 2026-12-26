@@ -251,7 +251,7 @@ export function resolveGreenSmsAccount(account: number) {
 export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   startGreenSmsWorker()
   app.get('/api/admin/greensms/messages', (_req, res) => {
-    const queue = sql.prepare('SELECT id,account,account_scope,recipient,event_type,status,attempts,provider_request_id,error,created_at,updated_at FROM greensms_outbox ORDER BY id DESC LIMIT 50').all() as any[]
+    const queue = sql.prepare('SELECT g.id,g.account,g.account_scope,g.recipient,g.event_type,g.status,g.attempts,g.provider_request_id,g.error,g.created_at,g.updated_at,o.company FROM greensms_outbox g LEFT JOIN owners o ON o.id=g.account ORDER BY g.id DESC LIMIT 50').all() as any[]
     res.json({ rows: queue.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })) })
   })
   app.get('/api/private/greensms/messages', (_req, res) => {
