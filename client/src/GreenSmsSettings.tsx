@@ -236,7 +236,8 @@ export function GreenSmsSettings({ token }: { token: string }) {
   async function saveChannels() {
     setBusy(true); setError(''); setNotice('')
     try {
-      const result = await request('private/greensms/channels', token, { preferredChannel: channels.preferredChannel, viberSender: channels.viberSender, viberCascade: channels.viberCascade, whatsappSender: channels.whatsappSender, whatsappTemplates: channels.whatsappTemplates })
+      const whatsappTemplates = Object.fromEntries(Object.entries(channels.whatsappTemplates || {}).filter(([, value]) => typeof value === 'string' && value.trim()))
+      const result = await request('private/greensms/channels', token, { preferredChannel: channels.preferredChannel, viberSender: channels.viberSender, viberCascade: channels.viberCascade, whatsappSender: channels.whatsappSender, whatsappTemplates })
       setChannels(result); setNotice('Настройки каналов GreenSMS сохранены.'); await load()
     } catch (e: any) { setError(e.message || 'Не удалось сохранить каналы GreenSMS.') }
     finally { setBusy(false) }
