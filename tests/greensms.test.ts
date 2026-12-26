@@ -129,7 +129,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(viberJob.channel, 'viber')
     assert.equal(viberJob.sender, 'SlotGo')
     assert.equal(green.queueGreenSms(7, 'reminder24h', 'booking-1-reminder-default', '79990000000', 'Напоминание'), true)
-    const defaultJob = db.prepare("undefined").get() as any
+    const defaultJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_type='reminder24h'").get() as any
     assert.equal(defaultJob.channel, 'sms')
 
     let sendCount = 0
