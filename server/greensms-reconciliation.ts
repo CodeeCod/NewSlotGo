@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { sql } from './storage'
 
 export type GreenSmsStatementOperation = {
@@ -142,14 +141,22 @@ export function recordGreenSmsBalanceSnapshot(balance: string, currency: string 
 }
 
 export function getGreenSmsReconciliation() {
-  const statement = sql.prepare(`SELECT currency,
-    SUM(CASE WHEN direction='debit' THEN amount_minor ELSE 0 END) AS debitsMinor,
-    SUM(CASE WHEN direction='credit' THEN amount_minor ELSE 0 END) AS creditsMinor,
+  const statement = sql.prepare(`SELECT p.currency,
+    SUM(CASE WHEN p.direction='debit' THEN p.amount_minor ELSE 0 END) AS debitsMinor,
+    SUM(CASE WHEN p.direction='credit' THEN p.amount_minor ELSE 0 END) AS creditsMinor,
     COUNT(*) AS operations,
-    SUM(CASE WHEN direction='debit' AND request_id IS NOT NULL AND EXISTS(
-      SELECT 1 FROM greensms_outbox o WHERE o.provider_request_id=greensms_provider_operations.request_id
-    ) THEN 1 ELSE 0 END) AS matchedDebits
-    FROM greensms_provider_operations GROUP BY currency ORDER BY currency`).all() as any[]
+    SUM(CASE WHEN p.direction='debit' AND p.request_id IS NOT NULL AND EXISTS(
+      SELECT 1 FROM greensms_outbox o WHERE o.provider_request_id=p.request_id
+    ) THEN 1 ELSE 0 END) AS matchedDebits,
+    SUM(CASE WHEN p.direction='debit' AND p.request_id IS NOT NULL AND EXISTS(
+      SELECT 1 FROM greensms_outbox o WHERE o.provider_request_id=p.request_id
+    ) THEN p.amount_minor ELSE 0 END) AS matchedDebitMinor
+    FROM greensms_provider_operations p GROUP BY p.currency ORDER BY p.currency`).all() as any[]
+  const outboxCosts = sql.prepare(`SELECT provider_cost_currency AS currency,
+    SUM(provider_cost_minor) AS amountMinor, COUNT(*) AS messages
+    FROM greensms_outbox WHERE provider_cost_minor IS NOT NULL
+    GROUP BY provider_cost_currency`).all() as any[]
+  const outboxByCurrency = new Map(outboxCosts.map(row => [row.currency, row]))
   const unmatched = sql.prepare(`SELECT operation_id,occurred_at,direction,amount_minor,currency,request_id,description
     FROM greensms_provider_operations p WHERE direction='debit' AND
     (request_id IS NULL OR NOT EXISTS(SELECT 1 FROM greensms_outbox o WHERE o.provider_request_id=p.request_id))
@@ -160,9 +167,15 @@ export function getGreenSmsReconciliation() {
   const last = recent[0] || null
   const importCount = sql.prepare('SELECT COUNT(*) AS count FROM greensms_provider_operations').get() as any
   return {
-    currencies: statement.map(row => ({ currency: row.currency, debitsMinor: Number(row.debitsMinor || 0),
-      creditsMinor: Number(row.creditsMinor || 0), operations: Number(row.operations || 0),
-      matchedDebits: Number(row.matchedDebits || 0) })),
+    currencies: statement.map(row => {
+      const outbox = outboxByCurrency.get(row.currency)
+      const matchedDebitMinor = Number(row.matchedDebitMinor || 0)
+      const outboxAmountMinor = Number(outbox?.amountMinor || 0)
+      return { currency: row.currency, debitsMinor: Number(row.debitsMinor || 0),
+        creditsMinor: Number(row.creditsMinor || 0), operations: Number(row.operations || 0),
+        matchedDebits: Number(row.matchedDebits || 0), matchedDebitMinor,
+        outboxConfirmedMinor: outboxAmountMinor, differenceMinor: matchedDebitMinor - outboxAmountMinor }
+    }),
     unmatchedDebits: unmatched,
     unpricedOutboxMessages: Number(unpriced?.count || 0),
     importedOperations: Number(importCount?.count || 0),
