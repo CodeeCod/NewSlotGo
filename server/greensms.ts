@@ -991,8 +991,8 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     if (!readPlatformChannels().hlrEnabled) { res.status(403).json({ error: 'HLR отключён в настройках сервисов GreenSMS.' }); return }
     const saved = readPlatform()
     if (!saved?.enabled || !saved.secret) { res.status(409).json({ error: 'Сначала включите общий аккаунт GreenSMS и сохраните API Token.' }); return }
-    const phone = parsed.data.phone.replace(/\\D/g, '')
-    if (!/^\\d{11,14}$/.test(phone)) { res.status(400).json({ error: 'Укажите номер в международном формате (11–14 цифр).' }); return }
+    const phone = parsed.data.phone.replace(/\D/g, '')
+    if (!/^\d{11,14}$/.test(phone)) { res.status(400).json({ error: 'Укажите номер в международном формате (11–14 цифр).' }); return }
     const now = Date.now()
     const inserted = sql.prepare("INSERT INTO greensms_hlr_requests(phone_secret,phone_masked,status,created_at,updated_at) VALUES(?,?,'sending',?,?)")
       .run(encryptPlatformSecret(phone), maskRecipient(phone), now, now)
