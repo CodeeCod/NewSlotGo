@@ -489,7 +489,9 @@ export async function processGreenSmsQueue(now = Date.now()) {
     } catch (error) {
       const attempts = row.attempts + 1
       const details = error as Error & { providerCode?: number; httpStatus?: number }
-      const permanent = [400, 401, 402, 403, 422].includes(details.httpStatus || 0) || attempts >= 8
+      const permanentHttpError = [400, 401, 402, 403, 422].includes(details.httpStatus || 0)
+      const exhaustedRateLimitRetries = details.httpStatus === 429 && attempts >= 8
+      const permanent = permanentHttpError || exhaustedRateLimitRetries
       // HTTP 408 can mean the provider timed out after accepting the request.
       // Only an explicit rate-limit response is safe for automatic retry.
       const retryable = details.httpStatus === 429 && !permanent
