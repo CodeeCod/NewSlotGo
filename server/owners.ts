@@ -19,7 +19,7 @@ import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
 import {notifyNewAppointment} from './push'
-import {queueGreenSms} from './greensms'
+import {queueGreenSms,cancelPendingGreenSmsReminders} from './greensms'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
@@ -614,6 +614,7 @@ app.post('/api/private/password',async(req,res)=>{
  }).immediate()
  if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
  if(result.event==='created')notifyNewAppointment(id,result.visit.staff,result.visit.id,result.visit.day,result.visit.start)
+ if(result.event==='changed'||result.event==='cancelled')cancelPendingGreenSmsReminders(id,result.visit.id)
  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
  const serviceName=catalog(id,biz)[result.visit.service]?.name||'услуга'
  queueGreenSms(id,result.event,'owner-visit-'+result.visit.id+'-'+result.event+'-'+result.visit.day+'-'+result.visit.start,
