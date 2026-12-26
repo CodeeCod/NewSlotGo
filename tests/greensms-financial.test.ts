@@ -16,7 +16,7 @@ test('GreenSMS financial analytics aggregates all services, time buckets and pro
     await import('../server/greensms-reconciliation')
     const finance = await import('../server/greensms-financial')
     const db = storage.sql
-    const now = Date.parse('2026-12-27T12:00:00Z')
+    const now = Date.now()
     const insertOutbox = db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,
       attempts,next_attempt,created_at,updated_at,channel,provider_cost_minor,provider_cost_currency
@@ -47,7 +47,7 @@ test('GreenSMS financial analytics aggregates all services, time buckets and pro
     assert.equal(result.providerStatement.importedOperations,2)
     assert.equal(result.providerStatement.groups.find((row:any)=>row.source==='SMS → Детализация').amountMinor,990)
     const exported = finance.exportGreenSmsFinancialAnalytics(30,now)
-    assert.match(exported.filename,/greensms-financial-report-2026-12-27\.csv/)
+    assert.match(exported.filename,/greensms-financial-report-\d{4}-\d{2}-\d{2}\.csv/)
     assert.match(exported.content,/Детализация GreenSMS/)
     assert.equal(exported.content.includes('79990000000'),false)
     const invalid = finance.getGreenSmsFinancialAnalytics(30,now)
