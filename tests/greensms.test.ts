@@ -339,8 +339,24 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(JSON.parse(viberConsentJob.channel_options).cascade, 'voice')
     assert.equal(viberConsentJob.account_scope, 'organization')
     assert.equal(secrets.decryptPlatformSecret(viberConsentJob.secret_snapshot), 'organization-secret')
-    db.prepare("UPDATE greensms_outbox SET status='cancelled' WHERE id=? AND channel='viber' AND status='queued'").run(viberConsentJob.id)
-    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(viberConsentJob.id) as any).status, 'cancelled')
+    // Revoking consent after queue insertion but before dispatch must stop the worker.
+    db.prepare("UPDATE greensms_channel_consents SET consented=0,consented_at=NULL,updated_at=? WHERE account=7 AND recipient='79990000000' AND channel='viber'").run(Date.now())
+    db.prepare("UPDATE greensms_outbox SET status='cancelled' WHERE status IN ('queued','budget_blocked') AND id<>?").run(viberConsentJob.id)
+    const dispatchNow = Date.now() + 1_000
+    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE status='accepted'").run(dispatchNow)
+    let channelDispatchCount = 0
+    const beforeConsentFetch = globalThis.fetch
+    globalThis.fetch = (async () => {
+      channelDispatchCount++
+      return new Response(JSON.stringify({ request_id: '12345678-1234-1234-1234-123456789012' }), { status: 200 })
+    }) as typeof fetch
+    try {
+      assert.equal(await green.processGreenSmsQueue(dispatchNow), 'cancelled')
+      assert.equal(channelDispatchCount, 0)
+      assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(viberConsentJob.id) as any).status, 'cancelled')
+    } finally {
+      globalThis.fetch = beforeConsentFetch
+    }
 
     const approvedTemplate = '@template: 2265f0d8-1481-4fb5-a236-55aa63cd4ac1 { [[client]]; [[date]] }'
     db.prepare(`UPDATE greensms_channel_settings SET preferred_channel='whatsapp',whatsapp_sender='79991112233',
