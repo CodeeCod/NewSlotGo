@@ -88,8 +88,18 @@ export function parseGreenSmsStatementCsv(input: string): GreenSmsStatementOpera
   if (input.length > 1_000_000) throw new Error('Файл детализации слишком большой (максимум 1 МБ).')
   const rows = parseCsvRows(input)
   if (rows.length < 2) throw new Error('В CSV нет строк операций.')
-  const headers = rows[0].map(value => value.replace(/^\uFEFF/, '').trim().toLowerCase())
-  const find = (...names: string[]) => headers.findIndex(header => names.includes(header))
+  const normalizeHeader = (value: string) => value
+    .replace(/^\\uFEFF/, '')
+    .normalize('NFKC')
+    .trim()
+    .toLocaleLowerCase('ru-RU')
+    .replace(/[ё]/g, 'е')
+    .replace(/[\\s_№#().:/\\-]+/g, '')
+  const headers = rows[0].map(normalizeHeader)
+  const find = (...names: string[]) => {
+    const aliases = new Set(names.map(normalizeHeader))
+    return headers.findIndex(header => aliases.has(header))
+  }
   const idIndex = find('operation_id', 'transaction_id', 'id', 'номер операции')
   const dateIndex = find('date', 'datetime', 'date_time', 'дата', 'дата операции', 'дата отправки')
   const directionIndex = find('direction', 'type', 'тип', 'операция')
@@ -97,23 +107,7 @@ export function parseGreenSmsStatementCsv(input: string): GreenSmsStatementOpera
   const currencyIndex = find('currency', 'валюта')
   const requestIndex = find('request_id', 'message_id', 'uuid', 'id сообщения')
   const descriptionIndex = find('description', 'comment', 'описание', 'комментарий')
-  const normalizeHeader = (value: string) => value
-    .replace(/^\\uFEFF/, '')
-    .normalize('NFKC')
-    .toLocaleLowerCase('ru-RU')
-    .replace(/[ё]/g, 'е')
-    .replace(/[\\s_№#().:/\\-]+/g, '')
-  const normalizedHeaders = headers.map(normalizeHeader)
-  const findHeader = (...names: string[]) => {
-    const aliases = new Set(names.map(normalizeHeader))
-    return normalizedHeaders.findIndex(header => aliases.has(header))
-  }
-  const greensmsSmsExport = normalizedHeaders.some(header =>
-    ['телефон', 'номертелефона', 'номерполучателя', 'phone', 'recipient'].includes(header) || header.startsWith('телефон')
-  ) && normalizedHeaders.some(header => ['статус', 'статусотправки'].includes(header))
-    && normalizedHeaders.some(header => ['отправитель', 'имяотправителя', 'sender'].includes(header))
-    && normalizedHeaders.includes('sms')
-    && normalizedHeaders.some(header => ['цена', 'стоимость', 'price', 'amount'].includes(header))
+  const normalizedHeaders = headers
   if (greensmsSmsExport) {
     // GreenSMS keeps a stable 11-column order. Prefer named headers, but retain
     // positional fallbacks for provider exports whose localized captions vary.
