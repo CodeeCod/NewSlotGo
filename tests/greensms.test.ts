@@ -225,7 +225,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
       viber_cascade='voice',whatsapp_sender='',whatsapp_templates='{}',updated_at=? WHERE account=7`).run(Date.now())
     assert.equal(green.queueGreenSms(7, 'created', 'booking-viber-no-consent', '79990000009', 'Напоминание Viber'), false)
     db.prepare(`INSERT INTO greensms_channel_consents(account,recipient,channel,consented,consented_at,source,updated_at)
-      VALUES(7,'79990000000','viber',1,?,'owner_attestation',?)`).run(Date.now(), Date.now())
+      VALUES(7,'79990000000','viber',1,?,'owner_attestation',?)
+      ON CONFLICT(account,recipient,channel) DO UPDATE SET consented=1,consented_at=excluded.consented_at,source=excluded.source,updated_at=excluded.updated_at`).run(Date.now(), Date.now())
     assert.equal(green.queueGreenSms(7, 'created', 'booking-viber-consented', '79990000000', 'Напоминание Viber'), true)
     const viberConsentJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_key='booking-viber-consented'").get() as any
     assert.equal(viberConsentJob.channel, 'viber')
