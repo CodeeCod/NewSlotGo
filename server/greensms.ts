@@ -330,11 +330,44 @@ type GreenSmsOutboxRow = {
   channel?: GreenSmsChannel | 'sms'; channel_options?: string
 }
 
+export function recoverStaleGreenSmsSending(now = Date.now(), staleAfterMs = 10 * 60_000) {
+  // A crash between provider acceptance and persistence of request_id is ambiguous.
+  // Never resend such jobs automatically: move them to manual reconciliation.
+  const cutoff = now - Math.max(60_000, staleAfterMs)
+  return sql.prepare("UPDATE greensms_outbox SET status='unknown',error=?,updated_at=? WHERE status='sending' AND updated_at<=?")
+    .run('Отправка прервана перезапуском или таймаутом; результат неоднозначен, повторная отправка запрещена.', now, cutoff).changes
+}
+
+export function getGreenSmsReliability(account: number | null, now = Date.now()) {
+  const scope = account === null ? '' : ' AND account=?'
+  const params = account === null ? [now] : [now, account]
+  const row = sql.prepare(`SELECT
+    SUM(CASE WHEN status IN ('queued','budget_blocked') THEN 1 ELSE 0 END) AS pending,
+    SUM(CASE WHEN status='sending' AND updated_at<=? THEN 1 ELSE 0 END) AS staleSending,
+    SUM(CASE WHEN status='accepted' AND created_at<=? THEN 1 ELSE 0 END) AS awaitingProviderStatus,
+    SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS requiresReview,
+    MIN(CASE WHEN status IN ('queued','budget_blocked') THEN created_at END) AS oldestPendingAt,
+    AVG(CASE WHEN status IN ('delivered','undelivered','failed') THEN MAX(0,updated_at-created_at) END) AS averageFinalizationMs
+    FROM greensms_outbox WHERE 1=1${scope}`).get(...(account === null ? [now - 10 * 60_000, now - 15 * 60_000] : [now - 10 * 60_000, now - 15 * 60_000, account])) as any
+  const oldestPendingAt = row?.oldestPendingAt == null ? null : Number(row.oldestPendingAt)
+  return {
+    pending: Number(row?.pending || 0),
+    staleSending: Number(row?.staleSending || 0),
+    awaitingProviderStatus: Number(row?.awaitingProviderStatus || 0),
+    requiresReview: Number(row?.requiresReview || 0),
+    oldestPendingAt,
+    oldestPendingAgeMs: oldestPendingAt === null ? null : Math.max(0, now - oldestPendingAt),
+    averageFinalizationMs: row?.averageFinalizationMs == null ? null : Math.round(Number(row.averageFinalizationMs)),
+    measuredAt: new Date(now).toISOString(),
+  }
+}
+
 let workerBusy = false
 export async function processGreenSmsQueue(now = Date.now()) {
   if (workerBusy) return 'busy' as const
   workerBusy = true
   try {
+    recoverStaleGreenSmsSending(now)
     enqueueDueGreenSmsReminders(now)
     const accepted = sql.prepare("SELECT * FROM greensms_outbox WHERE status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?) ORDER BY id LIMIT 1")
       .get(now - 60_000) as (GreenSmsOutboxRow & { provider_request_id: string }) | undefined
@@ -604,6 +637,12 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     res.status(200).json({ success: true })
   })
   if (process.env.NODE_ENV !== 'test') startGreenSmsWorker()
+  app.get('/api/admin/greensms/reliability', (_req, res) => {
+    res.json(getGreenSmsReliability(null))
+  })
+  app.get('/api/private/greensms/reliability', (_req, res) => {
+    res.json(getGreenSmsReliability(Number(res.locals.id)))
+  })
   app.get('/api/admin/greensms/analytics', (req, res) => {
     const days = req.query.days === undefined ? 30 : Number(req.query.days)
     if (![7, 30, 90].includes(days)) { res.status(400).send('Период аналитики должен быть 7, 30 или 90 дней.'); return }
