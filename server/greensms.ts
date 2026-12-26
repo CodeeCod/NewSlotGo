@@ -304,11 +304,20 @@ export async function processGreenSmsQueue(now = Date.now()) {
       }
     }
 
-    const row = sql.prepare("SELECT * FROM greensms_outbox WHERE status='queued' AND next_attempt<=? ORDER BY id LIMIT 1")
+    const row = sql.prepare("SELECT * FROM greensms_outbox WHERE status IN ('queued','budget_blocked') AND next_attempt<=? ORDER BY id LIMIT 1")
       .get(now) as GreenSmsOutboxRow | undefined
     if (!row) return 'empty' as const
-    const claimed = sql.prepare("UPDATE greensms_outbox SET status='sending',updated_at=? WHERE id=? AND status='queued'")
-      .run(now, row.id)
+    const budget = getGreenSmsBudgetStatus(row.account, now)
+    if (budget.limitExceeded) {
+      const nextMonth = new Date(now)
+      nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1, 1)
+      nextMonth.setUTCHours(0, 0, 0, 0)
+      sql.prepare("UPDATE greensms_outbox SET status='budget_blocked',next_attempt=?,error=?,updated_at=? WHERE id=? AND status IN ('queued','budget_blocked')")
+        .run(nextMonth.getTime(), 'Отправка остановлена: подтверждённые расходы достигли месячного лимита GreenSMS.', now, row.id)
+      return 'budget_blocked' as const
+    }
+    const claimed = sql.prepare("UPDATE greensms_outbox SET status='sending',error=NULL,updated_at=? WHERE id=? AND status IN ('queued','budget_blocked') AND next_attempt<=?")
+      .run(now, row.id, now)
     if (!claimed.changes) return 'busy' as const
     try {
       const token = decryptPlatformSecret(row.secret_snapshot)
@@ -395,6 +404,26 @@ export function getGreenSmsCostAnalytics(account: number | null, days: 7 | 30 | 
   return { days, since: new Date(since).toISOString(), messages: Number(totals?.messages || 0), pricedMessages: Number(totals?.priced || 0), unconfirmedMessages: Number(totals?.unconfirmed || 0), currencies, byChannel, byAccount }
 }
 
+export function getGreenSmsBudgetStatus(account: number, now = Date.now()) {
+  const row = sql.prepare('SELECT monthly_limit_minor,currency,warning_percent FROM greensms_cost_settings WHERE account=?').get(account) as { monthly_limit_minor: number | null; currency: string; warning_percent: number } | undefined
+  const currency = row?.currency || 'RUB'
+  const monthStart = new Date(now)
+  monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0)
+  const spent = sql.prepare("SELECT COALESCE(SUM(provider_cost_minor),0) AS amount FROM greensms_outbox WHERE account=? AND provider_cost_currency=? AND provider_cost_minor IS NOT NULL AND created_at>=?")
+    .get(account, currency, monthStart.getTime()) as { amount: number }
+  const monthlyLimitMinor = row?.monthly_limit_minor ?? null
+  const monthSpentMinor = Number(spent?.amount || 0)
+  const warningPercent = row?.warning_percent ?? 80
+  const usagePercent = monthlyLimitMinor === null ? null : monthlyLimitMinor > 0
+    ? Math.round(monthSpentMinor / monthlyLimitMinor * 1000) / 10
+    : monthSpentMinor > 0 ? 100 : 0
+  return {
+    monthlyLimitMinor, currency, warningPercent, monthSpentMinor, usagePercent,
+    warningReached: monthlyLimitMinor !== null && (monthlyLimitMinor === 0 || monthSpentMinor >= monthlyLimitMinor * warningPercent / 100),
+    limitExceeded: monthlyLimitMinor !== null && monthSpentMinor >= monthlyLimitMinor,
+  }
+}
+
 function maskRecipient(value: string) {
   return value.length > 4 ? value.slice(0, 2) + '••••••' + value.slice(-2) : '••••'
 }
@@ -443,6 +472,7 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
   const params = account === null ? [firstDay] : [firstDay, account]
   const totals = sql.prepare(`SELECT COUNT(*) AS total,
     SUM(CASE WHEN status='queued' THEN 1 ELSE 0 END) AS queued,
+    SUM(CASE WHEN status='budget_blocked' THEN 1 ELSE 0 END) AS budgetBlocked,
     SUM(CASE WHEN status='sending' THEN 1 ELSE 0 END) AS sending,
     SUM(CASE WHEN status='accepted' THEN 1 ELSE 0 END) AS accepted,
     SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
@@ -484,7 +514,7 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
     since: new Date(firstDay).toISOString(),
     total: number('total'),
     statuses: {
-      queued: number('queued'), sending: number('sending'), accepted: number('accepted'),
+      queued: number('queued'), budgetBlocked: number('budgetBlocked'), sending: number('sending'), accepted: number('accepted'),
       delivered: number('delivered'), undelivered: number('undelivered'),
       failed: number('failed'), unknown: number('unknown'), cancelled: number('cancelled'),
     },
@@ -527,16 +557,9 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   })
   app.get('/api/private/greensms/cost-settings', (_req, res) => {
     const account = Number(res.locals.id)
-    const row = sql.prepare('SELECT monthly_limit_minor,currency,warning_percent FROM greensms_cost_settings WHERE account=?').get(account) as any
-    const currency = row?.currency || 'RUB'
-    const monthStart = new Date()
-    monthStart.setUTCDate(1); monthStart.setUTCHours(0,0,0,0)
-    const spent = sql.prepare("SELECT COALESCE(SUM(provider_cost_minor),0) AS amount FROM greensms_outbox WHERE account=? AND provider_cost_currency=? AND provider_cost_minor IS NOT NULL AND created_at>=?")
-      .get(account, currency, monthStart.getTime()) as { amount: number }
-    const monthlyLimitMinor = row?.monthly_limit_minor ?? null
-    const monthSpentMinor = Number(spent?.amount || 0)
-    const usagePercent = monthlyLimitMinor && monthlyLimitMinor > 0 ? Math.round(monthSpentMinor / monthlyLimitMinor * 1000) / 10 : null
-    res.json({ monthlyLimitMinor, currency, warningPercent: row?.warning_percent ?? 80, monthSpentMinor, usagePercent, warningReached: usagePercent !== null && usagePercent >= (row?.warning_percent ?? 80), limitExceeded: usagePercent !== null && usagePercent >= 100 })
+    const status = getGreenSmsBudgetStatus(account)
+    const blockedMessages = sql.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE account=? AND status='budget_blocked'").get(account) as { count: number }
+    res.json({ ...status, budgetBlockedMessages: Number(blockedMessages?.count || 0) })
   })
   app.post('/api/private/greensms/cost-settings', (req, res) => {
     const parsed = z.object({ monthlyLimitMinor: z.number().int().min(0).max(100_000_000_000).nullable(), currency: z.string().regex(/^[A-Z]{3}$/), warningPercent: z.number().int().min(1).max(100) }).strict().safeParse(req.body)
@@ -544,6 +567,8 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const account = Number(res.locals.id), now = Date.now()
     sql.prepare("INSERT INTO greensms_cost_settings(account,monthly_limit_minor,currency,warning_percent,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET monthly_limit_minor=excluded.monthly_limit_minor,currency=excluded.currency,warning_percent=excluded.warning_percent,updated_at=excluded.updated_at")
       .run(account, parsed.data.monthlyLimitMinor, parsed.data.currency, parsed.data.warningPercent, now)
+    sql.prepare("UPDATE greensms_outbox SET status='queued',next_attempt=?,error=NULL,updated_at=? WHERE account=? AND status='budget_blocked'")
+      .run(now, now, account)
     res.json({ ok: true, ...parsed.data })
   })
 

@@ -274,6 +274,40 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(accountEightStats.daily.length, 7)
     assert.equal(green.getGreenSmsAnalytics(null, 30).total, accountSevenStats.total + accountEightStats.total)
 
+    // The monthly budget guard blocks subsequent sends after provider-confirmed costs reach the limit.
+    db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status IN ('queued','accepted')").run()
+    // Isolate this assertion from earlier priced messages in the same organization.
+    db.prepare("UPDATE greensms_outbox SET provider_cost_minor=NULL,provider_cost_currency=NULL,provider_cost_source=NULL WHERE account=8").run()
+    db.prepare("UPDATE greensms_outbox SET provider_cost_minor=100,provider_cost_currency='RUB',provider_cost_source='provider_response' WHERE id=?").run(otherJob.id)
+    db.prepare("INSERT INTO greensms_cost_settings(account,monthly_limit_minor,currency,warning_percent,updated_at) VALUES(8,125,'RUB',80,?)")
+      .run(Date.now())
+    const warningState = green.getGreenSmsBudgetStatus(8)
+    assert.equal(warningState.warningReached, true)
+    assert.equal(warningState.limitExceeded, false)
+    assert.equal(warningState.usagePercent, 80)
+    db.prepare("UPDATE greensms_cost_settings SET monthly_limit_minor=100 WHERE account=8").run()
+    const budgetState = green.getGreenSmsBudgetStatus(8)
+    assert.equal(budgetState.limitExceeded, true)
+    assert.equal(budgetState.usagePercent, 100)
+    // The earlier tenant-isolation scenario leaves account 8 on Viber without consent.
+    // Select SMS explicitly so this budget test exercises the budget guard, not channel consent.
+    db.prepare("UPDATE greensms_channel_settings SET preferred_channel='sms',event_channels='{}',updated_at=? WHERE account=8").run(Date.now())
+    assert.equal(green.queueGreenSms(8, 'created', 'budget-block-test', '79990000008', 'Не должно отправиться'), true)
+    globalThis.fetch = (async () => { throw new Error('Budget guard must stop before provider request') }) as typeof fetch
+    assert.equal(await green.processGreenSmsQueue(Date.now() + 2000), 'budget_blocked')
+    const budgetBlockedJob = db.prepare("SELECT status,error FROM greensms_outbox WHERE event_key='budget-block-test'").get() as any
+    assert.equal(budgetBlockedJob.status, 'budget_blocked')
+    assert.match(budgetBlockedJob.error, /месячного лимита/)
+    assert.equal(green.getGreenSmsAnalytics(8, 30).statuses.budgetBlocked, 1)
+    // Raising the budget releases held messages immediately.
+    db.prepare("UPDATE greensms_cost_settings SET monthly_limit_minor=200 WHERE account=8").run()
+    db.prepare("UPDATE greensms_outbox SET status='queued',next_attempt=0,error=NULL WHERE account=8 AND status='budget_blocked'").run()
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      if (new URL(String(input)).pathname === '/sms/send') return new Response(JSON.stringify({ request_id: '22345678-1234-1234-1234-123456789012' }), { status: 200 })
+      throw new Error('Unexpected request after budget increase')
+    }) as typeof fetch
+    assert.equal(await green.processGreenSmsQueue(Date.now() + 3000), 'accepted')
+
     const restricted = plans.pricing()
     const restrictedProfessional = restricted.plans.find((plan: any) => plan.id === 'professional')!
     restrictedProfessional.options = restrictedProfessional.options.filter((option: string) => option !== 'sms')
