@@ -125,7 +125,7 @@ function csvCell(value: unknown) {
 
 export function exportGreenSmsFinancialAnalytics(days: 7 | 30 | 90 | 365 = 30, now = Date.now()) {
   const report = getGreenSmsFinancialAnalytics(days, now)
-  const lines = [
+  const lines: unknown[][] = [
     ['Раздел', 'Период', 'Сервис', 'Валюта', 'Операций', 'Сумма_в_минимальных_единицах', 'Успешно', 'Ошибки', 'Средняя_стоимость_в_минимальных_единицах'],
   ]
   for (const service of report.byService) {
