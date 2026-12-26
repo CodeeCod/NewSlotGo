@@ -223,6 +223,9 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const approvedTemplate = '@template: 2265f0d8-1481-4fb5-a236-55aa63cd4ac1 { [[client]]; [[date]] }'
     db.prepare(`UPDATE greensms_channel_settings SET preferred_channel='whatsapp',whatsapp_sender='79991112233',
       whatsapp_templates=?,updated_at=? WHERE account=7`).run(JSON.stringify({ changed: approvedTemplate }), Date.now())
+    assert.equal(green.queueGreenSms(7, 'changed', 'booking-whatsapp-no-consent', '79990000000', 'Без согласия не отправлять'), false)
+    db.prepare(`INSERT INTO greensms_channel_consents(account,recipient,channel,consented,consented_at,source,updated_at)
+      VALUES(7,'79990000000','whatsapp',1,?,'owner_attestation',?)`).run(Date.now(), Date.now())
     assert.equal(green.queueGreenSms(7, 'changed', 'booking-whatsapp-template', '79990000000', 'Не должен использоваться'), true)
     const whatsappJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_key='booking-whatsapp-template'").get() as any
     assert.equal(whatsappJob.channel, 'whatsapp')
