@@ -104,16 +104,17 @@ export function GreenSmsSettings({ token }: { token: string }) {
     <div className="settingsHeading"><Plug/><div><h2>SMS через GreenSMS</h2><p>Выберите, чей аккаунт будет использоваться для будущих сообщений. SlotGo не переключает плательщика автоматически.</p></div></div>
     <form onSubmit={save}>
       <label>Источник отправки<select value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
-        <option value="platform">Общий аккаунт SlotGo {settings.platformAvailable ? '(доступен)' : '(пока недоступен)'}</option>
-        <option value="organization">Мой аккаунт GreenSMS</option>
+        <option value="platform" disabled={!settings.planAvailable}>Общий аккаунт SlotGo {settings.platformAvailable ? '(доступен)' : '(пока недоступен)'}</option>
+        <option value="organization" disabled={!settings.planAvailable}>Мой аккаунт GreenSMS</option>
         <option value="disabled">Отключить GreenSMS</option>
       </select></label>
       {mode === 'organization' && <label>API Token собственного аккаунта<input type="password" autoComplete="new-password" value={apiToken} onChange={e => setApiToken(e.target.value)} placeholder={settings.tokenSaved ? 'Токен сохранён — пустое поле оставит его без изменений' : 'Вставьте API Token GreenSMS'}/></label>}
       {mode !== 'disabled' && <label>Имя отправителя SMS<input value={sender} maxLength={11} onChange={e => setSender(e.target.value)} placeholder="Согласованное имя отправителя"/></label>}
+      {!settings.planAvailable && <p role="alert">Опция SMS через GreenSMS не включена в ваш тариф. Настроить её может суперадминистратор SlotGo.</p>}
       {mode === 'organization' && <p>Расходы на сообщения оплачиваются непосредственно из вашего аккаунта GreenSMS.</p>}
       {mode === 'platform' && <p>{settings.platformAvailable ? 'Расходы учитываются в рамках условий тарифа и лимитов SlotGo.' : 'Общий аккаунт пока не включён администратором SlotGo.'}</p>}
-      <button className="primary" disabled={busy || (mode === 'platform' && !settings.platformAvailable)}>{busy ? 'Сохранение…' : 'Сохранить настройки'}</button>
-      <button type="button" className="border" disabled={busy || mode === 'disabled'} onClick={test}>Проверить подключение</button>
+      <button className="primary" disabled={busy || (mode !== 'disabled' && !settings.planAvailable) || (mode === 'platform' && !settings.platformAvailable)}>{busy ? 'Сохранение…' : 'Сохранить настройки'}</button>
+      <button type="button" className="border" disabled={busy || mode === 'disabled' || !settings.planAvailable} onClick={test}>Проверить подключение</button>
     </form>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     <h3>Последние SMS организации</h3>
