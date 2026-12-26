@@ -197,12 +197,11 @@ export async function processGreenSmsQueue(now = Date.now()) {
       sql.prepare('UPDATE greensms_outbox SET status_checked_at=?,updated_at=? WHERE id=?')
         .run(now, now, accepted.id)
       try {
-        const status = await greenSmsRequest(
-          decryptPlatformSecret(accepted.secret_snapshot),
-          '/sms/status',
-          { id: accepted.provider_request_id },
-          'GET',
-        )
+        const token = decryptPlatformSecret(accepted.secret_snapshot)
+        const channel = accepted.channel || 'sms'
+        const status = channel === 'sms'
+          ? await greenSmsRequest(token, '/sms/status', { id: accepted.provider_request_id }, 'GET')
+          : await getGreenSmsChannelStatus(token, channel as GreenSmsChannel, accepted.provider_request_id)
         const code = Number(status.status_code)
         const mapped = code === 1 ? 'delivered' : code === 2 ? 'undelivered' : code === 16 || code === 34 ? 'failed' : 'accepted'
         const detail = mapped === 'undelivered' || mapped === 'failed'
@@ -224,14 +223,26 @@ export async function processGreenSmsQueue(now = Date.now()) {
     if (!claimed.changes) return 'busy' as const
     try {
       const token = decryptPlatformSecret(row.secret_snapshot)
-      const params: Record<string, string> = {
-        to: row.recipient,
-        txt: row.message,
-        tag: ('slotgo-' + row.account + '-' + row.id).slice(0, 36),
+      const channel = row.channel || 'sms'
+      let requestId = ''
+      if (channel === 'sms') {
+        const params: Record<string, string> = {
+          to: row.recipient, txt: row.message,
+          tag: ('slotgo-' + row.account + '-' + row.id).slice(0, 36),
+        }
+        if (row.sender) params.from = row.sender
+        const result = await greenSmsRequest(token, '/sms/send', params, 'POST')
+        requestId = typeof result.request_id === 'string' ? result.request_id : ''
+      } else {
+        const options = JSON.parse(row.channel_options || '{}') as { recipientConsentConfirmed?: boolean; cascadeToSms?: boolean }
+        const result = await sendGreenSmsChannelMessage({
+          channel, token, recipient: row.recipient, message: row.message, sender: row.sender,
+          tag: ('slotgo-' + row.account + '-' + row.id).slice(0, 36),
+          recipientConsentConfirmed: options.recipientConsentConfirmed,
+          cascadeToSms: options.cascadeToSms,
+        })
+        requestId = result.requestId
       }
-      if (row.sender) params.from = row.sender
-      const result = await greenSmsRequest(token, '/sms/send', params, 'POST')
-      const requestId = typeof result.request_id === 'string' ? result.request_id : ''
       if (!requestId || requestId.length !== 36) {
         sql.prepare("UPDATE greensms_outbox SET status='unknown',error=?,updated_at=? WHERE id=?")
           .run('GreenSMS принял запрос без request_id; автоматическая повторная отправка запрещена.', Date.now(), row.id)
