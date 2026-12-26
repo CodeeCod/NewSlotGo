@@ -175,7 +175,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
       if (row.sender) params.from = row.sender
       const result = await greenSmsRequest(token, '/sms/send', params, 'POST')
       const requestId = typeof result.request_id === 'string' ? result.request_id : ''
-      if (!requestId) {
+      if (!requestId || requestId.length !== 36) {
         sql.prepare("UPDATE greensms_outbox SET status='unknown',error=?,updated_at=? WHERE id=?")
           .run('GreenSMS принял запрос без request_id; автоматическая повторная отправка запрещена.', Date.now(), row.id)
         return 'unknown' as const
