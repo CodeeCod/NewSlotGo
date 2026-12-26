@@ -242,11 +242,11 @@ export function GreenSmsSettings({ token }: { token: string }) {
     } catch (e: any) { setError(e.message || 'Не удалось сохранить каналы GreenSMS.') }
     finally { setBusy(false) }
   }
-  async function saveViberConsent(consented: boolean) {
+  async function saveChannelConsent(channel: 'viber' | 'whatsapp', consented: boolean) {
     setBusy(true); setError(''); setNotice('')
     try {
-      const result = await request('private/greensms/consent', token, { phone: consentPhone, channel: 'viber', consented })
-      setNotice(consented ? 'Согласие Viber зарегистрировано для ' + result.recipient + '.' : 'Согласие Viber отозвано для ' + result.recipient + '.')
+      const result = await request('private/greensms/consent', token, { phone: consentPhone, channel, consented })
+      setNotice(consented ? 'Согласие ' + channel.toUpperCase() + ' зарегистрировано для ' + result.recipient + '.' : 'Согласие ' + channel.toUpperCase() + ' отозвано для ' + result.recipient + '.')
       setConsentPhone(''); setConsentConfirmed(false); await load()
     } catch (e: any) { setError(e.message || 'Не удалось обновить согласие Viber.') }
     finally { setBusy(false) }
@@ -285,12 +285,18 @@ export function GreenSmsSettings({ token }: { token: string }) {
         <p>Viber требует предварительного согласия клиента. Отмечайте согласие ниже только после его фактического получения.</p>
         <label>Телефон клиента<input type="tel" value={consentPhone} onChange={e => setConsentPhone(e.target.value)} placeholder="+7 999 000-00-00"/></label>
         <label><input type="checkbox" checked={consentConfirmed} onChange={e => setConsentConfirmed(e.target.checked)}/> Клиент действительно дал согласие получать сообщения Viber.</label>
-        <button type="button" className="border" disabled={busy || !consentPhone.trim() || !consentConfirmed} onClick={() => saveViberConsent(true)}>Подтвердить согласие Viber</button>
-        <button type="button" className="border" disabled={busy || !consentPhone.trim()} onClick={() => saveViberConsent(false)}>Отозвать согласие</button>
+        <button type="button" className="border" disabled={busy || !consentPhone.trim() || !consentConfirmed} onClick={() => saveChannelConsent('viber', true)}>Подтвердить согласие Viber</button>
+        <button type="button" className="border" disabled={busy || !consentPhone.trim()} onClick={() => saveChannelConsent('viber', false)}>Отозвать согласие</button>
         <p>Зарегистрировано согласий: {channels.viberConsentedRecipients || 0}</p>
       </>}
       {channels.preferredChannel === 'whatsapp' && <>
         <label>Номер WhatsApp Business API<input value={channels.whatsappSender || ''} maxLength={14} onChange={e => setChannels((old: any) => ({ ...old, whatsappSender: e.target.value }))} placeholder="79990000000"/></label>
+        <p>WhatsApp требует предварительного согласия клиента на сообщения. Отмечайте согласие только после его фактического получения.</p>
+        <label>Телефон клиента<input type="tel" value={consentPhone} onChange={e => setConsentPhone(e.target.value)} placeholder="+7 999 000-00-00"/></label>
+        <label><input type="checkbox" checked={consentConfirmed} onChange={e => setConsentConfirmed(e.target.checked)}/> Клиент действительно дал согласие получать сообщения WhatsApp.</label>
+        <button type="button" className="border" disabled={busy || !consentPhone.trim() || !consentConfirmed} onClick={() => saveChannelConsent('whatsapp', true)}>Подтвердить согласие WhatsApp</button>
+        <button type="button" className="border" disabled={busy || !consentPhone.trim()} onClick={() => saveChannelConsent('whatsapp', false)}>Отозвать согласие</button>
+        <p>Зарегистрировано согласий: {channels.whatsappConsentedRecipients || 0}</p>
         <p>Для каждого события укажите точный текст одобренного в GreenSMS шаблона с префиксом @template. Не используйте произвольные или ещё не одобренные шаблоны.</p>
         {EVENT_LABELS.map(event => <label key={event.key}>{event.label}<textarea rows={3} value={channels.whatsappTemplates?.[event.key] || ''} onChange={e => setChannels((old: any) => ({ ...old, whatsappTemplates: { ...(old.whatsappTemplates || {}), [event.key]: e.target.value } }))} placeholder="@template: UUID { [[variable1]]; [[variable2]] }"/></label>)}
       </>}
