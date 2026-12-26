@@ -152,6 +152,45 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-cancelled', '79990000000', 'Отмена'), false)
     db.prepare("UPDATE greensms_organization_settings SET mode='organization',secret='' WHERE account=7").run()
     assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-no-secret', '79990000000', 'Отмена'), false)
+    // Reminder scanning catches up after downtime instead of relying on a narrow 10-minute window.
+    db.exec('CREATE TABLE IF NOT EXISTS owners(id INTEGER PRIMARY KEY,company TEXT)')
+    db.prepare('INSERT OR IGNORE INTO owners(id,company) VALUES(8,?)').run('Тестовая организация')
+    // Move beyond the previous scan interval to exercise a fresh reminder pass.
+    const scanNow = Date.now() + 130_000
+    const moscowParts = (timestamp: number) => {
+      const shifted = new Date(timestamp + 3 * 60 * 60_000)
+      return {
+        day: shifted.toISOString().slice(0, 10),
+        start: shifted.getUTCHours() * 60 + shifted.getUTCMinutes(),
+      }
+    }
+    const reminder24 = moscowParts(scanNow + 12 * 60 * 60_000)
+    const reminder2 = moscowParts(scanNow + 60 * 60_000)
+    const tooLate = moscowParts(scanNow + 10 * 60_000)
+    const catchUpGap = moscowParts(scanNow + 150 * 60_000)
+    db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(8, 101, JSON.stringify({
+      phone: '79990000101', day: reminder24.day, start: reminder24.start,
+    }))
+    db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(8, 102, JSON.stringify({
+      phone: '79990000102', day: reminder2.day, start: reminder2.start,
+    }))
+    db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(8, 104, JSON.stringify({
+      phone: '79990000104', day: tooLate.day, start: tooLate.start,
+    }))
+    db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(8, 105, JSON.stringify({
+      phone: '79990000105', day: catchUpGap.day, start: catchUpGap.start,
+    }))
+    db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status='queued'").run()
+    assert.equal(await green.processGreenSmsQueue(scanNow), 'accepted')
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_type='reminder24h' AND account=8").get() as any).count, 1)
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_type='reminder2h' AND account=8").get() as any).count, 1)
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_key LIKE 'appointment-104-%' OR event_key LIKE 'appointment-105-%'").get() as any).count, 0)
+
+    db.prepare("INSERT INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at) VALUES(7,'platform','79990000103','Тест','SlotGo','reminder24h','appointment-103-reminder24h-2030-01-01-10',?,'queued',0,0,?,?)")
+      .run(secrets.encryptPlatformSecret('platform-secret'), Date.now(), Date.now())
+    assert.equal(green.cancelPendingGreenSmsReminders(7, 103), 1)
+    assert.equal((db.prepare("SELECT status FROM greensms_outbox WHERE event_key LIKE 'appointment-103-%'").get() as any).status, 'cancelled')
+
     const restricted = plans.pricing()
     const restrictedProfessional = restricted.plans.find((plan: any) => plan.id === 'professional')!
     restrictedProfessional.options = restrictedProfessional.options.filter((option: string) => option !== 'sms')
