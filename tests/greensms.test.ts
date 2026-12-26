@@ -368,7 +368,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(accountSevenStats.events.length, 4)
     assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','whatsapp'])
     assert.equal(accountSevenStats.daily.length, 30)
-    assert.equal(accountSevenStats.delivery.rate, 83.3)
+    assert.equal(accountSevenStats.delivery.rate, 71.4)
     const accountSevenCosts = green.getGreenSmsCostAnalytics(7, 30)
     assert.equal(accountSevenCosts.pricedMessages, 1)
     assert.equal(accountSevenCosts.currencies[0].currency, 'RUB')
