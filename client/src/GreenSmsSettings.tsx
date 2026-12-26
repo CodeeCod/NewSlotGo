@@ -615,14 +615,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       </div>
       <section id="greensms-send" className="greenSmsSection"><div hidden={activeSection !== 'sms'}><h3>SMS · Операции</h3><TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/></div>
       <div hidden={activeSection !== 'viber' && activeSection !== 'whatsapp'}><section className="greenSmsTest" aria-labelledby="admin-greensms-channel-test" data-testid="greensms-admin-channel-test">
-        <h3 id="admin-greensms-channel-test">Тестовая отправка Viber и WhatsApp</h3>
+        <h3 id="admin-greensms-channel-test">{activeSection === 'viber' ? 'Отправка Viber' : 'Отправка WhatsApp'}</h3>
         <p>Сообщение отправляется реально и оплачивается с общего аккаунта GreenSMS SlotGo. Оно попадёт в общую историю и статистику расходов как платформенный тест. Перед отправкой убедитесь, что получатель заранее дал согласие.</p>
-        <label>Канал тестирования
-          <select data-testid="greensms-admin-channel" value={testChannel} onChange={e => setTestChannel(e.target.value as 'viber' | 'whatsapp')}>
-            <option value="viber" disabled={!channelAvailability.viberEnabled}>Viber{channelAvailability.viberEnabled ? '' : ' — сначала включите канал ниже'}</option>
-            <option value="whatsapp" disabled={!channelAvailability.whatsappEnabled}>WhatsApp{channelAvailability.whatsappEnabled ? '' : ' — сначала включите канал ниже'}</option>
-          </select>
-        </label>
         <label>Номер получателя
           <input data-testid="greensms-admin-recipient" type="tel" inputMode="tel" autoComplete="tel" value={testPhone} onChange={e => setTestPhone(e.target.value)} placeholder="+7 999 000-00-00" maxLength={30}/>
         </label>
