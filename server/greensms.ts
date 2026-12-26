@@ -706,7 +706,17 @@ export function getGreenSmsCostAnalytics(account: number | null, days: 7 | 30 | 
     const current=mergedCurrencies.get(row.currency)||{currency:row.currency,messages:0,amountMinor:0}
     current.messages+=Number(row.messages); current.amountMinor+=Number(row.amountMinor); mergedCurrencies.set(row.currency,current)
   }
-  if (account === null) byChannel.push({ channel:'hlr',currency:null,messages:Number(hlr?.total||0),amountMinor:null,unconfirmed:Number(hlr?.unconfirmed||0) })
+  if (account === null) {
+    for (const row of hlrCurrencies) {
+      byChannel.push({ channel:'hlr',currency:row.currency,messages:Number(row.messages),amountMinor:Number(row.amountMinor),unconfirmed:0 })
+      byAccount.push({ account:0,account_scope:'platform',currency:row.currency,messages:Number(row.messages),amountMinor:Number(row.amountMinor) })
+    }
+    const hlrUnpriced = Math.max(0, Number(hlr?.total||0)-Number(hlr?.priced||0))
+    if (hlrUnpriced) {
+      byChannel.push({ channel:'hlr',currency:'UNCONFIRMED',messages:hlrUnpriced,amountMinor:null,unconfirmed:hlrUnpriced })
+      byAccount.push({ account:0,account_scope:'platform',currency:'UNCONFIRMED',messages:hlrUnpriced,amountMinor:null })
+    }
+  }
   return { days, since: new Date(since).toISOString(), messages: Number(totals?.messages || 0)+Number(hlr?.total||0), pricedMessages: Number(totals?.priced || 0)+Number(hlr?.priced||0), unconfirmedMessages: Number(totals?.unconfirmed || 0)+Number(hlr?.unconfirmed||0), currencies:Array.from(mergedCurrencies.values()), byChannel, byAccount, hlr: { total:Number(hlr?.total||0), priced:Number(hlr?.priced||0), unconfirmed:Number(hlr?.unconfirmed||0) } }
 }
 
