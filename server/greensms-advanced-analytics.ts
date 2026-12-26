@@ -57,7 +57,7 @@ function getAdvancedAnalytics(account: number | null, days: 7 | 30 | 90, now = D
       }
       costCurrencies.set(currency, item)
     }
-    const costs: CurrencyTotal[] = [...costCurrencies.entries()].map(([currency, value]) => ({
+    const costs: CurrencyTotal[] = Array.from(costCurrencies.entries()).map(([currency, value]) => ({
       currency,
       ...value,
       costPerDeliveredMinor: value.pricedDeliveredMessages
@@ -87,7 +87,7 @@ function getAdvancedAnalytics(account: number | null, days: 7 | 30 | 90, now = D
     const key = row.channel + ':' + classifyFailure(row.status, row.error)
     failures.set(key, (failures.get(key) || 0) + 1)
   }
-  const failureReasons = [...failures.entries()].map(([key, total]) => {
+  const failureReasons = Array.from(failures.entries()).map(([key, total]) => {
     const [channel, reason] = key.split(':')
     return { channel, reason, total }
   }).sort((a, b) => b.total - a.total || a.channel.localeCompare(b.channel) || a.reason.localeCompare(b.reason))
@@ -107,7 +107,7 @@ function getAdvancedAnalytics(account: number | null, days: 7 | 30 | 90, now = D
     total: rows.length,
     byChannel,
     failureReasons,
-    costs: [...currencyTotals.entries()].map(([currency, value]) => ({ currency, ...value })),
+    costs: Array.from(currencyTotals.entries()).map(([currency, value]) => ({ currency, ...value })),
     notes: {
       deliveryRate: 'Доля delivered среди финальных статусов delivered, undelivered и failed.',
       costPerDelivered: 'Средняя стоимость рассчитывается только по доставленным сообщениям с подтверждённой стоимостью в одной валюте.',
