@@ -24,7 +24,7 @@ test('GreenSMS statement import is validated, idempotent and reconciles exact re
       'operation_id;date;direction;amount;currency;request_id;description',
       `charge-1;2026-12-26T10:30:00Z;debit;1,60;RUB;${requestId};SMS delivery`,
       'topup-1;26.12.2026 11:00;credit;100,00;RUB;;Account top up',
-    ].join('\\n')
+    ].join('\n')
     const imported = reconcile.importGreenSmsStatement(csv, 1_798_000_000_000)
     assert.deepEqual(imported, { rows: 2, inserted: 2, duplicates: 0 })
     const duplicateImport = reconcile.importGreenSmsStatement(csv, 1_798_000_000_001)
@@ -40,16 +40,16 @@ test('GreenSMS statement import is validated, idempotent and reconciles exact re
     assert.equal(summary.unmatchedDebits.length, 0)
     assert.equal(reconcile.recordGreenSmsBalanceSnapshot('125.50', 'RUB', 1_798_000_000_002), true)
     assert.equal(reconcile.getGreenSmsReconciliation().latestBalance.balance, '125.50')
-    assert.throws(() => reconcile.parseGreenSmsStatementCsv('foo,bar\\na,b'), /обязательные столбцы/)
+    assert.throws(() => reconcile.parseGreenSmsStatementCsv('foo,bar\na,b'), /обязательные столбцы/)
     assert.throws(() => reconcile.parseGreenSmsStatementCsv([
       'operation_id,date,direction,amount,currency',
       'same,2026-12-26,debit,1.00,RUB',
       'same,2026-12-26,debit,2.00,RUB',
-    ].join('\\n')), /повторяется operation_id/)
+    ].join('\n')), /повторяется operation_id/)
     assert.throws(() => reconcile.parseGreenSmsStatementCsv([
       'operation_id,date,direction,amount,currency',
       'bad,2026-12-26,debit,-1.00,RUB',
-    ].join('\\n')), /Некорректная сумма/)
+    ].join('\n')), /Некорректная сумма/)
   } finally {
     const { sql } = await import('../server/storage').catch(() => ({ sql: null as any }))
     try { sql?.close?.() } catch {}
