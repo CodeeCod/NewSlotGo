@@ -57,7 +57,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <button className="primary wide" disabled={busy} onClick={() => action('save')}>{busy ? 'Выполняется…' : 'Сохранить настройки'}</button>
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
       <h3>Последние SMS</h3>
-      {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>№ {row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.recipient}</td><td>{row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
+      {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>№ {row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.recipient}</td><td>{row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     </div>
     <div>
@@ -118,6 +118,6 @@ export function GreenSmsSettings({ token }: { token: string }) {
     </form>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     <h3>Последние SMS организации</h3>
-    {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.recipient}</td><td>{row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
+    {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.recipient}</td><td>{row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
   </article>
 }
