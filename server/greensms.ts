@@ -160,13 +160,11 @@ export async function processGreenSmsQueue(now = Date.now()) {
   if (workerBusy) return 'busy' as const
   workerBusy = true
   try {
-    const row = sql.prepare(`SELECT * FROM greensms_outbox
-      WHERE status='queued' AND next_attempt<=? ORDER BY id LIMIT 1`).get(now) as GreenSmsOutboxRow | undefined
-    if (!row) {
-      const accepted = sql.prepare("SELECT * FROM greensms_outbox WHERE status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?) ORDER BY id LIMIT 1")
-        .get(now - 60_000) as (GreenSmsOutboxRow & { provider_request_id: string }) | undefined
-      if (!accepted) return 'empty' as const
-      sql.prepare('UPDATE greensms_outbox SET status_checked_at=?,updated_at=? WHERE id=?').run(now, now, accepted.id)
+    const accepted = sql.prepare("SELECT * FROM greensms_outbox WHERE status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?) ORDER BY id LIMIT 1")
+      .get(now - 60_000) as (GreenSmsOutboxRow & { provider_request_id: string }) | undefined
+    if (accepted) {
+      sql.prepare('UPDATE greensms_outbox SET status_checked_at=?,updated_at=? WHERE id=?')
+        .run(now, now, accepted.id)
       try {
         const status = await greenSmsRequest(
           decryptPlatformSecret(accepted.secret_snapshot),
@@ -176,13 +174,20 @@ export async function processGreenSmsQueue(now = Date.now()) {
         )
         const code = Number(status.status_code)
         const mapped = code === 1 ? 'delivered' : code === 2 ? 'undelivered' : code === 16 || code === 34 ? 'failed' : 'accepted'
-        const detail = typeof status.status === 'string' ? status.status.slice(0, 180) : null
-        sql.prepare('UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=?').run(mapped, detail, Date.now(), accepted.id)
+        const detail = mapped === 'undelivered' || mapped === 'failed'
+          ? (typeof status.status === 'string' ? status.status.slice(0, 180) : null)
+          : null
+        sql.prepare('UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=?')
+          .run(mapped, detail, Date.now(), accepted.id)
         return 'polled' as const
       } catch {
         return 'poll_retry' as const
       }
     }
+
+    const row = sql.prepare("SELECT * FROM greensms_outbox WHERE status='queued' AND next_attempt<=? ORDER BY id LIMIT 1")
+      .get(now) as GreenSmsOutboxRow | undefined
+    if (!row) return 'empty' as const
     const claimed = sql.prepare("UPDATE greensms_outbox SET status='sending',updated_at=? WHERE id=? AND status='queued'")
       .run(now, row.id)
     if (!claimed.changes) return 'busy' as const
@@ -205,7 +210,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
       const details = error as Error & { providerCode?: number; httpStatus?: number }
       const permanent = [400, 401, 402, 403, 422].includes(details.httpStatus || 0) || attempts >= 8
       const delay = Math.min(6 * 60 * 60 * 1000, 30_000 * 2 ** Math.min(attempts - 1, 10))
-      sql.prepare(`UPDATE greensms_outbox SET status=?,attempts=?,next_attempt=?,error=?,updated_at=? WHERE id=?`)
+      sql.prepare('UPDATE greensms_outbox SET status=?,attempts=?,next_attempt=?,error=?,updated_at=? WHERE id=?')
         .run(permanent ? 'failed' : 'queued', attempts, now + delay,
           (error instanceof Error ? error.message : 'GreenSMS delivery failed').slice(0, 240), Date.now(), row.id)
       return permanent ? 'failed' as const : 'retry' as const
@@ -214,7 +219,6 @@ export async function processGreenSmsQueue(now = Date.now()) {
     workerBusy = false
   }
 }
-
 function startGreenSmsWorker() {
   const timer = setInterval(() => { void processGreenSmsQueue() }, 5000)
   timer.unref()
