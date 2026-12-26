@@ -34,21 +34,6 @@ sql.exec(`
     secret TEXT NOT NULL DEFAULT '',
     updated_at INTEGER NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS greensms_message_log(
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    account INTEGER NOT NULL,
-    account_scope TEXT NOT NULL CHECK(account_scope IN ('platform','organization')),
-    channel TEXT NOT NULL DEFAULT 'sms',
-    event_type TEXT NOT NULL,
-    recipient_hash TEXT NOT NULL,
-    provider_request_id TEXT,
-    status TEXT NOT NULL,
-    error_code INTEGER,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS greensms_message_log_account_created
-    ON greensms_message_log(account, created_at DESC);
   CREATE TABLE IF NOT EXISTS greensms_outbox(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     account INTEGER NOT NULL,
@@ -135,7 +120,7 @@ export function queueGreenSms(
     const resolved = resolveGreenSmsAccount(account)
     if (!resolved.available) return false
     const phone = recipient.replace(/\D/g, '')
-    if (!/^\d{11,15}$/.test(phone) || !message.trim()) return false
+    if (!/^\d{11,14}$/.test(phone) || !message.trim()) return false
     const now = Date.now()
     const result = sql.prepare(
       "INSERT OR IGNORE INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'queued',0,?,?,?)",
@@ -267,7 +252,6 @@ export function resolveGreenSmsAccount(account: number) {
 export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   startGreenSmsWorker()
   app.get('/api/admin/greensms/messages', (_req, res) => {
-    const rows = sql.prepare('SELECT id,account,account_scope,channel,event_type,recipient_hash,provider_request_id,status,error_code,created_at,updated_at FROM greensms_message_log ORDER BY id DESC LIMIT 50').all() as any[]
     const queue = sql.prepare('SELECT id,account,account_scope,recipient,event_type,status,attempts,provider_request_id,error,created_at,updated_at FROM greensms_outbox ORDER BY id DESC LIMIT 50').all() as any[]
     res.json({ rows: queue.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })) })
   })
