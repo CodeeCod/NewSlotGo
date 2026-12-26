@@ -152,6 +152,28 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(await green.processGreenSmsQueue(Date.now() + 62_000), 'polled')
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(platformJob.id) as any).status, 'delivered')
 
+    // Some GreenSMS accounts expose the charge only in the status response.
+    const statusCostRequestId = '92345678-1234-4234-8234-123456789012'
+    const statusCostJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,provider_request_id,created_at,updated_at,channel
+    ) VALUES(7,'platform','79990000006','Status cost','SlotGo','test','status-cost-test',?,'accepted',1,0,?,?,?,'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), statusCostRequestId, Date.now(), Date.now())
+    const beforeStatusCostFetch = globalThis.fetch
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input))
+      assert.equal(url.pathname, '/sms/status')
+      assert.equal(url.searchParams.get('id'), statusCostRequestId)
+      return new Response(JSON.stringify({ status_code: 1, status: 'delivered', cost: 0.75, currency: 'RUB' }), { status: 200 })
+    }) as typeof fetch
+    try {
+      assert.equal(await green.processGreenSmsQueue(Date.now() + 62_000), 'polled')
+      const statusCostRow = db.prepare('SELECT status,provider_cost_minor,provider_cost_currency FROM greensms_outbox WHERE id=?').get(Number(statusCostJob.lastInsertRowid)) as any
+      assert.deepEqual(statusCostRow, { status: 'delivered', provider_cost_minor: 75, provider_cost_currency: 'RUB' })
+    } finally {
+      globalThis.fetch = beforeStatusCostFetch
+    }
+
     const webhookRequestId = '22345678-1234-1234-1234-123456789012'
     const webhookJob = db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
