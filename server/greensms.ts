@@ -88,6 +88,7 @@ export async function greenSmsRequest(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body || {}),
+    redirect: 'manual',
     signal: AbortSignal.timeout(15000),
   })
   const raw = await response.text()
@@ -97,7 +98,7 @@ export async function greenSmsRequest(
   } catch {
     throw new Error('GreenSMS API вернул некорректный ответ (HTTP ' + response.status + ').')
   }
-  if (!response.ok || typeof result.error === 'string') {
+  if ((!response.ok && response.status !== 301) || typeof result.error === 'string') {
     const code = typeof result.code === 'number' ? result.code : undefined
     const safeMessage = typeof result.error === 'string'
       ? result.error.replace(/[\r\n\t<>]/g, ' ').slice(0, 180)
@@ -126,6 +127,7 @@ export function queueGreenSms(
   recipient: string,
   message: string,
 ) {
+  try {
   const resolved = resolveGreenSmsAccount(account)
   if (!resolved.available) return false
   const phone = recipient.replace(/\\D/g, '')
@@ -138,6 +140,10 @@ export function queueGreenSms(
     eventType, eventKey, encryptPlatformSecret(resolved.token), now, now, now,
   )
   return result.changes === 1
+  } catch {
+    // Messaging failures must never roll back or fail the booking operation.
+    return false
+  }
 }
 
 type GreenSmsOutboxRow = {
