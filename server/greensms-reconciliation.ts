@@ -154,8 +154,10 @@ export function getGreenSmsReconciliation() {
     FROM greensms_provider_operations p GROUP BY p.currency ORDER BY p.currency`).all() as any[]
   const outboxCosts = sql.prepare(`SELECT provider_cost_currency AS currency,
     SUM(provider_cost_minor) AS amountMinor, COUNT(*) AS messages
-    FROM greensms_outbox WHERE provider_cost_minor IS NOT NULL
-    GROUP BY provider_cost_currency`).all() as any[]
+    FROM greensms_outbox o WHERE o.provider_cost_minor IS NOT NULL AND EXISTS(
+      SELECT 1 FROM greensms_provider_operations p WHERE p.request_id=o.provider_request_id
+        AND p.direction='debit' AND p.currency=o.provider_cost_currency
+    ) GROUP BY provider_cost_currency`).all() as any[]
   const outboxByCurrency = new Map(outboxCosts.map(row => [row.currency, row]))
   const unmatched = sql.prepare(`SELECT operation_id,occurred_at,direction,amount_minor,currency,request_id,description
     FROM greensms_provider_operations p WHERE direction='debit' AND
