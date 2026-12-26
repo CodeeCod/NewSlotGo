@@ -617,7 +617,7 @@ app.post('/api/private/password',async(req,res)=>{
  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
  const serviceName=catalog(id,biz)[result.visit.service]?.name||'услуга'
  queueGreenSms(id,result.event,'owner-visit-'+result.visit.id+'-'+result.event+'-'+result.visit.day+'-'+result.visit.start,
-  result.visit.phone,company+': '+(result.event==='created'?'запись создана':'запись изменена')+' на '+result.visit.day+' в '+time(result.visit.start)+'. Услуга: '+serviceName+'.')
+  result.visit.phone,company+': '+(result.event==='created'?'запись создана':result.event==='cancelled'?'запись отменена':'запись изменена')+' на '+result.visit.day+' в '+time(result.visit.start)+'. Услуга: '+serviceName+'.')
  telegram.notifyAppointment(id,result.visit,result.event)
  telegram.notifyTeamAppointment(id,result.visit,result.event)
  void telegram.drain()
