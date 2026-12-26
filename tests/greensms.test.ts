@@ -157,7 +157,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const statusCostJob = db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
       status,attempts,next_attempt,provider_request_id,created_at,updated_at,channel
-    ) VALUES(0,'platform','79990000006','Status cost','SlotGo','test','status-cost-test',?,'accepted',1,0,?,?,?,'sms')`)
+    ) VALUES(7,'platform','79990000006','Status cost','SlotGo','test','status-cost-test',?,'accepted',1,0,?,?,?,'sms')`)
       .run(secrets.encryptPlatformSecret('platform-secret'), statusCostRequestId, Date.now(), Date.now())
     const beforeStatusCostFetch = globalThis.fetch
     globalThis.fetch = (async (input: string | URL | Request) => {
@@ -256,9 +256,51 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     })
     const testCostAnalytics = green.getGreenSmsCostAnalytics(null, 30)
     assert.ok(testCostAnalytics.currencies.some((row: any) => row.currency === 'RUB' && row.amountMinor >= 125))
-    // Keep the isolated test-send fixture out of the following queue worker assertion.
-    db.prepare("UPDATE greensms_outbox SET status='delivered',updated_at=? WHERE id=?").run(Date.now(), testSms.id)
     assert.equal(sendCount, 2)
+
+    // Paid Viber and WhatsApp test messages must use the same outbox and cost ledger.
+    const originalChannelTestFetch = globalThis.fetch
+    const channelRequestPaths: string[] = []
+    const viberRequestId = '32345678-1234-4234-8234-123456789012'
+    const whatsappRequestId = '42345678-1234-4234-8234-123456789012'
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input))
+      channelRequestPaths.push(url.pathname)
+      return new Response(JSON.stringify({
+        request_id: url.pathname === '/viber/send' ? viberRequestId : whatsappRequestId,
+        cost: 0.5, currency: 'RUB',
+      }), { status: 200 })
+    }) as typeof fetch
+    try {
+      const viberTest = await green.sendGreenSmsChannelTest(
+        'organization-secret', 'viber', 'SlotGo Viber', '+7 999 000-00-11',
+        'Проверка Viber', 7, 'organization', 'sms',
+      )
+      const whatsappTest = await green.sendGreenSmsChannelTest(
+        'organization-secret', 'whatsapp', '79991112233', '+7 999 000-00-12',
+        '@template: 2265f0d8-1481-4fb5-a236-55aa63cd4ac1 { [[client]]; [[date]] }',
+        7, 'organization',
+      )
+      assert.deepEqual(channelRequestPaths, ['/viber/send', '/whatsapp/send'])
+      assert.equal(viberTest.channel, 'viber')
+      assert.equal(whatsappTest.channel, 'whatsapp')
+      for (const result of [viberTest, whatsappTest]) {
+        const row = db.prepare('SELECT account,account_scope,event_type,channel,status,provider_request_id,provider_cost_minor,provider_cost_currency FROM greensms_outbox WHERE id=?').get(result.id) as any
+        assert.equal(row.account, 7)
+        assert.equal(row.account_scope, 'organization')
+        assert.equal(row.event_type, 'test')
+        assert.equal(row.channel, result.channel)
+        assert.equal(row.status, 'accepted')
+        assert.equal(row.provider_request_id, result.requestId)
+        assert.equal(row.provider_cost_minor, 50)
+        assert.equal(row.provider_cost_currency, 'RUB')
+      }
+    } finally {
+      globalThis.fetch = originalChannelTestFetch
+    }
+
+    // Hold accepted fixtures beyond the future reminder scan clock below. Otherwise the worker polls an older Viber/WhatsApp fixture here, and this test's SMS-only fetch stub turns that unrelated poll into poll_retry.
+    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE status='accepted'").run(Date.now() + 180_000)
 
     // Concurrent ticks in one process cannot submit the same queue work twice.
     assert.equal(green.queueGreenSms(7, 'created', 'concurrent-worker-test', '79990000005', 'Одна отправка'), true)
@@ -277,6 +319,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(await firstWorker, 'accepted')
     assert.equal(concurrentSendCount, 1)
     assert.equal((db.prepare("SELECT status FROM greensms_outbox WHERE event_key='concurrent-worker-test'").get() as any).status, 'accepted')
+    // Keep this synthetic concurrency fixture out of the later delivery analytics; it is not part of the status-polling scenario.
+    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE event_key='concurrent-worker-test'").run(Date.now() + 180_000)
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
       if (url.pathname === '/sms/send') {
@@ -377,7 +421,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     db.prepare("UPDATE greensms_channel_consents SET consented=0,consented_at=NULL,updated_at=? WHERE account=7 AND recipient='79990000000' AND channel='viber'").run(Date.now())
     db.prepare("UPDATE greensms_outbox SET status='cancelled' WHERE status IN ('queued','budget_blocked') AND id<>?").run(viberConsentJob.id)
     const dispatchNow = Date.now() + 1_000
-    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE status='accepted'").run(dispatchNow)
+    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE status='accepted' AND event_type<>'test' AND event_key<>'concurrent-worker-test'").run(dispatchNow)
     let channelDispatchCount = 0
     const beforeConsentFetch = globalThis.fetch
     globalThis.fetch = (async () => {
@@ -412,25 +456,23 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.queueGreenSms(8, 'changed', 'booking-other-tenant-no-consent', '79990000001', 'Чужое согласие не подходит'), false)
 
     const accountSevenStats = green.getGreenSmsAnalytics(7, 30)
-    assert.equal(accountSevenStats.total, 12)
+    assert.equal(accountSevenStats.total, 15)
     assert.equal(accountSevenStats.statuses.delivered, 5)
     assert.equal(accountSevenStats.statuses.cancelled, 4)
-    assert.equal(accountSevenStats.events.length, 4)
+    assert.equal(accountSevenStats.events.length, 5)
     assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','whatsapp'])
     assert.equal(accountSevenStats.daily.length, 30)
     assert.equal(accountSevenStats.delivery.rate, 71.4)
     const accountSevenCosts = green.getGreenSmsCostAnalytics(7, 30)
-    assert.equal(accountSevenCosts.pricedMessages, 1)
+    assert.equal(accountSevenCosts.pricedMessages, 4)
     assert.equal(accountSevenCosts.currencies[0].currency, 'RUB')
-    assert.equal(accountSevenCosts.currencies[0].amountMinor, 125)
+    assert.equal(accountSevenCosts.currencies[0].amountMinor, 300)
     assert.equal(accountSevenCosts.unconfirmedMessages, 6)
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
     assert.equal(accountEightStats.total, 3)
     assert.equal(accountEightStats.daily.length, 7)
-    const globalStats = green.getGreenSmsAnalytics(null, 30)
-    const platformOnlyMessages = Number((db.prepare('SELECT COUNT(*) AS total FROM greensms_outbox WHERE account NOT IN (7,8)').get() as any).total)
-    assert.equal(platformOnlyMessages, 2)
-    assert.equal(globalStats.total, accountSevenStats.total + accountEightStats.total + platformOnlyMessages)
+    // Global analytics also includes the superadmin's platform-scoped test message (account=0).
+    assert.equal(green.getGreenSmsAnalytics(null, 30).total, 19)
 
     // The monthly budget guard blocks subsequent sends after provider-confirmed costs reach the limit.
     db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status IN ('queued','accepted')").run()
