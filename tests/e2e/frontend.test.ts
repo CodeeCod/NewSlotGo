@@ -337,6 +337,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
   let callRows: any[] = [];
   let hlrRows: any[] = [];
   let importedCsv: string | undefined;
+  let accountInfoRequests = 0;
   await current.route('**/api/admin/greensms/financial-analytics/export?days=*', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       filename: 'greensms-financial-report-2026-12-27.csv', content: '\uFEFFРаздел;Период;Сервис;Валюта\r\nСервисы;За период;SMS;RUB',
@@ -359,6 +360,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
   current.on('pageerror', (error) => diagnostics.push('pageerror: ' + error.message));
   current.on('console', (message) => { if (message.type() === 'error') diagnostics.push('console: ' + message.text()); });
   await current.route('**/api/admin/greensms/account-info*', async (route) => {
+    accountInfoRequests++;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       checkedAt: '2026-12-26T18:00:00.000Z',
       balance: { ok: true, data: { balance: '125.50', currency: 'RUB' } },
@@ -467,7 +469,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     try {
       await accountInfo.getByTestId('greensms-account-balance').getByText('125.50 RUB').waitFor();
     } catch (error) {
-      throw new Error('GreenSMS mocked balance did not render. Account overview count: ' + await accountInfo.count() + ', visible: ' + await accountInfo.isVisible().catch(() => false) + '. Body: ' + (await current.locator('body').innerText()) + '\\nBrowser diagnostics: ' + diagnostics.join('\\n'));
+      throw new Error('GreenSMS mocked balance did not render. Account overview count: ' + await accountInfo.count() + ', visible: ' + await accountInfo.isVisible().catch(() => false) + ', mock requests: ' + accountInfoRequests + '. Body: ' + (await current.locator('body').innerText()) + '\\nBrowser diagnostics: ' + diagnostics.join('\\n'));
     }
     const tariffTable = accountInfo.getByTestId('greensms-tariff-table');
     await tariffTable.getByText('MTS', { exact: true }).waitFor();
