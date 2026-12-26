@@ -1,5 +1,5 @@
 import type { Express } from 'express'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
@@ -50,14 +50,58 @@ function hasChannelConsent(account: number, recipient: string, channel: 'viber' 
   const row = sql.prepare('SELECT consented FROM greensms_channel_consents WHERE account=? AND recipient=? AND channel=?').get(account, recipient, channel) as { consented: number } | undefined
   return row?.consented === 1
 }
-export async function sendGreenSmsTest(token: string, sender: string, phoneInput: string, messageInput: string) {
+export async function sendGreenSmsTest(
+  token: string,
+  sender: string,
+  phoneInput: string,
+  messageInput: string,
+  account: number,
+  accountScope: 'platform' | 'organization',
+) {
   const phone = phoneInput.replace(/\D/g, '')
   const message = messageInput.trim()
   if (!/^\d{11,14}$/.test(phone)) throw new Error('Укажите корректный номер телефона в международном формате.')
   if (!message || message.length > 400) throw new Error('Текст тестового SMS должен содержать от 1 до 400 символов.')
-  const result = await greenSmsRequest(token, '/sms/send', { to: phone, txt: message, ...(sender ? { from: sender } : {}), tag: 'slotgo-test' }, 'POST')
-  if (typeof result.request_id !== 'string' || !result.request_id) throw new Error('GreenSMS не вернул идентификатор тестового сообщения.')
-  return { ok: true, requestId: result.request_id, recipient: phone.replace(/^(\d{2})\d+(\d{2})$/, '$1••••••$2') }
+  if (!Number.isSafeInteger(account) || account < 0 || (accountScope === 'organization' && account <= 0)) throw new Error('Некорректная область учёта тестового SMS.')
+
+  // Test messages must use the same durable history/cost ledger as regular sends.
+  // Platform-level tests use account 0; organization tests remain tenant-scoped.
+  const now = Date.now()
+  const eventKey = 'test-' + randomUUID()
+  const inserted = sql.prepare(
+    "INSERT INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at,channel,channel_options) VALUES(?,?,?,?,?,'test',?,?,'sending',1,0,?,?, 'sms','{}')",
+  ).run(account, accountScope, phone, message, sender, eventKey, encryptPlatformSecret(token), now, now)
+  const outboxId = Number(inserted.lastInsertRowid)
+
+  try {
+    const result = await greenSmsRequest(token, '/sms/send', {
+      to: phone, txt: message, ...(sender ? { from: sender } : {}),
+      tag: ('slotgo-test-' + outboxId).slice(0, 36),
+    }, 'POST')
+    if (typeof result.request_id !== 'string' || !result.request_id || result.request_id.length !== 36) {
+      sql.prepare("UPDATE greensms_outbox SET status='unknown',error=?,updated_at=? WHERE id=? AND status='sending'")
+        .run('GreenSMS не вернул корректный идентификатор тестового сообщения; требуется сверка.', Date.now(), outboxId)
+      throw new Error('GreenSMS не вернул идентификатор тестового сообщения.')
+    }
+    recordProviderCost(outboxId, result)
+    sql.prepare("UPDATE greensms_outbox SET status='accepted',provider_request_id=?,error=NULL,updated_at=? WHERE id=? AND status='sending'")
+      .run(result.request_id, Date.now(), outboxId)
+    return {
+      ok: true,
+      id: outboxId,
+      requestId: result.request_id,
+      recipient: phone.replace(/^(\d{2})\d+(\d{2})$/, '$1••••••$2'),
+      cost: readProviderCost(result),
+    }
+  } catch (error) {
+    const details = error as Error & { httpStatus?: number }
+    const definitiveRejection = typeof details.httpStatus === 'number' && details.httpStatus !== 408
+    sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='sending'")
+      .run(definitiveRejection ? 'failed' : 'unknown',
+        (error instanceof Error ? error.message : 'Не удалось подтвердить результат тестовой отправки').slice(0, 240),
+        Date.now(), outboxId)
+    throw error
+  }
 }
 const platformSchema = z.object({
   enabled: z.boolean(),
@@ -828,7 +872,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const token = parsed.data.token?.trim() || (saved?.secret ? decryptPlatformSecret(saved.secret) : '')
     if (!token) { res.status(409).send('Сначала сохраните API Token общего аккаунта GreenSMS.'); return }
     try {
-      res.json(await sendGreenSmsTest(token, saved?.sender || '', parsed.data.phone, parsed.data.message))
+      res.json(await sendGreenSmsTest(token, saved?.sender || '', parsed.data.phone, parsed.data.message, 0, 'platform'))
     } catch (error) {
       res.status(502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое SMS.')
     }
@@ -1018,7 +1062,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const resolved = resolveGreenSmsAccount(account)
     if (!resolved.available) { res.status(409).send('Выбранный аккаунт GreenSMS недоступен. Проверьте режим и настройки.'); return }
     try {
-      res.json({ ...await sendGreenSmsTest(resolved.token, resolved.sender, parsed.data.phone, parsed.data.message), mode: setting.mode })
+      res.json({ ...await sendGreenSmsTest(resolved.token, resolved.sender, parsed.data.phone, parsed.data.message, account, setting.mode === 'organization' ? 'organization' : 'platform'), mode: setting.mode })
     } catch (error) {
       res.status(502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое SMS.')
     }
