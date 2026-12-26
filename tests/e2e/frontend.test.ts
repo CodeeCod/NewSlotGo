@@ -423,7 +423,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await current.getByRole('status').filter({ hasText: 'Обработано строк: 1' }).waitFor();
     assert.match(importedCsv || '', /79990000001/);
     for (const value of ['79990000001', 'Доставлено', 'GREENSMS', 'Полный текст', 'Россия', 'Билайн', 'Москва', 'slotgo-test', '12,9 RUB']) {
-      await current.getByText(value, { exact: true }).waitFor();
+      await current.getByText(value, { exact: true }).first().waitFor();
     }
 
     const form = current.getByTestId('greensms-admin-channel-test');
