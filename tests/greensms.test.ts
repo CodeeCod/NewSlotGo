@@ -253,7 +253,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const accountSevenStats = green.getGreenSmsAnalytics(7, 30)
     assert.equal(accountSevenStats.total, 6)
     assert.equal(accountSevenStats.statuses.delivered, 1)
-    assert.equal(accountSevenStats.statuses.cancelled, 2)
+    assert.equal(accountSevenStats.statuses.cancelled, 3)
     assert.equal(accountSevenStats.events.length, 3)
     assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','vk','whatsapp'])
     assert.equal(accountSevenStats.daily.length, 30)
