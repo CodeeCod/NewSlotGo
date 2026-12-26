@@ -569,10 +569,9 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const account = Number(res.locals.id)
     if (!hasOption(account, 'sms')) { res.status(403).send('GreenSMS не входит в ваш тариф.'); return }
     const settings = readChannelSettings(account)
-    const accountMode = readOrganization(account).mode
-    const platformChannels = accountMode === 'platform' ? readPlatformChannels() : { viberEnabled: true, whatsappEnabled: true }
+    const platformChannels = readPlatformChannels()
     const consents = sql.prepare("SELECT COUNT(*) AS total FROM greensms_channel_consents WHERE account=? AND channel='viber' AND consented=1").get(account) as { total: number }
-    res.json({ ...settings, ...platformChannels, viberConsentedRecipients: consents.total })
+    res.json({ ...settings, platformViberEnabled: platformChannels.viberEnabled, platformWhatsappEnabled: platformChannels.whatsappEnabled, viberConsentedRecipients: consents.total })
   })
 
   app.post('/api/private/greensms/channels', (req, res) => {
