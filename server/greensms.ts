@@ -115,7 +115,7 @@ export async function checkGreenSmsAccount(token: string) {
 
 export function queueGreenSms(
   account: number,
-  eventType: 'created' | 'changed' | 'cancelled',
+  eventType: 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h',
   eventKey: string,
   recipient: string,
   message: string,
@@ -139,6 +139,41 @@ export function queueGreenSms(
     return false
   }
 }
+
+let lastReminderScan = 0
+function enqueueDueGreenSmsReminders(now: number) {
+  if (now - lastReminderScan < 60_000) return
+  lastReminderScan = now
+  const rows = sql.prepare('SELECT account,id,details FROM appointments').all() as { account: number; id: number; details: string }[]
+  const companies = new Map<number, string>()
+  for (const row of rows) {
+    try {
+      const details = JSON.parse(row.details) as { phone?: string; day?: string; start?: number }
+      if (!details.phone || !details.day || !Number.isFinite(details.start)) continue
+      // SlotGo appointment times are stored in the organization's Moscow (UTC+3) time zone.
+      const target = Date.parse(details.day + 'T00:00:00+03:00') + Number(details.start) * 60_000
+      const remaining = target - now
+      if (remaining <= 0) continue
+      let eventType: 'reminder24h' | 'reminder2h' | null = null
+      if (remaining <= 24 * 60 * 60_000 && remaining > 23 * 60 * 60_000 + 50 * 60_000) eventType = 'reminder24h'
+      else if (remaining <= 2 * 60 * 60_000 && remaining > 1 * 60 * 60_000 + 50 * 60_000) eventType = 'reminder2h'
+      if (!eventType) continue
+      let company = companies.get(row.account)
+      if (!company) {
+        company = (sql.prepare('SELECT company FROM owners WHERE id=?').get(row.account) as { company: string } | undefined)?.company || 'SlotGo'
+        companies.set(row.account, company)
+      }
+      const when = details.day + ' в ' + String(Math.floor(Number(details.start) / 60)).padStart(2, '0') + ':' + String(Number(details.start) % 60).padStart(2, '0')
+      const message = eventType === 'reminder24h'
+        ? company + ': напоминаем о вашей записи завтра, ' + when + '.'
+        : company + ': напоминаем, что через 2 часа у вас запись (' + when + ').'
+      queueGreenSms(row.account, eventType, 'appointment-' + row.id + '-' + eventType, details.phone, message)
+    } catch {
+      // A malformed appointment must not stop reminders for other bookings.
+    }
+  }
+}
+
 type GreenSmsOutboxRow = {
   id: number; account: number; account_scope: 'platform' | 'organization'
   recipient: string; message: string; sender: string; event_type: string
@@ -150,6 +185,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
   if (workerBusy) return 'busy' as const
   workerBusy = true
   try {
+    enqueueDueGreenSmsReminders(now)
     const accepted = sql.prepare("SELECT * FROM greensms_outbox WHERE status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?) ORDER BY id LIMIT 1")
       .get(now - 60_000) as (GreenSmsOutboxRow & { provider_request_id: string }) | undefined
     if (accepted) {
