@@ -220,10 +220,20 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(manualResolved.status, 'failed')
     assert.match(manualResolved.error, /Ручная сверка/)
 
-    const testSms = await green.sendGreenSmsTest('platform-secret', 'SlotGo', '+7 (999) 000-00-00', 'Проверка SlotGo')
+    const testSms = await green.sendGreenSmsTest('platform-secret', 'SlotGo', '+7 (999) 000-00-00', 'Проверка SlotGo', 0, 'platform')
     assert.equal(testSms.ok, true)
     assert.equal(testSms.requestId, '12345678-1234-1234-1234-123456789012')
     assert.equal(testSms.recipient, '79••••••00')
+    assert.ok(testSms.id > 0)
+    assert.deepEqual(testSms.cost, { amountMinor: 125, currency: 'RUB' })
+    const testSmsRow = db.prepare("SELECT account,account_scope,event_type,status,provider_request_id,provider_cost_minor,provider_cost_currency,provider_cost_source FROM greensms_outbox WHERE id=?").get(testSms.id) as any
+    assert.deepEqual(testSmsRow, {
+      account: 0, account_scope: 'platform', event_type: 'test', status: 'accepted',
+      provider_request_id: testSms.requestId, provider_cost_minor: 125,
+      provider_cost_currency: 'RUB', provider_cost_source: 'provider_response',
+    })
+    const testCostAnalytics = green.getGreenSmsCostAnalytics(null, 30)
+    assert.ok(testCostAnalytics.currencies.some((row: any) => row.currency === 'RUB' && row.amountMinor >= 125))
     assert.equal(sendCount, 2)
 
     // Concurrent ticks in one process cannot submit the same queue work twice.
