@@ -225,7 +225,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         setNotice(result.balance === null ? 'Подключение успешно. Баланс не предоставлен API.' : 'Подключение успешно. Баланс: ' + result.balance)
       } else if (kind === 'testSend') {
         const result = await request('admin/greensms/test-send', token, { ...(apiToken ? { token: apiToken } : {}), phone: testPhone, message: testMessage })
-        setNotice('Тестовое SMS принято GreenSMS. Получатель: ' + result.recipient + '. ID: ' + result.requestId)
+        setNotice('Тестовое SMS принято GreenSMS и добавлено в историю № ' + result.id + '. Получатель: ' + result.recipient + '. ID: ' + result.requestId); await load()
       } else {
         const result = await request('admin/greensms', token, { enabled, sender, ...(apiToken ? { token: apiToken } : {}) })
         setApiToken(''); setConfig(result); setNotice('Настройки общего аккаунта GreenSMS сохранены.')
@@ -310,11 +310,11 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
           {costAnalytics.byChannel.map((row: any, i: number) => <tr key={row.channel + ':' + row.currency + ':' + i}><td>{row.channel}</td><td>{row.currency || '—'}</td><td>{row.messages}</td><td>{row.amountMinor === null ? '—' : (row.amountMinor / 100).toFixed(2)}</td><td>{row.unconfirmed}</td></tr>)}
         </tbody></table></div> : <p>Нет данных по каналам.</p>}
         {costAnalytics?.byAccount?.length ? <div className="tableWrap"><table><thead><tr><th>Организация</th><th>Плательщик</th><th>Валюта</th><th>Сообщений</th><th>Сумма</th></tr></thead><tbody>
-          {costAnalytics.byAccount.map((row: any, i: number) => <tr key={row.account + ':' + row.currency + ':' + i}><td>№ {row.account}</td><td>{row.account_scope === 'platform' ? 'SlotGo' : 'Организация'}</td><td>{row.currency || '—'}</td><td>{row.messages}</td><td>{row.amountMinor === null ? '—' : (row.amountMinor / 100).toFixed(2)}</td></tr>)}
+          {costAnalytics.byAccount.map((row: any, i: number) => <tr key={row.account + ':' + row.currency + ':' + i}><td>{row.account === 0 ? 'Платформа (тестовые SMS)' : '№ ' + row.account}</td><td>{row.account_scope === 'platform' ? 'SlotGo' : 'Организация'}</td><td>{row.currency || '—'}</td><td>{row.messages}</td><td>{row.amountMinor === null ? '—' : (row.amountMinor / 100).toFixed(2)}</td></tr>)}
         </tbody></table></div> : null}
       </section>
       <h3>Последние сообщения</h3>
-      {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td><td>{row.status === 'unknown' ? <button type="button" className="border" disabled={busy} onClick={() => resolveUnknownMessage(row)}>Сверить результат</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
+      {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.account === 0 ? 'Платформенный тест' : row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type === 'test' ? 'Тестовое SMS' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td><td>{row.status === 'unknown' ? <button type="button" className="border" disabled={busy} onClick={() => resolveUnknownMessage(row)}>Сверить результат</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     </div>
     <div>
@@ -380,7 +380,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
     setBusy(true); setError(''); setNotice('')
     try {
       const result = await request('private/greensms/test-send', token, { phone: testPhone, message: testMessage })
-      setNotice('Тестовое SMS принято GreenSMS. Получатель: ' + result.recipient + '. ID: ' + result.requestId)
+      setNotice('Тестовое SMS принято GreenSMS и добавлено в историю № ' + result.id + '. Получатель: ' + result.recipient + '. ID: ' + result.requestId); await load()
     } catch (e: any) { setError(e.message || 'Не удалось отправить тестовое SMS.') }
     finally { setBusy(false) }
   }

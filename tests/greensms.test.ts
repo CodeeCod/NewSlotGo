@@ -152,6 +152,28 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(await green.processGreenSmsQueue(Date.now() + 62_000), 'polled')
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(platformJob.id) as any).status, 'delivered')
 
+    // Some GreenSMS accounts expose the charge only in the status response.
+    const statusCostRequestId = '92345678-1234-4234-8234-123456789012'
+    const statusCostJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,provider_request_id,created_at,updated_at,channel
+    ) VALUES(0,'platform','79990000006','Status cost','SlotGo','test','status-cost-test',?,'accepted',1,0,?,?,?,'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), statusCostRequestId, Date.now(), Date.now())
+    const beforeStatusCostFetch = globalThis.fetch
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input))
+      assert.equal(url.pathname, '/sms/status')
+      assert.equal(url.searchParams.get('id'), statusCostRequestId)
+      return new Response(JSON.stringify({ status_code: 1, status: 'delivered', cost: 0.75, currency: 'RUB' }), { status: 200 })
+    }) as typeof fetch
+    try {
+      assert.equal(await green.processGreenSmsQueue(Date.now() + 62_000), 'polled')
+      const statusCostRow = db.prepare('SELECT status,provider_cost_minor,provider_cost_currency FROM greensms_outbox WHERE id=?').get(Number(statusCostJob.lastInsertRowid)) as any
+      assert.deepEqual(statusCostRow, { status: 'delivered', provider_cost_minor: 75, provider_cost_currency: 'RUB' })
+    } finally {
+      globalThis.fetch = beforeStatusCostFetch
+    }
+
     const webhookRequestId = '22345678-1234-1234-1234-123456789012'
     const webhookJob = db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
@@ -220,10 +242,22 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(manualResolved.status, 'failed')
     assert.match(manualResolved.error, /Ручная сверка/)
 
-    const testSms = await green.sendGreenSmsTest('platform-secret', 'SlotGo', '+7 (999) 000-00-00', 'Проверка SlotGo')
+    const testSms = await green.sendGreenSmsTest('platform-secret', 'SlotGo', '+7 (999) 000-00-00', 'Проверка SlotGo', 0, 'platform')
     assert.equal(testSms.ok, true)
     assert.equal(testSms.requestId, '12345678-1234-1234-1234-123456789012')
     assert.equal(testSms.recipient, '79••••••00')
+    assert.ok(testSms.id > 0)
+    assert.deepEqual(testSms.cost, { amountMinor: 125, currency: 'RUB' })
+    const testSmsRow = db.prepare("SELECT account,account_scope,event_type,status,provider_request_id,provider_cost_minor,provider_cost_currency,provider_cost_source FROM greensms_outbox WHERE id=?").get(testSms.id) as any
+    assert.deepEqual(testSmsRow, {
+      account: 0, account_scope: 'platform', event_type: 'test', status: 'accepted',
+      provider_request_id: testSms.requestId, provider_cost_minor: 125,
+      provider_cost_currency: 'RUB', provider_cost_source: 'provider_response',
+    })
+    const testCostAnalytics = green.getGreenSmsCostAnalytics(null, 30)
+    assert.ok(testCostAnalytics.currencies.some((row: any) => row.currency === 'RUB' && row.amountMinor >= 125))
+    // Keep the isolated test-send fixture out of the following queue worker assertion.
+    db.prepare("UPDATE greensms_outbox SET status='delivered',updated_at=? WHERE id=?").run(Date.now(), testSms.id)
     assert.equal(sendCount, 2)
 
     // Concurrent ticks in one process cannot submit the same queue work twice.
@@ -393,7 +427,10 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
     assert.equal(accountEightStats.total, 3)
     assert.equal(accountEightStats.daily.length, 7)
-    assert.equal(green.getGreenSmsAnalytics(null, 30).total, accountSevenStats.total + accountEightStats.total)
+    const globalStats = green.getGreenSmsAnalytics(null, 30)
+    const platformOnlyMessages = Number((db.prepare('SELECT COUNT(*) AS total FROM greensms_outbox WHERE account NOT IN (7,8)').get() as any).total)
+    assert.equal(platformOnlyMessages, 2)
+    assert.equal(globalStats.total, accountSevenStats.total + accountEightStats.total + platformOnlyMessages)
 
     // The monthly budget guard blocks subsequent sends after provider-confirmed costs reach the limit.
     db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status IN ('queued','accepted')").run()
