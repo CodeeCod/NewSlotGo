@@ -7,8 +7,6 @@ import { checkGreenSmsAccount, greenSmsRequest } from './greensms-api'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type Audit = (event: string, detail?: string) => void
-
-const API_BASE = 'https://api3.greensms.ru'
 const platformSchema = z.object({
   enabled: z.boolean(),
   sender: z.string().trim().max(11).default(''),
