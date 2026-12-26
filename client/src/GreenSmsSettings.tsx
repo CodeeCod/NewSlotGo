@@ -339,7 +339,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         </label>
         {testChannel === 'whatsapp' && <p>Вставьте точный текст шаблона, предварительно одобренного в GreenSMS, включая префикс @template и UUID.</p>}
         <label><input type="checkbox" checked={testConsentConfirmed} onChange={e => setTestConsentConfirmed(e.target.checked)}/> Подтверждаю, что получатель заранее согласился получать сообщения по выбранному каналу.</label>
-        <button type="button" className="primary wide" disabled={busy || !testPhone.trim() || !testChannelMessage.trim() || !testConsentConfirmed || (testChannel === 'whatsapp' && !/^\\d{11,14}$/.test(testChannelSender.replace(/\\D/g, ''))) || (testChannel === 'viber' && !channelAvailability.viberEnabled) || (testChannel === 'whatsapp' && !channelAvailability.whatsappEnabled)} onClick={testChannelSend}>
+        <button type="button" className="primary wide" disabled={busy || !testPhone.trim() || !testChannelMessage.trim() || !testConsentConfirmed || (testChannel === 'whatsapp' && !/^\d{11,14}$/.test(testChannelSender.replace(/\D/g, ''))) || (testChannel === 'viber' && !channelAvailability.viberEnabled) || (testChannel === 'whatsapp' && !channelAvailability.whatsappEnabled)} onClick={testChannelSend}>
           {busy ? 'Отправка…' : 'Отправить тестовое ' + testChannel.toUpperCase()}
         </button>
       </section>
