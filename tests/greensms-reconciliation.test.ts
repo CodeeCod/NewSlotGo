@@ -45,6 +45,20 @@ test('GreenSMS statement import is validated, idempotent and reconciles exact re
     assert.equal(afterSnapshots.balanceComparisons[0].observedDeltaMinor, 9840)
     assert.equal(afterSnapshots.balanceComparisons[0].importedNetMinor, 9840)
     assert.equal(afterSnapshots.balanceComparisons[0].differenceMinor, 0)
+    const greensmsExport = [
+      'Телефон;"Дата отправки";Статус;Отправитель;Текст;Страна;Оператор;Регион;Тэг;SMS;Цена',
+      '79990000001;"2026-12-26 13:12:57";"Не доставлено";greensms;"Тестовое сообщение";Russia;Beeline;Region;slotgo-test;1;12,9',
+      '79990000002;"2026-12-26 13:14:32";Доставлено;GREENSMS;"Тестовое сообщение";Russia;Beeline;Region;slotgo-test;1;12,9',
+    ].join('\\n')
+    const providerRows = reconcile.parseGreenSmsStatementCsv('\\uFEFF' + greensmsExport)
+    assert.equal(providerRows.length, 2)
+    assert.equal(providerRows[0].direction, 'debit')
+    assert.equal(providerRows[0].amountMinor, 1290)
+    assert.equal(providerRows[0].currency, 'UNK')
+    assert.equal(providerRows[0].requestId, null)
+    assert.deepEqual(reconcile.importGreenSmsStatement(greensmsExport), { rows: 2, inserted: 2, duplicates: 0 })
+    assert.deepEqual(reconcile.importGreenSmsStatement(greensmsExport), { rows: 2, inserted: 0, duplicates: 2 })
+    assert.equal(reconcile.getGreenSmsReconciliation().currencies.find((row: any) => row.currency === 'UNK').debitsMinor, 2580)
     assert.throws(() => reconcile.parseGreenSmsStatementCsv('foo,bar\na,b'), /обязательные столбцы/)
     assert.throws(() => reconcile.parseGreenSmsStatementCsv([
       'operation_id,date,direction,amount,currency',
