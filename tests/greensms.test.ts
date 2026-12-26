@@ -155,6 +155,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     // Reminder scanning catches up after downtime instead of relying on a narrow 10-minute window.
     db.exec('CREATE TABLE IF NOT EXISTS owners(id INTEGER PRIMARY KEY,company TEXT)')
     db.prepare('INSERT OR IGNORE INTO owners(id,company) VALUES(8,?)').run('Тестовая организация')
+    // Move beyond the previous scan interval to exercise a fresh reminder pass.
     const scanNow = Date.now() + 130_000
     const moscowParts = (timestamp: number) => {
       const shifted = new Date(timestamp + 3 * 60 * 60_000)
