@@ -18,7 +18,8 @@ test('HLR send normalizes phone and sends one POST request to the documented end
     assert.equal(calls.length, 1)
     assert.equal(new URL(calls[0].url).pathname, '/hlr/send')
     assert.equal(calls[0].init?.method, 'POST')
-    assert.equal(new URLSearchParams(String(calls[0].init?.body)).get('to'), '79990000000')
+    assert.equal(new URL(calls[0].url).searchParams.get('to'), '79990000000')
+    assert.equal(calls[0].init?.body, undefined)
     assert.equal((calls[0].init?.headers as Record<string, string>).Authorization, 'Bearer test-token')
   } finally {
     globalThis.fetch = originalFetch
