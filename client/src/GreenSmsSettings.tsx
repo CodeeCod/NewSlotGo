@@ -94,6 +94,10 @@ function GreenSmsAnalytics({ data, days, onDaysChange }: {
     {data.events.length ? <div className="tableWrap"><table><thead><tr><th>Событие</th><th>Всего</th><th>Доставлено</th><th>Ошибки</th></tr></thead><tbody>
       {data.events.map((row: any) => <tr key={row.eventType}><td>{eventLabels[row.eventType] || row.eventType}</td><td>{row.total}</td><td>{row.delivered}</td><td>{row.failed}</td></tr>)}
     </tbody></table></div> : <p>За этот период сообщений нет.</p>}
+    <h4>Источники оплаты</h4>
+    {data.accounts.length ? <div className="tableWrap"><table><thead><tr><th>Источник</th><th>Сообщений</th></tr></thead><tbody>
+      {data.accounts.map((row: any) => <tr key={row.scope}><td>{row.scope === 'platform' ? 'Общий аккаунт SlotGo' : 'Аккаунт организации'}</td><td>{row.total}</td></tr>)}
+    </tbody></table></div> : <p>За этот период сообщений нет.</p>}
     <h4>Динамика по дням</h4>
     <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Всего</th><th>Доставлено</th><th>Ошибки</th></tr></thead><tbody>
       {data.daily.slice(-14).map((row: any) => <tr key={row.day}><td>{new Date(row.day + 'T00:00:00').toLocaleDateString('ru-RU')}</td><td>{row.total}</td><td>{row.delivered}</td><td>{row.failed}</td></tr>)}
