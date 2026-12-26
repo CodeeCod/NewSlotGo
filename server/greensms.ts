@@ -281,6 +281,8 @@ sql.exec(`CREATE TABLE IF NOT EXISTS greensms_hlr_requests(
 CREATE INDEX IF NOT EXISTS greensms_hlr_requests_created ON greensms_hlr_requests(created_at DESC);
 CREATE INDEX IF NOT EXISTS greensms_hlr_requests_status ON greensms_hlr_requests(status,updated_at);
 `)
+sql.prepare("UPDATE greensms_hlr_requests SET status='unknown',error=COALESCE(error,?),updated_at=? WHERE status='sending' AND created_at<?")
+  .run('Процесс завершился до сохранения ответа GreenSMS; требуется ручная сверка. Автоматический повтор запрещён.', Date.now(), Date.now() - 10 * 60 * 1000)
 
 const channelSettingsColumns = sql.prepare('PRAGMA table_info(greensms_channel_settings)').all() as { name: string }[]
 if (!channelSettingsColumns.some(column => column.name === 'event_channels')) {
