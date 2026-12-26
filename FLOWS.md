@@ -971,3 +971,13 @@
 4. Use Journal for the shared message history.
 5. Use Settings for shared-account credentials, webhook information, and service availability toggles.
 6. Switching workspaces hides unrelated forms and tables; it does not trigger provider requests or change service settings.
+
+
+## Independent GreenSMS service pages
+
+1. Select a service in the horizontal service navigation. Its own Overview opens first.
+2. Use **Operations** for that service's actions only; SMS, Viber, and WhatsApp forms are not shown together.
+3. Use **History** to inspect only the selected channel/service. Call Password, incoming calls, and HLR each keep their own history and status actions.
+4. Use **Settings** to change the selected service's availability. Shared API credentials and webhook settings remain in the global Settings area.
+5. Each service remembers its own selected tab when the administrator moves between services. The shared Journal continues to show the full message list.
+6. Tab changes are local UI navigation: they do not send provider requests, modify settings, or incur charges.
