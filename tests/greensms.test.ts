@@ -261,6 +261,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     // A transient status API failure must be rate-limited instead of polled on
     // every five-second worker tick.
     db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status IN ('queued','accepted')").run()
+    db.prepare("UPDATE appointments SET details='{}'").run()
     const pollNow = Date.now() + 10_000_000
     db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
