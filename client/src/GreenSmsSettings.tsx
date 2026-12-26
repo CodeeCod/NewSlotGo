@@ -174,6 +174,9 @@ export function GreenSmsSettings({ token }: { token: string }) {
   const [mode, setMode] = useState<'platform' | 'organization' | 'disabled'>('platform')
   const [sender, setSender] = useState('')
   const [events, setEvents] = useState<GreenSmsEvents>(DEFAULT_EVENTS)
+  const [channels, setChannels] = useState<any>({ preferredChannel: 'sms', viberSender: '', viberCascade: '', whatsappSender: '', whatsappTemplates: {} })
+  const [consentPhone, setConsentPhone] = useState('')
+  const [consentConfirmed, setConsentConfirmed] = useState(false)
   const [testPhone, setTestPhone] = useState('')
   const [testMessage, setTestMessage] = useState('Проверка связи SlotGo. Это тестовое SMS.')
   const [busy, setBusy] = useState(false)
@@ -183,6 +186,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
     const [value, history, stats] = await Promise.all([request('private/greensms', token), request('private/greensms/messages', token), request('private/greensms/analytics?days=' + days, token)])
     setMessages(history.rows || []); setAnalytics(stats); setSettings(value); setMode(value.mode); setSender(value.sender || '')
     setEvents({ ...DEFAULT_EVENTS, ...(value.events || {}) })
+    if (value.planAvailable) setChannels(await request('private/greensms/channels', token))
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить настройки GreenSMS.')) }, [token, days])
   async function save(event: FormEvent) {
@@ -210,6 +214,23 @@ export function GreenSmsSettings({ token }: { token: string }) {
     } catch (e: any) { setError(e.message || 'Не удалось отправить тестовое SMS.') }
     finally { setBusy(false) }
   }
+  async function saveChannels() {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request('private/greensms/channels', token, channels)
+      setChannels(result); setNotice('Настройки каналов GreenSMS сохранены.')
+    } catch (e: any) { setError(e.message || 'Не удалось сохранить каналы GreenSMS.') }
+    finally { setBusy(false) }
+  }
+  async function saveViberConsent(consented: boolean) {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request('private/greensms/consent', token, { phone: consentPhone, channel: 'viber', consented })
+      setNotice(consented ? 'Согласие Viber зарегистрировано для ' + result.recipient + '.' : 'Согласие Viber отозвано для ' + result.recipient + '.')
+      setConsentPhone(''); setConsentConfirmed(false); await load()
+    } catch (e: any) { setError(e.message || 'Не удалось обновить согласие Viber.') }
+    finally { setBusy(false) }
+  }
   if (!settings) return <article className="settingsCard"><h2>GreenSMS</h2><p>{error || 'Загрузка настроек…'}</p></article>
   return <article className="settingsCard">
     <div className="settingsHeading"><Plug/><div><h2>SMS через GreenSMS</h2><p>Выберите аккаунт для будущих сообщений. SlotGo не переключает плательщика автоматически.</p></div></div>
@@ -228,6 +249,31 @@ export function GreenSmsSettings({ token }: { token: string }) {
       <button className="primary" disabled={busy || (mode !== 'disabled' && !settings.planAvailable) || (mode === 'platform' && !settings.platformAvailable)}>{busy ? 'Сохранение…' : 'Сохранить настройки'}</button>
       <button type="button" className="border" disabled={busy || mode === 'disabled' || !settings.planAvailable || (mode === 'platform' && !settings.platformAvailable)} onClick={testBalance}>Проверить подключение и баланс</button>
     </form>
+    {settings.planAvailable && <section className="greenSmsChannels">
+      <h3>Каналы уведомлений</h3>
+      <p>Выбранный канал используется для новых автоматических уведомлений. SlotGo не переключает плательщика или канал автоматически. При отсутствии обязательного согласия или шаблона сообщение не ставится в очередь.</p>
+      <label>Основной канал<select value={channels.preferredChannel} onChange={e => setChannels((old: any) => ({ ...old, preferredChannel: e.target.value }))}>
+        <option value="sms">SMS</option><option value="viber">Viber</option><option value="whatsapp">WhatsApp</option>
+      </select></label>
+      {channels.preferredChannel === 'viber' && <>
+        <label>Согласованное имя отправителя Viber<input value={channels.viberSender || ''} maxLength={80} onChange={e => setChannels((old: any) => ({ ...old, viberSender: e.target.value }))} placeholder="Имя из настроек GreenSMS"/></label>
+        <label>Резервный канал при недоставке Viber<select value={channels.viberCascade || ''} onChange={e => setChannels((old: any) => ({ ...old, viberCascade: e.target.value }))}>
+          <option value="">Не использовать</option><option value="sms">SMS</option><option value="voice">Голосовой вызов</option>
+        </select></label>
+        <p>Viber требует предварительного согласия клиента. Отмечайте согласие ниже только после его фактического получения.</p>
+        <label>Телефон клиента<input type="tel" value={consentPhone} onChange={e => setConsentPhone(e.target.value)} placeholder="+7 999 000-00-00"/></label>
+        <label><input type="checkbox" checked={consentConfirmed} onChange={e => setConsentConfirmed(e.target.checked)}/> Клиент действительно дал согласие получать сообщения Viber.</label>
+        <button type="button" className="border" disabled={busy || !consentPhone.trim() || !consentConfirmed} onClick={() => saveViberConsent(true)}>Подтвердить согласие Viber</button>
+        <button type="button" className="border" disabled={busy || !consentPhone.trim()} onClick={() => saveViberConsent(false)}>Отозвать согласие</button>
+        <p>Зарегистрировано согласий: {channels.viberConsentedRecipients || 0}</p>
+      </>}
+      {channels.preferredChannel === 'whatsapp' && <>
+        <label>Номер WhatsApp Business API<input value={channels.whatsappSender || ''} maxLength={14} onChange={e => setChannels((old: any) => ({ ...old, whatsappSender: e.target.value }))} placeholder="79990000000"/></label>
+        <p>Для каждого события укажите точный текст одобренного в GreenSMS шаблона с префиксом @template. Не используйте произвольные или ещё не одобренные шаблоны.</p>
+        {EVENT_LABELS.map(event => <label key={event.key}>{event.label}<textarea rows={3} value={channels.whatsappTemplates?.[event.key] || ''} onChange={e => setChannels((old: any) => ({ ...old, whatsappTemplates: { ...(old.whatsappTemplates || {}), [event.key]: e.target.value } }))} placeholder="@template: UUID { [[variable1]]; [[variable2]] }"/></label>)}
+      </>}
+      <button type="button" className="primary" disabled={busy} onClick={saveChannels}>{busy ? 'Сохранение…' : 'Сохранить настройки каналов'}</button>
+    </section>}
     <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy}/>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
