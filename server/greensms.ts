@@ -566,6 +566,8 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const account = Number(res.locals.id), now = Date.now()
     sql.prepare("INSERT INTO greensms_cost_settings(account,monthly_limit_minor,currency,warning_percent,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET monthly_limit_minor=excluded.monthly_limit_minor,currency=excluded.currency,warning_percent=excluded.warning_percent,updated_at=excluded.updated_at")
       .run(account, parsed.data.monthlyLimitMinor, parsed.data.currency, parsed.data.warningPercent, now)
+    sql.prepare("UPDATE greensms_outbox SET status='queued',next_attempt=?,error=NULL,updated_at=? WHERE account=? AND status='budget_blocked'")
+      .run(now, now, account)
     res.json({ ok: true, ...parsed.data })
   })
 
