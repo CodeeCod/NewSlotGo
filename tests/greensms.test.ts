@@ -117,6 +117,21 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(platformJob.recipient, '79990000000')
     assert.equal(secrets.decryptPlatformSecret(platformJob.secret_snapshot), 'platform-secret')
 
+    // A channel can be overridden for one event without changing the default for others.
+    db.prepare('INSERT INTO greensms_platform_channels(id,viber_enabled,whatsapp_enabled,updated_at) VALUES(1,1,0,?)')
+      .run(Date.now())
+    db.prepare('INSERT INTO greensms_channel_settings(account,preferred_channel,viber_sender,event_channels,updated_at) VALUES(7,\'sms\',\'SlotGo\',?,?)')
+      .run(JSON.stringify({ cancelled: 'viber' }), Date.now())
+    db.prepare("INSERT INTO greensms_channel_consents(account,recipient,channel,consented,consented_at,source,updated_at) VALUES(7,'79990000000','viber',1,?,'test',?)")
+      .run(Date.now(), Date.now())
+    assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-cancelled-viber', '79990000000', 'Запись отменена'), true)
+    const viberJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_type='cancelled'").get() as any
+    assert.equal(viberJob.channel, 'viber')
+    assert.equal(viberJob.sender, 'SlotGo')
+    assert.equal(green.queueGreenSms(7, 'changed', 'booking-1-changed-default', '79990000000', 'Запись изменена'), true)
+    const defaultJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_type='changed'").get() as any
+    assert.equal(defaultJob.channel, 'sms')
+
     let sendCount = 0
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
