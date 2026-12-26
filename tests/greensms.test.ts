@@ -243,6 +243,18 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(await firstWorker, 'accepted')
     assert.equal(concurrentSendCount, 1)
     assert.equal((db.prepare("SELECT status FROM greensms_outbox WHERE event_key='concurrent-worker-test'").get() as any).status, 'accepted')
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/sms/send') {
+        sendCount++
+        assert.equal(init?.method, 'POST')
+        return new Response(JSON.stringify({ request_id: '12345678-1234-1234-1234-123456789012', cost: 1.25, currency: 'RUB' }), { status: 200 })
+      }
+      if (url.pathname === '/sms/status') {
+        return new Response(JSON.stringify({ status_code: 1, status: 'delivered' }), { status: 200 })
+      }
+      throw new Error('Unexpected GreenSMS endpoint: ' + url.pathname)
+    }) as typeof fetch
 
     db.prepare('INSERT INTO greensms_organization_settings(account,mode,sender,secret,updated_at) VALUES(7,?,?,?,?)')
       .run('organization', 'MyShop', secrets.encryptPlatformSecret('organization-secret'), Date.now())
