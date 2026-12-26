@@ -6,7 +6,30 @@ import { hasOption } from './plans'
 import { checkGreenSmsAccount, greenSmsRequest } from './greensms-api'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
+type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
 type Audit = (event: string, detail?: string) => void
+const GREEN_SMS_EVENTS: GreenSmsEvent[] = ['created', 'changed', 'cancelled', 'reminder24h', 'reminder2h']
+const greenSmsEventsSchema = z.object({
+  created: z.boolean(), changed: z.boolean(), cancelled: z.boolean(),
+  reminder24h: z.boolean(), reminder2h: z.boolean(),
+}).strict()
+function readGreenSmsEvents(account: number) {
+  const rows = sql.prepare('SELECT event_type,enabled FROM greensms_organization_events WHERE account=?').all(account) as {event_type:string;enabled:number}[]
+  const saved = new Map(rows.map(row => [row.event_type, !!row.enabled]))
+  return Object.fromEntries(GREEN_SMS_EVENTS.map(event => [event, saved.get(event) ?? true])) as Record<GreenSmsEvent, boolean>
+}
+function eventEnabled(account: number, event: GreenSmsEvent) {
+  return readGreenSmsEvents(account)[event]
+}
+async function sendGreenSmsTest(token: string, sender: string, phoneInput: string, messageInput: string) {
+  const phone = phoneInput.replace(/\\D/g, '')
+  const message = messageInput.trim()
+  if (!/^\\d{11,14}$/.test(phone)) throw new Error('Укажите корректный номер телефона в международном формате.')
+  if (!message || message.length > 400) throw new Error('Текст тестового SMS должен содержать от 1 до 400 символов.')
+  const result = await greenSmsRequest(token, '/sms/send', { to: phone, txt: message, ...(sender ? { from: sender } : {}), tag: 'slotgo-test' }, 'POST')
+  if (typeof result.request_id !== 'string' || !result.request_id) throw new Error('GreenSMS не вернул идентификатор тестового сообщения.')
+  return { ok: true, requestId: result.request_id, recipient: phone.replace(/^(\\d{2})\\d+(\\d{2})$/, '$1••••••$2') }
+}
 const platformSchema = z.object({
   enabled: z.boolean(),
   sender: z.string().trim().max(11).default(''),
@@ -16,6 +39,7 @@ const organizationSchema = z.object({
   mode: z.enum(['platform', 'organization', 'disabled']),
   sender: z.string().trim().max(11).default(''),
   token: z.string().max(2048).optional(),
+  events: greenSmsEventsSchema.optional(),
 }).strict()
 
 sql.exec(`
@@ -32,6 +56,13 @@ sql.exec(`
     sender TEXT NOT NULL DEFAULT '',
     secret TEXT NOT NULL DEFAULT '',
     updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS greensms_organization_events(
+    account INTEGER NOT NULL,
+    event_type TEXT NOT NULL CHECK(event_type IN ('created','changed','cancelled','reminder24h','reminder2h')),
+    enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY(account,event_type)
   );
   CREATE TABLE IF NOT EXISTS greensms_outbox(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,7 +108,7 @@ export function queueGreenSms(
   message: string,
 ) {
   try {
-    if (!hasOption(account, 'sms')) return false
+    if (!hasOption(account, 'sms') || !eventEnabled(account, eventType)) return false
     const resolved = resolveGreenSmsAccount(account)
     if (!resolved.available) return false
     const phone = recipient.replace(/\D/g, '')
@@ -308,6 +339,19 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     }
   })
 
+  app.post('/api/admin/greensms/test-send', async (req, res) => {
+    const parsed = z.object({ token: z.string().max(2048).optional(), phone: z.string().min(1).max(30), message: z.string().min(1).max(400) }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).send('Проверьте номер и текст тестового SMS.'); return }
+    const saved = readPlatform()
+    const token = parsed.data.token?.trim() || (saved?.secret ? decryptPlatformSecret(saved.secret) : '')
+    if (!token) { res.status(409).send('Сначала сохраните API Token общего аккаунта GreenSMS.'); return }
+    try {
+      res.json(await sendGreenSmsTest(token, saved?.sender || '', parsed.data.phone, parsed.data.message))
+    } catch (error) {
+      res.status(502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое SMS.')
+    }
+  })
+
   app.post('/api/admin/greensms/test', async (req, res) => {
     const parsed = z.object({ token: z.string().max(2048).optional() }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).send('Некорректный API Token.'); return }
@@ -331,6 +375,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       tokenSaved: !!setting.secret,
       planAvailable: hasOption(account, 'sms'),
       platformAvailable: !!platform?.enabled && !!platform.secret,
+      events: readGreenSmsEvents(account),
     })
   })
 
@@ -363,14 +408,38 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       const secret = parsed.data.mode === 'organization'
         ? (token ? encryptPlatformSecret(token) : previous.secret)
         : previous.secret
-      sql.prepare(`INSERT INTO greensms_organization_settings(account,mode,sender,secret,updated_at)
-        VALUES(?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET
-        mode=excluded.mode,sender=excluded.sender,secret=excluded.secret,updated_at=excluded.updated_at`)
-        .run(account, parsed.data.mode, parsed.data.sender, secret, Date.now())
-      audit('Изменён режим GreenSMS организации', 'Организация № ' + account + ' · ' + parsed.data.mode)
-      res.json({ ok: true, mode: parsed.data.mode, sender: parsed.data.sender, tokenSaved: !!secret })
+      const now = Date.now()
+      const save = sql.transaction(() => {
+        sql.prepare(`INSERT INTO greensms_organization_settings(account,mode,sender,secret,updated_at)
+          VALUES(?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET
+          mode=excluded.mode,sender=excluded.sender,secret=excluded.secret,updated_at=excluded.updated_at`)
+          .run(account, parsed.data.mode, parsed.data.sender, secret, now)
+        if (parsed.data.events) {
+          const upsert = sql.prepare(`INSERT INTO greensms_organization_events(account,event_type,enabled,updated_at)
+            VALUES(?,?,?,?) ON CONFLICT(account,event_type) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at`)
+          for (const event of GREEN_SMS_EVENTS) upsert.run(account, event, +parsed.data.events[event], now)
+        }
+      })
+      save()
+      audit('Изменены настройки GreenSMS организации', 'Организация № ' + account + ' · ' + parsed.data.mode + ' · события обновлены')
+      res.json({ ok: true, mode: parsed.data.mode, sender: parsed.data.sender, tokenSaved: !!secret, events: readGreenSmsEvents(account) })
     } catch (error) {
       res.status(502).send(error instanceof Error ? error.message : 'Не удалось проверить GreenSMS.')
+    }
+  })
+
+  app.post('/api/private/greensms/test-send', async (req, res) => {
+    const parsed = z.object({ phone: z.string().min(1).max(30), message: z.string().min(1).max(400) }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).send('Проверьте номер и текст тестового SMS.'); return }
+    const account = Number(res.locals.id)
+    if (!hasOption(account, 'sms')) { res.status(403).send('SMS через GreenSMS не входит в ваш тариф.'); return }
+    const setting = readOrganization(account)
+    const resolved = resolveGreenSmsAccount(account)
+    if (!resolved.available) { res.status(409).send('Выбранный аккаунт GreenSMS недоступен. Проверьте режим и настройки.'); return }
+    try {
+      res.json({ ...await sendGreenSmsTest(resolved.token, resolved.sender, parsed.data.phone, parsed.data.message), mode: setting.mode })
+    } catch (error) {
+      res.status(502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое SMS.')
     }
   })
 
