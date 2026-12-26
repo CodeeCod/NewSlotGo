@@ -364,6 +364,8 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     assert.equal(await balanceSummary.count(), 1, 'the balance summary must be directly below the GreenSMS heading');
     const sectionMenu = current.locator('.greenSmsSectionNav');
     assert.deepEqual(await sectionMenu.locator('button').allTextContents(), ['Обзор', 'Отправка', 'Аналитика', 'История', 'Настройки']);
+    assert.equal(await sectionMenu.evaluate((element) => getComputedStyle(element).flexWrap), 'nowrap', 'GreenSMS section menu must remain horizontal');
+    assert.equal(await sectionMenu.evaluate((element) => getComputedStyle(element).overflowX), 'auto', 'GreenSMS section menu must scroll horizontally when needed');
     const adminPath = new URL(current.url()).pathname;
     for (const section of ['overview', 'send', 'analytics', 'history', 'settings']) {
       await sectionMenu.locator('button[data-section="' + section + '"]').click();
