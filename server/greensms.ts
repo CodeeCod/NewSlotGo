@@ -287,8 +287,79 @@ export function resolveGreenSmsAccount(account: number) {
   }
 }
 
+
+export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 = 30, now = Date.now()) {
+  const today = new Date(now)
+  const firstDay = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) - (days - 1) * 24 * 60 * 60_000
+  const scopeSql = account === null ? '' : ' AND account=?'
+  const params = account === null ? [firstDay] : [firstDay, account]
+  const totals = sql.prepare(`SELECT COUNT(*) AS total,
+    SUM(CASE WHEN status='queued' THEN 1 ELSE 0 END) AS queued,
+    SUM(CASE WHEN status='sending' THEN 1 ELSE 0 END) AS sending,
+    SUM(CASE WHEN status='accepted' THEN 1 ELSE 0 END) AS accepted,
+    SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status='undelivered' THEN 1 ELSE 0 END) AS undelivered,
+    SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,
+    SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS unknown,
+    SUM(CASE WHEN status='cancelled' THEN 1 ELSE 0 END) AS cancelled
+    FROM greensms_outbox WHERE created_at>=?${scopeSql}`).get(...params) as Record<string, number | null>
+  const events = sql.prepare(`SELECT event_type AS eventType,COUNT(*) AS total,
+    SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status IN ('failed','undelivered') THEN 1 ELSE 0 END) AS failed
+    FROM greensms_outbox WHERE created_at>=?${scopeSql} GROUP BY event_type ORDER BY total DESC,event_type`)
+    .all(...params) as { eventType: string; total: number; delivered: number; failed: number }[]
+  const accounts = sql.prepare(`SELECT account_scope AS scope,COUNT(*) AS total
+    FROM greensms_outbox WHERE created_at>=?${scopeSql} GROUP BY account_scope ORDER BY account_scope`)
+    .all(...params) as { scope: string; total: number }[]
+  const dailyRows = sql.prepare(`SELECT strftime('%Y-%m-%d',created_at/1000,'unixepoch') AS day,
+    COUNT(*) AS total,
+    SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status IN ('failed','undelivered') THEN 1 ELSE 0 END) AS failed
+    FROM greensms_outbox WHERE created_at>=?${scopeSql}
+    GROUP BY strftime('%Y-%m-%d',created_at/1000,'unixepoch') ORDER BY day`)
+    .all(...params) as { day: string; total: number; delivered: number; failed: number }[]
+  const dailyMap = new Map(dailyRows.map(row => [row.day, row]))
+  const daily = Array.from({ length: days }, (_, index) => {
+    const day = new Date(firstDay + index * 24 * 60 * 60_000).toISOString().slice(0, 10)
+    const row = dailyMap.get(day)
+    return { day, total: row?.total || 0, delivered: row?.delivered || 0, failed: row?.failed || 0 }
+  })
+  const number = (key: string) => Number(totals[key] || 0)
+  const terminal = number('delivered') + number('undelivered') + number('failed')
+  return {
+    days,
+    since: new Date(firstDay).toISOString(),
+    total: number('total'),
+    statuses: {
+      queued: number('queued'), sending: number('sending'), accepted: number('accepted'),
+      delivered: number('delivered'), undelivered: number('undelivered'),
+      failed: number('failed'), unknown: number('unknown'), cancelled: number('cancelled'),
+    },
+    delivery: {
+      checked: terminal,
+      delivered: number('delivered'),
+      failed: number('undelivered') + number('failed'),
+      rate: terminal ? Math.round(number('delivered') / terminal * 1000) / 10 : null,
+    },
+    events,
+    accounts,
+    daily,
+  }
+}
+
 export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   if (process.env.NODE_ENV !== 'test') startGreenSmsWorker()
+  app.get('/api/admin/greensms/analytics', (req, res) => {
+    const days = req.query.days === undefined ? 30 : Number(req.query.days)
+    if (![7, 30, 90].includes(days)) { res.status(400).send('Период аналитики должен быть 7, 30 или 90 дней.'); return }
+    res.json(getGreenSmsAnalytics(null, days as 7 | 30 | 90))
+  })
+  app.get('/api/private/greensms/analytics', (req, res) => {
+    const days = req.query.days === undefined ? 30 : Number(req.query.days)
+    if (![7, 30, 90].includes(days)) { res.status(400).send('Период аналитики должен быть 7, 30 или 90 дней.'); return }
+    res.json(getGreenSmsAnalytics(Number(res.locals.id), days as 7 | 30 | 90))
+  })
+
   app.get('/api/admin/greensms/messages', (_req, res) => {
     const queue = sql.prepare('SELECT g.id,g.account,g.account_scope,g.recipient,g.event_type,g.status,g.attempts,g.provider_request_id,g.error,g.created_at,g.updated_at,o.company FROM greensms_outbox g LEFT JOIN owners o ON o.id=g.account ORDER BY g.id DESC LIMIT 50').all() as any[]
     res.json({ rows: queue.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })) })
