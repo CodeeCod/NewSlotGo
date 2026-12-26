@@ -258,6 +258,28 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     db.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(restricted))
     assert.equal(green.queueGreenSms(8, 'changed', 'booking-8-no-sms', '79990000001', 'Нет опции'), false)
 
+    // A transient status API failure must be rate-limited instead of polled on
+    // every five-second worker tick.
+    db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status IN ('queued','accepted')").run()
+    const pollNow = Date.now() + 10_000_000
+    db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,provider_request_id,created_at,updated_at
+    ) VALUES(7,'platform','79990000999','Проверка','SlotGo','created','poll-retry-test',?,'accepted',0,0,
+      '12345678-1234-1234-1234-123456789012',?,?)`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), pollNow, pollNow)
+    let statusPollCount = 0
+    globalThis.fetch = (async () => {
+      statusPollCount++
+      throw new Error('Temporary GreenSMS status outage')
+    }) as typeof fetch
+    assert.equal(await green.processGreenSmsQueue(pollNow + 61_000), 'poll_retry')
+    assert.equal(statusPollCount, 1)
+    assert.equal(await green.processGreenSmsQueue(pollNow + 91_000), 'empty')
+    assert.equal(statusPollCount, 1)
+    assert.equal(await green.processGreenSmsQueue(pollNow + 122_000), 'poll_retry')
+    assert.equal(statusPollCount, 2)
+
   } finally {
     globalThis.fetch = originalFetch
     if (db && db.open) db.close()
