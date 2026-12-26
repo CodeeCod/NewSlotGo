@@ -275,3 +275,12 @@
 @media(max-width:700px){.greenSmsServiceNav{margin:8px 0 12px;padding:7px}.greenSmsServiceNavLabel{font-size:10px}.greenSmsServiceNav button{min-height:36px;padding:8px 11px}}
 
 .greenSmsServiceNav button:disabled{opacity:.55;cursor:not-allowed;background:#f1f1f4;color:var(--muted)}
+
+
+/* GreenSMS admin: render one focused service workspace at a time. */
+.greenSmsAdminLayout [hidden]{display:none!important}
+.greenSmsServicePageHeader{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:4px 2px 12px;border-bottom:1px solid var(--line);margin:2px 0 14px}
+.greenSmsServicePageHeader h2{margin:0;font-size:21px}
+.greenSmsServicePageHeader p{margin:4px 0 0;color:var(--gray);font-size:13px}
+.greenSmsServiceNav button[aria-pressed=true]{background:#eeebff;border-color:#d8d0ff;color:var(--blue)}
+@media(max-width:700px){.greenSmsServicePageHeader{align-items:flex-start;flex-direction:column;gap:4px}.greenSmsServicePageHeader h2{font-size:19px}}
