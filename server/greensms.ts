@@ -443,6 +443,8 @@ export async function processGreenSmsQueue(now = Date.now()) {
         const status = channel === 'sms'
           ? await greenSmsRequest(token, '/sms/status', { id: accepted.provider_request_id }, 'GET')
           : await getGreenSmsChannelStatus(token, channel as GreenSmsChannel, accepted.provider_request_id)
+        // Some provider responses expose the final charge only during status lookup.
+        recordProviderCost(accepted.id, status)
         const code = Number(status.status_code)
         const mapped = code === 1 ? 'delivered' : code === 2 ? 'undelivered' : code === 16 || code === 34 ? 'failed' : 'accepted'
         const detail = mapped === 'undelivered' || mapped === 'failed'
