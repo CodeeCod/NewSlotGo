@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Plug, ShieldCheck, Send } from 'lucide-react'
 import { API_BASE } from './lib/queryClient'
 
+type GreenSmsServiceKey = 'sms' | 'viber' | 'whatsapp' | 'calls' | 'incoming' | 'hlr'
+type GreenSmsServiceTab = 'overview' | 'operations' | 'history' | 'settings'
 type GreenSmsEvents = {
   created: boolean
   changed: boolean
@@ -285,7 +287,7 @@ function GreenSmsAdvancedAnalytics({ token, admin = false }: { token: string; ad
   </section>
 }
 
-function GreenSmsHlrPanel({ token, enabled }: { token: string; enabled: boolean }) {
+function GreenSmsHlrPanel({ token, enabled, tab }: { token: string; enabled: boolean; tab: GreenSmsServiceTab }) {
   const [phone, setPhone] = useState('')
   const [rows, setRows] = useState<any[]>([])
   const [busy, setBusy] = useState(false)
@@ -326,9 +328,12 @@ function GreenSmsHlrPanel({ token, enabled }: { token: string; enabled: boolean 
     <h3>Проверка номеров HLR</h3>
     <p>Платная проверка доступности мобильного номера без звонка и SMS. Каждый запрос сохраняется в истории. Повторно отправлять запрос при неопределённом результате нельзя.</p>
     {!enabled && <p role="status">HLR отключён. Включите сервис в настройках доступности GreenSMS.</p>}
+    <div hidden={tab !== 'operations'}>
     <label>Номер телефона<input data-testid="greensms-hlr-phone" type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+7 999 000-00-00" maxLength={30}/></label>
     <button type="button" className="primary" data-testid="greensms-hlr-check" disabled={!enabled || busy || !phone.trim()} onClick={check}>{busy ? 'Проверка…' : 'Проверить номер через HLR'}</button>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+    </div>
+    <div hidden={tab !== 'history'}>
     <h4>История HLR-запросов</h4>
     {rows.length ? <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Номер</th><th>ID GreenSMS</th><th>Статус</th><th>Результат API</th><th>Стоимость</th><th>Действие</th></tr></thead><tbody>
       {rows.map(row => {
@@ -344,12 +349,13 @@ function GreenSmsHlrPanel({ token, enabled }: { token: string; enabled: boolean 
         </tr>
       })}
     </tbody></table></div> : <p>HLR-запросов пока нет.</p>}
+    </div>
   </section>
 }
 
 
-function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mode }: {
-  token: string; callPasswordEnabled: boolean; incomingCallEnabled: boolean; mode: 'password' | 'incoming'
+function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mode, tab }: {
+  token: string; callPasswordEnabled: boolean; incomingCallEnabled: boolean; mode: 'password' | 'incoming'; tab: GreenSmsServiceTab
 }) {
   const [phone, setPhone] = useState('')
   const [language, setLanguage] = useState<'ru' | 'en'>('ru')
@@ -393,6 +399,7 @@ function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mo
   return <section className="greenSmsSection" id="greensms-calls" data-testid="greensms-call-panel">
     <h3>{mode === 'password' ? 'Call Password' : 'Входящие звонки'}</h3>
     <p>Call Password подтверждает номер входящим звонком: код — последние четыре цифры номера звонящего. В режиме входящего звонка GreenSMS возвращает номер, на который должен позвонить абонент.</p>
+    <div hidden={tab !== 'operations'}>
     <label>Номер абонента<input data-testid="greensms-call-phone" type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+7 999 000-00-00" maxLength={30}/></label>
     <div className="greenSmsCallActions">
       {mode === 'password' && <div>
@@ -409,6 +416,8 @@ function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mo
       </div>}
     </div>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+    </div>
+    <div hidden={tab !== 'history'}>
     <h4>История {mode === 'password' ? 'Call Password' : 'входящих звонков'}</h4>
     {rows.filter(row => mode === 'password' ? row.kind === 'call_password' : row.kind !== 'call_password').length ? <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Услуга</th><th>Абонент</th><th>ID GreenSMS</th><th>Номер для звонка</th><th>Статус</th><th>Стоимость</th><th>Действие</th></tr></thead><tbody>
       {rows.filter(row => mode === 'password' ? row.kind === 'call_password' : row.kind !== 'call_password').map(row => <tr key={row.id}>
@@ -422,6 +431,7 @@ function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mo
         <td>{row.provider_request_id && ['accepted','pending','unknown'].includes(row.status) ? <button type="button" className="border" disabled={busy} onClick={() => refreshStatus(row)}>Обновить статус</button> : '—'}</td>
       </tr>)}
     </tbody></table></div> : <p>{mode === 'password' ? 'Запросов Call Password пока нет.' : 'Запросов входящих звонков пока нет.'}</p>}
+    </div>
   </section>
 }
 
@@ -451,8 +461,14 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const [balance, setBalance] = useState<string | number | null>(null)
   const [balanceCheckedAt, setBalanceCheckedAt] = useState<number | null>(null)
-  const [activeSection, setActiveSection] = useState<'overview' | 'sms' | 'viber' | 'whatsapp' | 'analytics' | 'history' | 'settings' | 'calls' | 'incoming' | 'hlr'>('overview')
+  const [activeSection, setActiveSection] = useState< ('overview')
+  const [serviceTabs, setServiceTabs] = useState<Record<GreenSmsServiceKey, GreenSmsServiceTab>>({ sms: 'overview', viber: 'overview', whatsapp: 'overview', calls: 'overview', incoming: 'overview', hlr: 'overview' })
   const [error, setError] = useState('')
+  function selectServiceTab(service: GreenSmsServiceKey, tab: GreenSmsServiceTab) {
+    setServiceTabs(current => ({ ...current, [service]: tab }))
+  }
+  const isServicePage = ['sms', 'viber', 'whatsapp', 'calls', 'incoming', 'hlr'].includes(activeSection)
+  const currentServiceTab = isServicePage ? serviceTabs[activeSection as GreenSmsServiceKey] : 'overview'
   async function load() {
     const [value, history, stats, channels, costs, reconcile] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token), request('admin/greensms/reconciliation', token)])
     setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setReconciliation(reconcile); if (reconcile.latestBalance) { setBalance(reconcile.latestBalance.balance); setBalanceCheckedAt(reconcile.latestBalance.checked_at) }; setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability({ viberEnabled: !!channels.viberEnabled, whatsappEnabled: !!channels.whatsappEnabled, hlrEnabled: !!channels.hlrEnabled, callPasswordEnabled: !!channels.callPasswordEnabled, incomingCallEnabled: !!channels.incomingCallEnabled })
@@ -577,6 +593,34 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         <button type="button" aria-pressed={activeSection === 'hlr'} onClick={() => setActiveSection('hlr')}>HLR</button>
       </div>
       {activeSection !== 'overview' && <div className="greenSmsServicePageHeader"><h2>{activeSection === 'sms' ? 'SMS' : activeSection === 'viber' ? 'Viber' : activeSection === 'whatsapp' ? 'WhatsApp' : activeSection === 'calls' ? 'Call Password' : activeSection === 'incoming' ? 'Входящие звонки' : activeSection === 'hlr' ? 'HLR' : activeSection === 'analytics' ? 'Расходы' : activeSection === 'history' ? 'Журнал' : 'Настройки'}</h2><p>{activeSection === 'sms' ? 'Тестовая отправка SMS и история операций.' : activeSection === 'viber' ? 'Отправка Viber-сообщений и параметры канала.' : activeSection === 'whatsapp' ? 'Отправка сообщений по одобренным шаблонам WhatsApp.' : activeSection === 'calls' ? 'Проверка номера входящим звонком и получение кода.' : activeSection === 'incoming' ? 'Получение номера GreenSMS для входящего звонка абонента.' : activeSection === 'hlr' ? 'Проверка мобильных номеров и результаты HLR.' : activeSection === 'analytics' ? 'Подтверждённые расходы, доставка и надёжность.' : activeSection === 'history' ? 'Общая история сообщений и операций.' : 'Параметры общего аккаунта и доступность сервисов.'}</p></div>}
+      {isServicePage && <nav className="greenSmsServiceTabs" aria-label="Разделы сервиса" data-testid="greensms-service-tabs">
+        {(['overview', 'operations', 'history', 'settings'] as GreenSmsServiceTab[]).map(tab => <button key={tab} type="button" data-service-tab={tab} aria-pressed={currentServiceTab === tab} onClick={() => selectServiceTab(activeSection as GreenSmsServiceKey, tab)}>{tab === 'overview' ? 'Обзор' : tab === 'operations' ? 'Операции' : tab === 'history' ? 'История' : 'Настройки'}</button>)}
+      </nav>}
+      {isServicePage && <section className="greenSmsServiceOverview" hidden={currentServiceTab !== 'overview'} data-testid="greensms-service-overview">
+        <div className="greenSmsMetricGrid">
+          <p><strong>{activeSection === 'sms' ? messages.filter(row => (row.channel || 'sms') === 'sms').length : activeSection === 'viber' || activeSection === 'whatsapp' ? messages.filter(row => row.channel === activeSection).length : '—'}</strong><span>Операций в истории</span></p>
+          <p><strong>{activeSection === 'sms' ? (enabled ? 'Включён' : 'Отключён') : activeSection === 'viber' ? (channelAvailability.viberEnabled ? 'Разрешён' : 'Отключён') : activeSection === 'whatsapp' ? (channelAvailability.whatsappEnabled ? 'Разрешён' : 'Отключён') : activeSection === 'calls' ? (channelAvailability.callPasswordEnabled ? 'Разрешён' : 'Отключён') : activeSection === 'incoming' ? (channelAvailability.incomingCallEnabled ? 'Разрешён' : 'Отключён') : (channelAvailability.hlrEnabled ? 'Разрешён' : 'Отключён')}</strong><span>Доступность сервиса</span></p>
+          <p><strong>{enabled ? 'SlotGo' : '—'}</strong><span>Общий аккаунт</span></p>
+        </div>
+        <p>Операции, история и настройки разделены по вкладкам. Переходы между ними не выполняют платных запросов.</p>
+      </section>}
+      {isServicePage && <section className="greenSmsServiceSettings" hidden={currentServiceTab !== 'settings'} data-testid="greensms-service-settings">
+        <h3>Настройки {activeSection === 'sms' ? 'SMS' : activeSection === 'viber' ? 'Viber' : activeSection === 'whatsapp' ? 'WhatsApp' : activeSection === 'calls' ? 'Call Password' : activeSection === 'incoming' ? 'входящих звонков' : 'HLR'}</h3>
+        {activeSection === 'sms' ? <>
+          <label><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)}/> Разрешить использование общего аккаунта SMS</label>
+          <label>Имя отправителя SMS<input value={sender} maxLength={11} onChange={event => setSender(event.target.value)} placeholder="SlotGo"/></label>
+          <button type="button" className="primary" disabled={busy} onClick={() => action('save')}>Сохранить настройки SMS</button>
+        </> : <>
+          {activeSection === 'viber' && <label><input type="checkbox" checked={channelAvailability.viberEnabled} onChange={event => setChannelAvailability(old => ({ ...old, viberEnabled: event.target.checked }))}/> Разрешить Viber для общего аккаунта</label>}
+          {activeSection === 'whatsapp' && <label><input type="checkbox" checked={channelAvailability.whatsappEnabled} onChange={event => setChannelAvailability(old => ({ ...old, whatsappEnabled: event.target.checked }))}/> Разрешить WhatsApp для общего аккаунта</label>}
+          {activeSection === 'calls' && <label><input type="checkbox" checked={channelAvailability.callPasswordEnabled} onChange={event => setChannelAvailability(old => ({ ...old, callPasswordEnabled: event.target.checked }))}/> Разрешить платный Call Password</label>}
+          {activeSection === 'incoming' && <label><input type="checkbox" checked={channelAvailability.incomingCallEnabled} onChange={event => setChannelAvailability(old => ({ ...old, incomingCallEnabled: event.target.checked }))}/> Разрешить приём входящих звонков</label>}
+          {activeSection === 'hlr' && <label><input type="checkbox" checked={channelAvailability.hlrEnabled} onChange={event => setChannelAvailability(old => ({ ...old, hlrEnabled: event.target.checked }))}/> Разрешить платные HLR-проверки</label>}
+          <p>Отключение блокирует новые запросы, но не удаляет историю и подтверждённые расходы.</p>
+          <button type="button" className="primary" disabled={busy} onClick={saveChannelAvailability}>Сохранить настройки сервиса</button>
+        </>}
+        <p>Общие параметры API Token и webhook находятся в разделе «Настройки» GreenSMS.</p>
+      </section>}
       <section className="greenSmsQuickStatus" aria-label="Доступность каналов" hidden={activeSection !== 'overview'}>
         <div><b>SMS</b><span className={enabled ? 'isAvailable' : 'isUnavailable'}>{enabled ? 'Общий аккаунт включён' : 'Общий аккаунт отключён'}</span></div>
         <div><b>Viber</b><span className={channelAvailability.viberEnabled ? 'isAvailable' : 'isUnavailable'}>{channelAvailability.viberEnabled ? 'Разрешён' : 'Не разрешён'}</span></div>
@@ -613,8 +657,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <button className="primary wide" disabled={busy} onClick={() => action('save')}>{busy ? 'Выполняется…' : 'Сохранить настройки'}</button>
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
       </div>
-      <section id="greensms-send" className="greenSmsSection"><div hidden={activeSection !== 'sms'}><h3>SMS · Операции</h3><TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/></div>
-      <div hidden={activeSection !== 'viber' && activeSection !== 'whatsapp'}><section className="greenSmsTest" aria-labelledby="admin-greensms-channel-test" data-testid="greensms-admin-channel-test">
+      <section id="greensms-send" className="greenSmsSection"><div hidden={activeSection !== 'sms' || currentServiceTab !== 'operations'}><h3>SMS · Операции</h3><TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/></div>
+      <div hidden={!(activeSection === 'viber' || activeSection === 'whatsapp') || currentServiceTab !== 'operations'}><section className="greenSmsTest" aria-labelledby="admin-greensms-channel-test" data-testid="greensms-admin-channel-test">
         <h3 id="admin-greensms-channel-test">{activeSection === 'viber' ? 'Отправка Viber' : 'Отправка WhatsApp'}</h3>
         <p>Сообщение отправляется реально и оплачивается с общего аккаунта GreenSMS SlotGo. Оно попадёт в общую историю и статистику расходов как платформенный тест. Перед отправкой убедитесь, что получатель заранее дал согласие.</p>
         <label>Номер получателя
@@ -722,12 +766,13 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         </tbody></table></div> : null}
       </section>
       </section>
-      <div hidden={activeSection !== 'calls'}><GreenSmsCallPanel token={token} callPasswordEnabled={channelAvailability.callPasswordEnabled} incomingCallEnabled={channelAvailability.incomingCallEnabled} mode="password"/></div>
-      <div hidden={activeSection !== 'incoming'}><GreenSmsCallPanel token={token} callPasswordEnabled={channelAvailability.callPasswordEnabled} incomingCallEnabled={channelAvailability.incomingCallEnabled} mode="incoming"/></div>
-      <div hidden={activeSection !== 'hlr'}><GreenSmsHlrPanel token={token} enabled={channelAvailability.hlrEnabled}/></div>
-      <section id="greensms-history" className="greenSmsSection" hidden={activeSection !== 'history'}><h3>История сообщений</h3>
-      {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.account === 0 ? 'Платформенный тест' : row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type === 'test' ? 'Тестовое сообщение' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td><td>{row.status === 'unknown' ? <button type="button" className="border" disabled={busy} onClick={() => resolveUnknownMessage(row)}>Сверить результат</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
+      <div hidden={activeSection !== 'calls' || !['operations','history'].includes(currentServiceTab)}><GreenSmsCallPanel token={token} callPasswordEnabled={channelAvailability.callPasswordEnabled} incomingCallEnabled={channelAvailability.incomingCallEnabled} mode="password" tab={currentServiceTab}/></div>
+      <div hidden={activeSection !== 'incoming' || !['operations','history'].includes(currentServiceTab)}><GreenSmsCallPanel token={token} callPasswordEnabled={channelAvailability.callPasswordEnabled} incomingCallEnabled={channelAvailability.incomingCallEnabled} mode="incoming" tab={currentServiceTab}/></div>
+      <div hidden={activeSection !== 'hlr' || !['operations','history'].includes(currentServiceTab)}><GreenSmsHlrPanel token={token} enabled={channelAvailability.hlrEnabled} tab={currentServiceTab}/></div>
+      <section className="greenSmsSection" hidden={!isServicePage || !['sms','viber','whatsapp'].includes(activeSection) || currentServiceTab !== 'history'} data-testid="greensms-service-message-history"><h3>История {activeSection === 'sms' ? 'SMS' : activeSection === 'viber' ? 'Viber' : 'WhatsApp'}</h3>
+      {messages.filter(row => (row.channel || 'sms') === activeSection).length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{messages.filter(row => (row.channel || 'sms') === activeSection).map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.account === 0 ? 'Платформенный тест' : row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type === 'test' ? 'Тестовое сообщение' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td><td>{row.status === 'unknown' ? <button type="button" className="border" disabled={busy} onClick={() => resolveUnknownMessage(row)}>Сверить результат</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
       </section>
+      <section id="greensms-history" className="greenSmsSection" hidden={activeSection !== 'history'}><h3>Общий журнал сообщений</h3>{messages.length ? <p>Всего записей: {messages.length}. Для просмотра операций отдельного канала откройте его вкладку «История».</p> : <p>Отправок пока нет.</p>}</section>
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     </div>
     <div id="greensms-settings" className="greenSmsAdminSettings" hidden={activeSection !== 'settings'}>
