@@ -931,14 +931,14 @@
 3. Тарифы по странам и операторам отображаются таблицей; поиск фильтрует страну, оператора, MCC и MNC.
 4. Ошибка одного метода API не скрывает успешные результаты остальных.
 
-## GreenSMS — HLR number checks
+## GreenSMS — HLR: проверка мобильных номеров
 
-- [x] Superadmin can enable or disable HLR independently from Viber and WhatsApp in GreenSMS service availability settings.
-- [x] Disabled HLR rejects new lookups and status polling; existing history and expenses remain intact.
-- [x] A paid lookup is submitted once through `POST /hlr/send`; the returned `request_id` is stored before status polling.
-- [x] Result retrieval uses `GET /hlr/status` with the original number and provider request ID; no second paid lookup is issued.
-- [x] The history shows masked phone, request ID, status, raw provider response fields, error and confirmed cost.
-- [x] The original phone is encrypted at rest; only its masked form is returned in history lists.
-- [x] HLR costs enter common GreenSMS expense analytics only when GreenSMS explicitly returns an amount and ISO currency. Missing price is marked unconfirmed and is never estimated from a public tariff.
-- [x] Ambiguous network failures and accepted responses without a valid request ID are marked for manual reconciliation; automatic paid retries are prohibited.
-- [x] Unit tests cover request normalization, API endpoints, request IDs, status polling and confirmed-cost parsing; Playwright covers the admin form and history.
+- [x] Суперадминистратор может отдельно включать и отключать HLR в настройках доступности сервисов общего аккаунта.
+- [x] При отключённом HLR новые проверки и обновление статуса блокируются; история и расходы сохраняются.
+- [x] Платный запрос выполняется один раз через `POST /hlr/send`; возвращённый `request_id` сохраняется до опроса статуса.
+- [x] Результат запрашивается через `GET /hlr/status` с исходным номером и ID провайдера; повторный платный запрос не создаётся.
+- [x] История показывает маскированный номер, ID запроса, статус, поля ответа API, ошибку и подтверждённую стоимость.
+- [x] Исходный номер хранится зашифрованным; в списках истории возвращается только маскированный номер.
+- [x] HLR включается в общую аналитику расходов GreenSMS только при явном возврате провайдером суммы и ISO-валюты. Неизвестная стоимость не оценивается по публичному тарифу.
+- [x] Неоднозначные сетевые ошибки и успешные ответы без корректного ID отмечаются для ручной сверки; автоматические платные повторы запрещены.
+- [x] Unit-тесты покрывают нормализацию номера, API endpoints, ID запросов, получение статуса и разбор подтверждённой стоимости; Playwright проверяет форму и историю.
