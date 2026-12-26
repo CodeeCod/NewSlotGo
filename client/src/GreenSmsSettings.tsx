@@ -705,15 +705,15 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
           </tbody></table></div></>}
 
         <h4>Суммы по валютам</h4>
-        {costAnalytics?.currencies?.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Сообщений</th><th>Сумма</th></tr></thead><tbody>
+        {costAnalytics?.currencies?.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Операций</th><th>Сумма</th></tr></thead><tbody>
           {costAnalytics.currencies.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{row.messages}</td><td>{(row.amountMinor / 100).toFixed(2)}</td></tr>)}
         </tbody></table></div> : <p>Подтверждённых списаний в этом периоде пока нет.</p>}
         <h4>По каналам и организациям</h4>
         {costAnalytics?.byChannel?.length ? <div className="tableWrap"><table><thead><tr><th>Канал</th><th>Валюта</th><th>Сообщений</th><th>Сумма</th><th>Без стоимости</th></tr></thead><tbody>
-          {costAnalytics.byChannel.map((row: any, i: number) => <tr key={row.channel + ':' + row.currency + ':' + i}><td>{row.channel}</td><td>{row.currency || '—'}</td><td>{row.messages}</td><td>{row.amountMinor === null ? '—' : (row.amountMinor / 100).toFixed(2)}</td><td>{row.unconfirmed}</td></tr>)}
+          {costAnalytics.byChannel.map((row: any, i: number) => <tr key={row.channel + ':' + row.currency + ':' + i}><td>{row.channel === 'call_password' ? 'Call Password' : row.channel === 'call_receive' ? 'Входящий звонок' : row.channel}</td><td>{row.currency || '—'}</td><td>{row.messages}</td><td>{row.amountMinor === null ? '—' : (row.amountMinor / 100).toFixed(2)}</td><td>{row.unconfirmed}</td></tr>)}
         </tbody></table></div> : <p>Нет данных по каналам.</p>}
         {costAnalytics?.byAccount?.length ? <div className="tableWrap"><table><thead><tr><th>Организация</th><th>Плательщик</th><th>Валюта</th><th>Сообщений</th><th>Сумма</th></tr></thead><tbody>
-          {costAnalytics.byAccount.map((row: any, i: number) => <tr key={row.account + ':' + row.currency + ':' + i}><td>{row.account === 0 ? 'Платформа (тестовые SMS)' : '№ ' + row.account}</td><td>{row.account_scope === 'platform' ? 'SlotGo' : 'Организация'}</td><td>{row.currency || '—'}</td><td>{row.messages}</td><td>{row.amountMinor === null ? '—' : (row.amountMinor / 100).toFixed(2)}</td></tr>)}
+          {costAnalytics.byAccount.map((row: any, i: number) => <tr key={row.account + ':' + row.currency + ':' + i}><td>{row.account === 0 ? 'Платформа SlotGo' : '№ ' + row.account}</td><td>{row.account_scope === 'platform' ? 'SlotGo' : 'Организация'}</td><td>{row.currency || '—'}</td><td>{row.messages}</td><td>{row.amountMinor === null ? '—' : (row.amountMinor / 100).toFixed(2)}</td></tr>)}
         </tbody></table></div> : null}
       </section>
       </section>
