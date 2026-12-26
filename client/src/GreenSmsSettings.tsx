@@ -117,14 +117,15 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [apiToken, setApiToken] = useState('')
   const [sender, setSender] = useState('')
   const [enabled, setEnabled] = useState(false)
+  const [channelAvailability, setChannelAvailability] = useState({ viberEnabled: false, whatsappEnabled: false })
   const [testPhone, setTestPhone] = useState('')
   const [testMessage, setTestMessage] = useState('Проверка связи SlotGo. Это тестовое SMS.')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   async function load() {
-    const [value, history, stats] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token)])
-    setMessages(history.rows || []); setAnalytics(stats); setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled)
+    const [value, history, stats, channels] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token)])
+    setMessages(history.rows || []); setAnalytics(stats); setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability(channels)
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token, days])
   async function action(kind: 'save' | 'test' | 'testSend') {
@@ -142,6 +143,15 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         await load()
       }
     } catch (e: any) { setError(e.message || 'Не удалось выполнить запрос GreenSMS.') }
+    finally { setBusy(false) }
+  }
+  async function saveChannelAvailability() {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request('admin/greensms/channels', token, channelAvailability)
+      setChannelAvailability({ viberEnabled: result.viberEnabled, whatsappEnabled: result.whatsappEnabled })
+      setNotice('Доступность каналов общего аккаунта обновлена.')
+    } catch (e: any) { setError(e.message || 'Не удалось сохранить доступность каналов.') }
     finally { setBusy(false) }
   }
   if (!config) return <div className="mailSettings"><p>{error || 'Загрузка GreenSMS…'}</p></div>
@@ -162,6 +172,11 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     </div>
     <div>
+      <h2>Каналы общего аккаунта</h2>
+      <p>Разрешите организациям использовать Viber и WhatsApp при оплате из общего аккаунта SlotGo. У организации всё равно должны быть настроены отправитель, согласия Viber и одобренные шаблоны WhatsApp.</p>
+      <label><input type="checkbox" checked={channelAvailability.viberEnabled} onChange={e => setChannelAvailability(old => ({ ...old, viberEnabled: e.target.checked }))}/> Разрешить Viber для общего аккаунта</label>
+      <label><input type="checkbox" checked={channelAvailability.whatsappEnabled} onChange={e => setChannelAvailability(old => ({ ...old, whatsappEnabled: e.target.checked }))}/> Разрешить WhatsApp для общего аккаунта</label>
+      <button type="button" className="border wide" disabled={busy} onClick={saveChannelAvailability}>Сохранить доступность каналов</button>
       <h2>Гибридная модель</h2>
       <p>Организации могут использовать общий аккаунт SlotGo или подключить собственный GreenSMS. Отключение общего аккаунта не переводит организации на чужой источник оплаты.</p>
       <p>Проверка подключения обращается к GreenSMS API и не отправляет SMS клиентам. Тестовая отправка, в отличие от проверки баланса, отправляет реальное платное SMS.</p>
@@ -257,7 +272,9 @@ export function GreenSmsSettings({ token }: { token: string }) {
       <h3>Каналы уведомлений</h3>
       <p>Выбранный канал используется для новых автоматических уведомлений. SlotGo не переключает плательщика или канал автоматически. При отсутствии обязательного согласия или шаблона сообщение не ставится в очередь.</p>
       <label>Основной канал<select value={channels.preferredChannel} onChange={e => setChannels((old: any) => ({ ...old, preferredChannel: e.target.value }))}>
-        <option value="sms">SMS</option><option value="viber">Viber</option><option value="whatsapp">WhatsApp</option>
+        <option value="sms">SMS</option>
+        <option value="viber" disabled={mode === 'platform' && !channels.viberEnabled}>Viber{mode === 'platform' && !channels.viberEnabled ? ' (недоступен для общего аккаунта)' : ''}</option>
+        <option value="whatsapp" disabled={mode === 'platform' && !channels.whatsappEnabled}>WhatsApp{mode === 'platform' && !channels.whatsappEnabled ? ' (недоступен для общего аккаунта)' : ''}</option>
       </select></label>
       {channels.preferredChannel === 'viber' && <>
         <label>Согласованное имя отправителя Viber<input value={channels.viberSender || ''} maxLength={80} onChange={e => setChannels((old: any) => ({ ...old, viberSender: e.target.value }))} placeholder="Имя из настроек GreenSMS"/></label>
