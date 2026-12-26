@@ -19,6 +19,7 @@ import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
 import {notifyNewAppointment} from './push'
+import {queueGreenSms} from './greensms'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
@@ -204,7 +205,13 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   return {status:201 as const,response,replayed:false}
  }).immediate()
  if('message'in result){res.status(result.status).send(result.message);return}
- if(result.status===201)notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
+ if(result.status===201){
+  notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
+  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
+  const serviceName=catalog(id,biz)[u.service]?.name||'услуга'
+  queueGreenSms(id,'created','public-booking-'+result.response.id+'-created',u.phone,
+   company+': запись создана на '+u.day+' в '+time(u.start)+'. Услуга: '+serviceName+'.')
+ }
  const appointment={...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0}
  const telegramLink=telegram.issueLink(id,u.phone,result.response.id)
  if(result.status===201){telegram.notifyAppointment(id,appointment,'created');telegram.notifyTeamAppointment(id,appointment,'created');void telegram.drain()}
@@ -607,6 +614,10 @@ app.post('/api/private/password',async(req,res)=>{
  }).immediate()
  if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
  if(result.event==='created')notifyNewAppointment(id,result.visit.staff,result.visit.id,result.visit.day,result.visit.start)
+ const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
+ const serviceName=catalog(id,biz)[result.visit.service]?.name||'услуга'
+ queueGreenSms(id,result.event,'owner-visit-'+result.visit.id+'-'+result.event+'-'+result.visit.day+'-'+result.visit.start,
+  result.visit.phone,company+': '+(result.event==='created'?'запись создана':'запись изменена')+' на '+result.visit.day+' в '+time(result.visit.start)+'. Услуга: '+serviceName+'.')
  telegram.notifyAppointment(id,result.visit,result.event)
  telegram.notifyTeamAppointment(id,result.visit,result.event)
  void telegram.drain()
