@@ -509,16 +509,14 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
 
     await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Viber' }).click();
     const form = current.getByTestId('greensms-admin-channel-test');
-    await form.getByRole('heading', { name: 'Тестовая отправка Viber и WhatsApp' }).waitFor();
+    await form.getByRole('heading', { name: 'Отправка Viber' }).waitFor();
     assert.equal(await form.isVisible(), true, 'the selected Viber workspace must be visible');
     assert.equal(await current.getByTestId('greensms-hlr-panel').isVisible(), false, 'unselected HLR workspace must stay hidden');
-    const channel = form.getByTestId('greensms-admin-channel');
     const recipient = form.getByTestId('greensms-admin-recipient');
     const sender = form.getByTestId('greensms-admin-sender');
     const message = form.getByTestId('greensms-admin-message');
     const consent = form.getByTestId('greensms-admin-consent');
     const send = form.getByTestId('greensms-admin-send');
-    await channel.waitFor();
     await recipient.waitFor();
     await sender.waitFor();
     await form.getByTestId('greensms-admin-cascade').waitFor();
@@ -526,7 +524,6 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await consent.waitFor();
     assert.equal(await send.isDisabled(), true, 'sending must require explicit consent confirmation');
 
-    await channel.selectOption('viber');
     await recipient.fill('+79990001122');
     await sender.fill('SlotGo Viber');
     await form.getByTestId('greensms-admin-cascade').selectOption('sms');
@@ -545,7 +542,8 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
       consentConfirmed: true,
     });
 
-    await channel.selectOption('whatsapp');
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'WhatsApp' }).click();
+    await form.getByRole('heading', { name: 'Отправка WhatsApp' }).waitFor();
     await sender.fill('invalid-sender');
     await message.fill('@template: 123e4567-e89b-12d3-a456-426614174000 { }');
     assert.equal(await consent.isChecked(), false, 'consent confirmation must reset after a test send');
@@ -571,17 +569,21 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
 
     await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Call Password' }).click();
     const callPanel = current.getByTestId('greensms-call-panel');
-    await callPanel.getByRole('heading', { name: 'Call Password и входящие звонки' }).waitFor();
+    await callPanel.getByRole('heading', { name: 'Call Password' }).waitFor();
     await callPanel.getByTestId('greensms-call-phone').fill('+79990001122');
     const callPassword = callPanel.getByTestId('greensms-call-password');
     assert.equal(await callPassword.isEnabled(), true, 'Call Password requires its platform service toggle');
     await callPassword.click();
     await callPanel.getByRole('status').filter({ hasText: /Call Password принят GreenSMS/i }).waitFor();
     assert.deepEqual(submittedCallPassword, { phone: '+79990001122', language: 'ru' });
-    await callPanel.getByTestId('greensms-call-incoming').click();
-    await callPanel.getByRole('status').filter({ hasText: /позвонить на номер 74951234567/i }).waitFor();
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Входящие звонки' }).click();
+    const incomingPanel = current.getByTestId('greensms-call-panel');
+    await incomingPanel.getByRole('heading', { name: 'Входящие звонки' }).waitFor();
+    await incomingPanel.getByTestId('greensms-call-phone').fill('+79990001122');
+    await incomingPanel.getByTestId('greensms-call-incoming').click();
+    await incomingPanel.getByRole('status').filter({ hasText: /позвонить на номер 74951234567/i }).waitFor();
     assert.deepEqual(submittedIncomingCall, { phone: '+79990001122', tollFree: false });
-    await callPanel.getByText('74951234567', { exact: true }).waitFor();
+    await incomingPanel.getByText('74951234567', { exact: true }).waitFor();
     assert.deepEqual(diagnostics, []);
   } finally {
     await context.close();
