@@ -58,7 +58,23 @@ test('GreenSMS statement import is validated, idempotent and reconciles exact re
     const providerFields = JSON.parse(providerRows[0].description).fields
     assert.deepEqual(Object.keys(providerFields), ['Телефон', 'Дата отправки', 'Статус', 'Отправитель', 'Текст', 'Страна', 'Оператор', 'Регион', 'Тэг', 'SMS', 'Цена'])
     assert.equal(providerFields['Телефон'], '79990000001')
+
     assert.equal(providerFields['Цена'], '12,9')
+    const variedHeaders = [
+      'Номер телефона;Дата отправки;Статус отправки;Имя отправителя;Текст сообщения;Страна;Мобильный оператор;Регион;Тег;SMS;Стоимость',
+      '79990000003;"26.12.2026, 22:54:21";"Доставлено";"SLOTGO";"Полный текст";"Россия";"Билайн";"Москва";"slotgo-test";"2";"12,90"',
+    ].join('\\n')
+    const varied = reconcile.parseGreenSmsStatementCsv(variedHeaders)
+    const variedFields = JSON.parse(varied[0].description).fields
+    assert.deepEqual(Object.values(variedFields), [
+      '79990000003', '26.12.2026, 22:54:21', 'Доставлено', 'SLOTGO', 'Полный текст',
+      'Россия', 'Билайн', 'Москва', 'slotgo-test', '2', '12,90',
+    ])
+    reconcile.importGreenSmsStatement(variedHeaders)
+    const unmatched = reconcile.getGreenSmsReconciliation().unmatchedDebits
+    const importedVaried = unmatched.find((row: any) => row.operation_id === varied[0].operationId)
+    assert.ok(importedVaried, 'unmatched debit should be returned with its provider fields')
+    assert.deepEqual(Object.values(JSON.parse(importedVaried.description).fields), Object.values(variedFields))
     assert.equal(providerRows[0].requestId, null)
     assert.deepEqual(reconcile.importGreenSmsStatement(greensmsExport), { rows: 2, inserted: 2, duplicates: 0 })
     assert.deepEqual(reconcile.importGreenSmsStatement(greensmsExport), { rows: 2, inserted: 0, duplicates: 2 })
