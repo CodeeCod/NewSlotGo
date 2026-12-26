@@ -234,3 +234,25 @@
 .greenSmsCsvDropzone>span,.greenSmsCsvDropzone>small{color:var(--gray);font-size:12px}
 .greenSmsCsvDropzone>p{margin:4px 0 0;font-size:13px;overflow-wrap:anywhere}
 .greenSmsCsvDropzone button{min-width:170px}
+
+
+/* Readable GreenSMS account balance and operator tariff table */
+.greenSmsAccountDetails{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.greenSmsAccountCard{display:grid;gap:8px;min-width:0;padding:16px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.greenSmsAccountCard>span,.greenSmsTariffSection .settingsHeading p{font-size:12px;color:var(--gray)}
+.greenSmsAccountCard>strong{font-size:clamp(22px,3vw,30px);line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.greenSmsAccountCard .isAvailable{color:#14764e}
+.greenSmsTariffSection{display:grid;gap:12px;margin-top:18px;min-width:0}
+.greenSmsTariffSection .settingsHeading{align-items:flex-end;flex-wrap:wrap}
+.greenSmsTariffSection .settingsHeading h4{margin:0}
+.greenSmsTariffSection .settingsHeading p{margin:5px 0 0}
+.greenSmsTariffSection .settingsHeading>strong{font-size:13px;color:var(--gray);white-space:nowrap}
+.greenSmsTariffSearch{display:grid;gap:6px;max-width:440px;font-size:13px;font-weight:600}
+.greenSmsTariffSearch input{width:100%;min-width:0}
+.greenSmsTariffTableWrap{max-height:620px;overflow:auto}
+.greenSmsTariffTable{min-width:1050px;font-size:12px}
+.greenSmsTariffTable th{position:sticky;top:0;z-index:1;background:#f7f8fc;white-space:nowrap}
+.greenSmsTariffTable td{font-variant-numeric:tabular-nums;white-space:nowrap}
+.greenSmsTariffSummary{padding:14px;border:1px solid var(--line);border-radius:10px;background:#fafaff}
+.greenSmsTariffSummary p{margin:4px 0}
+@media(max-width:650px){.greenSmsAccountDetails{grid-template-columns:1fr}.greenSmsAccountCard{padding:13px}.greenSmsTariffTableWrap{max-height:520px}}
