@@ -166,16 +166,25 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     }
     const reminder24 = moscowParts(scanNow + 12 * 60 * 60_000)
     const reminder2 = moscowParts(scanNow + 60 * 60_000)
+    const tooLate = moscowParts(scanNow + 10 * 60_000)
+    const catchUpGap = moscowParts(scanNow + 150 * 60_000)
     db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(8, 101, JSON.stringify({
       phone: '79990000101', day: reminder24.day, start: reminder24.start,
     }))
     db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(8, 102, JSON.stringify({
       phone: '79990000102', day: reminder2.day, start: reminder2.start,
     }))
+    db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(8, 104, JSON.stringify({
+      phone: '79990000104', day: tooLate.day, start: tooLate.start,
+    }))
+    db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(8, 105, JSON.stringify({
+      phone: '79990000105', day: catchUpGap.day, start: catchUpGap.start,
+    }))
     db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status='queued'").run()
     assert.equal(await green.processGreenSmsQueue(scanNow), 'accepted')
     assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_type='reminder24h' AND account=8").get() as any).count, 1)
     assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_type='reminder2h' AND account=8").get() as any).count, 1)
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_key LIKE 'appointment-104-%' OR event_key LIKE 'appointment-105-%'").get() as any).count, 0)
 
     db.prepare("INSERT INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at) VALUES(7,'platform','79990000103','Тест','SlotGo','reminder24h','appointment-103-reminder24h-2030-01-01-10',?,'queued',0,0,?,?)")
       .run(secrets.encryptPlatformSecret('platform-secret'), Date.now(), Date.now())
