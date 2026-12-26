@@ -304,7 +304,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
       </>}
       {channels.preferredChannel === 'vk' && <>
         <label>Имя публичной страницы VK, согласованное с GreenSMS<input value={channels.vkSender || ''} maxLength={80} onChange={e => setChannels((old: any) => ({ ...old, vkSender: e.target.value }))} placeholder="Имя страницы VK"/></label>
-        <p>GreenSMS отправляет сервисные сообщения от публичной страницы бизнеса пользователям VK по номеру телефона. Используйте только тексты, предварительно согласованные с GreenSMS. Максимум 2048 символов. Клиент должен заранее согласиться на такие сообщения.</p>
+        <p>GreenSMS отправляет сервисные сообщения от публичной страницы бизнеса пользователям VK по номеру телефона. Используйте только тексты, предварительно согласованные с GreenSMS. Максимум 2048 символов. Клиент должен заранее согласиться на такие сообщения. Важно: GreenSMS указывает, что недоставленные сообщения VK могут быть перенаправлены провайдером через SMS, Viber или Одноклассники.</p>
         <label>Телефон клиента<input type="tel" value={consentPhone} onChange={e => setConsentPhone(e.target.value)} placeholder="+7 999 000-00-00"/></label>
         <label><input type="checkbox" checked={consentConfirmed} onChange={e => setConsentConfirmed(e.target.checked)}/> Клиент действительно дал согласие получать сообщения ВКонтакте.</label>
         <button type="button" className="border" disabled={busy || !consentPhone.trim() || !consentConfirmed} onClick={() => saveChannelConsent('vk', true)}>Подтвердить согласие VK</button>
