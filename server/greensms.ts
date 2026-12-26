@@ -545,6 +545,10 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       ON CONFLICT(account,recipient,channel) DO UPDATE SET
       consented=excluded.consented,consented_at=excluded.consented_at,source=excluded.source,updated_at=excluded.updated_at`)
       .run(account, phone, +parsed.data.consented, parsed.data.consented ? now : null, now)
+    if (!parsed.data.consented) {
+      sql.prepare("UPDATE greensms_outbox SET status='cancelled',error='Согласие Viber отозвано до отправки.',updated_at=? WHERE account=? AND recipient=? AND channel='viber' AND status='queued'")
+        .run(now, account, phone)
+    }
     audit('Изменено согласие Viber', 'Организация № ' + account + ' · получатель ' + maskRecipient(phone) + ' · ' + (parsed.data.consented ? 'согласие подтверждено' : 'согласие отозвано'))
     res.json({ ok: true, recipient: maskRecipient(phone), consented: parsed.data.consented })
   })
