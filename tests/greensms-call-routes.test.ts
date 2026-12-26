@@ -81,7 +81,7 @@ test('incoming call route returns the number to call and records the request', a
   let requestedUrl = ''
   globalThis.fetch = (async (input: string | URL | Request) => {
     requestedUrl = String(input)
-    return new Response(JSON.stringify({ request_id: requestId, number: '74951234567', cost: 0.35, currency: 'RUB' }), { status: 200 })
+    return new Response(JSON.stringify({ request_id: '12345678-1234-4234-8234-123456789013', number: '74951234567', cost: 0.35, currency: 'RUB' }), { status: 200 })
   }) as typeof fetch
   const response = await invoke('POST', '/api/admin/greensms/calls/incoming', { phone: '79990000001', tollFree: true })
   assert.equal(response.statusCode, 200)
