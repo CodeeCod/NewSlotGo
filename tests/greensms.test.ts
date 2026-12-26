@@ -166,6 +166,30 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
     assert.equal(green.processGreenSmsWebhook({ ...callback, uuid: 'unknown-request-id' }).matched, false)
     assert.equal(green.processGreenSmsWebhook({ type: 'unexpected', uuid: webhookRequestId, status: 'x', status_code: 1 }).reason, 'unsupported_event')
+
+    // A genuine late provider callback can settle an ambiguous send.
+    const uncertainRequestId = '32345678-1234-1234-1234-123456789012'
+    const uncertainJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,provider_request_id,created_at,updated_at,channel
+    ) VALUES(7,'platform','79990000002','Uncertain','SlotGo','created','uncertain-test',?,'unknown',1,0,?,?,?,'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), uncertainRequestId, Date.now(), Date.now())
+    assert.equal(green.processGreenSmsWebhook({
+      type: 'onSMSStatus', uuid: uncertainRequestId, status: 'Delivery success', status_code: 1,
+    }).matched, true)
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(uncertainJob.lastInsertRowid)) as any).status, 'delivered')
+
+    const manualJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,created_at,updated_at
+    ) VALUES(7,'platform','79990000003','Manual','SlotGo','created','manual-test',?,'unknown',1,0,?,?)`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), Date.now(), Date.now())
+    assert.equal(green.resolveUnknownGreenSmsMessage(Number(manualJob.lastInsertRowid), 'failed', 'Проверено в кабинете провайдера'), true)
+    assert.equal(green.resolveUnknownGreenSmsMessage(Number(manualJob.lastInsertRowid), 'delivered', 'Повторная сверка'), false)
+    const manualResolved = db.prepare('SELECT status,error FROM greensms_outbox WHERE id=?').get(Number(manualJob.lastInsertRowid)) as any
+    assert.equal(manualResolved.status, 'failed')
+    assert.match(manualResolved.error, /Ручная сверка/)
+
     const testSms = await green.sendGreenSmsTest('platform-secret', 'SlotGo', '+7 (999) 000-00-00', 'Проверка SlotGo')
     assert.equal(testSms.ok, true)
     assert.equal(testSms.requestId, '12345678-1234-1234-1234-123456789012')
@@ -272,18 +296,18 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.queueGreenSms(8, 'changed', 'booking-other-tenant-no-consent', '79990000001', 'Чужое согласие не подходит'), false)
 
     const accountSevenStats = green.getGreenSmsAnalytics(7, 30)
-    assert.equal(accountSevenStats.total, 8)
-    assert.equal(accountSevenStats.statuses.delivered, 2)
+    assert.equal(accountSevenStats.total, 10)
+    assert.equal(accountSevenStats.statuses.delivered, 3)
     assert.equal(accountSevenStats.statuses.cancelled, 4)
     assert.equal(accountSevenStats.events.length, 4)
     assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','whatsapp'])
     assert.equal(accountSevenStats.daily.length, 30)
-    assert.equal(accountSevenStats.delivery.rate, 66.7)
+    assert.equal(accountSevenStats.delivery.rate, 60)
     const accountSevenCosts = green.getGreenSmsCostAnalytics(7, 30)
     assert.equal(accountSevenCosts.pricedMessages, 1)
     assert.equal(accountSevenCosts.currencies[0].currency, 'RUB')
     assert.equal(accountSevenCosts.currencies[0].amountMinor, 125)
-    assert.equal(accountSevenCosts.unconfirmedMessages, 2)
+    assert.equal(accountSevenCosts.unconfirmedMessages, 4)
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
     assert.equal(accountEightStats.total, 3)
     assert.equal(accountEightStats.daily.length, 7)

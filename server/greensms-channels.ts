@@ -42,7 +42,7 @@ export async function sendGreenSmsChannelMessage(input: GreenSmsChannelMessage) 
   const result = await greenSmsRequest(input.token, endpoint, params, 'POST')
   const requestId = typeof result.request_id === 'string' ? result.request_id : ''
   if (!UUID.test(requestId)) throw new Error('GreenSMS не вернул корректный идентификатор сообщения; результат требует ручной проверки.')
-  return { channel: input.channel, requestId, recipient: recipient.replace(/^(\d{2})\d+(\d{2})$/, '$1••••••$2') }
+  return { channel: input.channel, requestId, providerResult: result, recipient: recipient.replace(/^(\d{2})\d+(\d{2})$/, '$1••••••$2') }
 }
 
 export async function getGreenSmsChannelStatus(token: string, channel: GreenSmsChannel, requestId: string): Promise<GreenSmsApiResult> {
