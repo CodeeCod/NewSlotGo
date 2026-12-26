@@ -104,6 +104,65 @@ export async function sendGreenSmsTest(
     throw error
   }
 }
+
+export async function sendGreenSmsChannelTest(
+  token: string,
+  channel: 'viber' | 'whatsapp',
+  sender: string,
+  phoneInput: string,
+  messageInput: string,
+  account: number,
+  accountScope: 'platform' | 'organization',
+  cascade: '' | 'sms' | 'voice' = '',
+) {
+  const phone = phoneInput.replace(/\D/g, '')
+  const message = messageInput.trim()
+  const senderPhone = sender.replace(/\D/g, '')
+  const templatePattern = /^@template:\s*[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\s*\{[\s\S]*\}$/i
+  if (!/^\d{11,14}$/.test(phone)) throw new Error('Укажите корректный номер получателя в международном формате.')
+  if (!message) throw new Error('Текст тестового сообщения не может быть пустым.')
+  if (channel === 'viber' && message.length > 1000) throw new Error('Сообщение Viber не должно превышать 1000 символов.')
+  if (channel === 'whatsapp' && (!/^\d{11,14}$/.test(senderPhone) || !templatePattern.test(message))) {
+    throw new Error('Для WhatsApp укажите номер Business API и сохранённый одобренный шаблон.')
+  }
+  if (!Number.isSafeInteger(account) || account < 0 || (accountScope === 'organization' && account <= 0)) throw new Error('Некорректная область учёта тестового сообщения.')
+
+  const now = Date.now()
+  const eventKey = 'test-' + channel + '-' + randomUUID()
+  const options = channel === 'viber'
+    ? { recipientConsentConfirmed: true, ...(cascade ? { cascade } : {}) }
+    : { approvedTemplate: true }
+  const inserted = sql.prepare(
+    "INSERT INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at,channel,channel_options) VALUES(?,?,?,?,?,'test',?,?,'sending',1,0,?,?,?,?)",
+  ).run(account, accountScope, phone, message, sender, eventKey, encryptPlatformSecret(token), now, now, channel, JSON.stringify(options))
+  const outboxId = Number(inserted.lastInsertRowid)
+  try {
+    const params: Record<string, string | boolean> = { to: phone, txt: message }
+    if (sender) params.from = sender
+    if (channel === 'viber' && cascade) params.cascade = cascade
+    if (channel === 'whatsapp') params.tag = ('slotgo-test-' + outboxId).slice(0, 36)
+    const result = await greenSmsRequest(token, channel === 'viber' ? '/viber/send' : '/whatsapp/send', params, 'POST')
+    recordProviderCost(outboxId, result)
+    const requestId = typeof result.request_id === 'string' ? result.request_id : ''
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
+      sql.prepare("UPDATE greensms_outbox SET status='unknown',error=?,updated_at=? WHERE id=? AND status='sending'")
+        .run('GreenSMS не вернул корректный ID; требуется сверка результата тестовой отправки.', Date.now(), outboxId)
+      throw new Error('GreenSMS не вернул идентификатор тестового сообщения. Результат отмечен для сверки.')
+    }
+    sql.prepare("UPDATE greensms_outbox SET status='accepted',provider_request_id=?,error=NULL,updated_at=? WHERE id=? AND status='sending'")
+      .run(requestId, Date.now(), outboxId)
+    return { ok: true, id: outboxId, channel, requestId, recipient: phone.replace(/^(\d{2})\d+(\d{2})$/, '$1••••••$2'), cost: readProviderCost(result) }
+  } catch (error) {
+    const details = error as Error & { httpStatus?: number }
+    const definitiveRejection = [400, 401, 402, 403, 422, 429].includes(details.httpStatus || 0)
+    sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='sending'")
+      .run(definitiveRejection ? 'failed' : 'unknown',
+        (error instanceof Error ? error.message : 'Не удалось подтвердить результат тестовой отправки').slice(0, 240),
+        Date.now(), outboxId)
+    throw error
+  }
+}
+
 const platformSchema = z.object({
   enabled: z.boolean(),
   sender: z.string().trim().max(11).default(''),
@@ -1068,6 +1127,47 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       res.json({ ...await sendGreenSmsTest(resolved.token, resolved.sender, parsed.data.phone, parsed.data.message, account, setting.mode === 'organization' ? 'organization' : 'platform'), mode: setting.mode })
     } catch (error) {
       res.status(502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое SMS.')
+    }
+  })
+
+
+  app.post('/api/private/greensms/test-channel-send', async (req, res) => {
+    const parsed = z.object({
+      phone: z.string().min(1).max(30),
+      channel: z.enum(['viber', 'whatsapp']),
+      message: z.string().max(1000).optional(),
+      eventType: z.enum(GREEN_SMS_EVENTS as [GreenSmsEvent, ...GreenSmsEvent[]]),
+      consentConfirmed: z.literal(true),
+    }).strict().safeParse(req.body);
+    if (!parsed.success) { res.status(400).send('Проверьте канал, номер и подтверждение согласия получателя.'); return; }
+    const account = Number(res.locals.id);
+    if (!hasOption(account, 'sms')) { res.status(403).send('GreenSMS не входит в ваш тариф.'); return; }
+    const setting = readOrganization(account);
+    const resolved = resolveGreenSmsAccount(account);
+    if (!resolved.available) { res.status(409).send('Выбранный аккаунт GreenSMS недоступен.'); return; }
+    const channelSettings = readChannelSettings(account);
+    const phone = parsed.data.phone.replace(/\D/g, '');
+    const channel = parsed.data.channel;
+    if (!hasChannelConsent(account, phone, channel)) {
+      res.status(403).send('Сначала зарегистрируйте фактическое согласие получателя для этого канала.');
+      return;
+    }
+    if (resolved.scope === 'platform') {
+      const platformChannels = readPlatformChannels();
+      if (channel === 'viber' && !platformChannels.viberEnabled) { res.status(403).send('Viber не разрешён для общего аккаунта SlotGo.'); return; }
+      if (channel === 'whatsapp' && !platformChannels.whatsappEnabled) { res.status(403).send('WhatsApp не разрешён для общего аккаунта SlotGo.'); return; }
+    }
+    const message = channel === 'viber' ? (parsed.data.message || '') : (channelSettings.whatsappTemplates[parsed.data.eventType] || '');
+    const sender = channel === 'viber' ? channelSettings.viberSender : channelSettings.whatsappSender;
+    if (channel === 'whatsapp' && !message) { res.status(409).send('Сначала сохраните одобренный WhatsApp-шаблон для выбранного события.'); return; }
+    try {
+      res.json({ ...await sendGreenSmsChannelTest(
+        resolved.token, channel, sender, parsed.data.phone, message, account,
+        setting.mode === 'organization' ? 'organization' : 'platform',
+        channel === 'viber' ? channelSettings.viberCascade : '',
+      ), mode: setting.mode });
+    } catch (error) {
+      res.status(502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое сообщение.');
     }
   })
 
