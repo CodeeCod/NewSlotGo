@@ -357,6 +357,16 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await current.getByRole('heading', { name: 'Организации' }).waitFor();
     await current.getByRole('button', { name: 'GreenSMS', exact: true }).click();
 
+    const greenSmsHeading = current.locator('h1').filter({ hasText: 'GreenSMS' });
+    await greenSmsHeading.waitFor();
+    const balanceSummary = current.locator('#greensms-overview');
+    await balanceSummary.waitFor({ state: 'attached' });
+    assert.equal(await balanceSummary.count(), 1, 'the balance summary must be directly below the GreenSMS heading');
+    assert.deepEqual(await current.locator('.greenSmsSectionNav a').allTextContents(), ['Обзор', 'Отправка', 'Аналитика', 'История', 'Настройки']);
+    assert.equal(await current.locator('#greensms-analytics').count(), 1);
+    assert.equal(await current.getByRole('heading', { name: 'Динамика по дням' }).count(), 1, 'analytics must expose the daily trend section');
+    assert.equal(await current.locator('#greensms-history').count(), 1);
+
     const form = current.getByTestId('greensms-admin-channel-test');
     await form.getByRole('heading', { name: 'Тестовая отправка Viber и WhatsApp' }).waitFor();
     const channel = form.getByTestId('greensms-admin-channel');
