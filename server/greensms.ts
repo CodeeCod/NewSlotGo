@@ -115,7 +115,7 @@ function enqueueDueGreenSmsReminders(now: number) {
       const message = eventType === 'reminder24h'
         ? company + ': напоминаем о вашей записи завтра, ' + when + '.'
         : company + ': напоминаем, что через 2 часа у вас запись (' + when + ').'
-      queueGreenSms(row.account, eventType, 'appointment-' + row.id + '-' + eventType, details.phone, message)
+      queueGreenSms(row.account, eventType, 'appointment-' + row.id + '-' + eventType + '-' + details.day + '-' + details.start, details.phone, message)
     } catch {
       // A malformed appointment must not stop reminders for other bookings.
     }
