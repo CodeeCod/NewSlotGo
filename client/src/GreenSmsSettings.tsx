@@ -229,6 +229,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const [balance, setBalance] = useState<string | number | null>(null)
   const [balanceCheckedAt, setBalanceCheckedAt] = useState<number | null>(null)
+  const [activeSection, setActiveSection] = useState<'overview' | 'send' | 'analytics' | 'history' | 'settings'>('overview')
   const [error, setError] = useState('')
   async function load() {
     const [value, history, stats, channels, costs] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token)])
@@ -305,7 +306,13 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         <div><small>Баланс общего аккаунта</small><strong>{balance === null ? 'Не проверен' : String(balance)}</strong><span>{balanceCheckedAt ? 'Проверен ' + new Date(balanceCheckedAt).toLocaleString('ru-RU') : 'Проверьте подключение, чтобы получить актуальный баланс'}</span></div>
         <button type="button" className="border" disabled={busy} onClick={() => action('test')}>Проверить баланс</button>
       </section>
-      <nav className="greenSmsSectionNav" aria-label="Разделы GreenSMS"><a href="#greensms-overview">Обзор</a><a href="#greensms-send">Отправка</a><a href="#greensms-analytics">Аналитика</a><a href="#greensms-history">История</a><a href="#greensms-settings">Настройки</a></nav>
+      <nav className="greenSmsSectionNav" aria-label="Разделы GreenSMS">
+        <button type="button" data-section="overview" aria-pressed={activeSection === 'overview'} onClick={() => { setActiveSection('overview'); document.getElementById('greensms-overview')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Обзор</button>
+        <button type="button" data-section="send" aria-pressed={activeSection === 'send'} onClick={() => { setActiveSection('send'); document.getElementById('greensms-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Отправка</button>
+        <button type="button" data-section="analytics" aria-pressed={activeSection === 'analytics'} onClick={() => { setActiveSection('analytics'); document.getElementById('greensms-analytics')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Аналитика</button>
+        <button type="button" data-section="history" aria-pressed={activeSection === 'history'} onClick={() => { setActiveSection('history'); document.getElementById('greensms-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>История</button>
+        <button type="button" data-section="settings" aria-pressed={activeSection === 'settings'} onClick={() => { setActiveSection('settings'); document.getElementById('greensms-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Настройки</button>
+      </nav>
       <section className="greenSmsQuickStatus" aria-label="Доступность каналов">
         <div><b>SMS</b><span className={enabled ? 'isAvailable' : 'isUnavailable'}>{enabled ? 'Общий аккаунт включён' : 'Общий аккаунт отключён'}</span></div>
         <div><b>Viber</b><span className={channelAvailability.viberEnabled ? 'isAvailable' : 'isUnavailable'}>{channelAvailability.viberEnabled ? 'Разрешён' : 'Не разрешён'}</span></div>
