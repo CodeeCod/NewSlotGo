@@ -998,7 +998,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const token = parsed.data.token?.trim() || (saved?.secret ? decryptPlatformSecret(saved.secret) : '')
     try {
       const account = await checkGreenSmsAccount(token)
-      recordGreenSmsBalanceSnapshot(account.balance ?? '', (account as any).currency || null)
+      recordGreenSmsBalanceSnapshot(account.balance ?? '', account.currency || null)
       res.json({ ok: true, ...account })
     } catch (error) {
       res.status(502).send(error instanceof Error ? error.message : 'Ошибка подключения GreenSMS.')
