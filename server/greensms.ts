@@ -31,7 +31,7 @@ type GreenSmsChannelSettings = {
   eventChannels: Partial<Record<GreenSmsEvent, 'sms' | 'viber' | 'whatsapp'>>
 }
 function readChannelSettings(account: number): GreenSmsChannelSettings {
-  const row = sql.prepare('SELECT preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates FROM greensms_channel_settings WHERE account=?').get(account) as any
+  const row = sql.prepare('SELECT preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates,event_channels FROM greensms_channel_settings WHERE account=?').get(account) as any
   let whatsappTemplates: Partial<Record<GreenSmsEvent, string>> = {}
   let eventChannels: Partial<Record<GreenSmsEvent, 'sms' | 'viber' | 'whatsapp'>> = {}
   try { whatsappTemplates = JSON.parse(row?.whatsapp_templates || '{}') } catch {}
