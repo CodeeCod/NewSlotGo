@@ -211,3 +211,16 @@
  .greenSmsSection{padding:14px}
  .greenSmsAdminLayout .greenSmsMetricGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+
+.greenSmsDailyChart{display:grid;grid-template-columns:repeat(14,minmax(22px,1fr));gap:8px;align-items:end;min-height:150px;padding:14px 8px 4px;border:1px solid var(--line);border-radius:10px;background:#fbfcff;overflow-x:auto}
+.greenSmsDailyBar{display:grid;grid-template-rows:100px auto auto;gap:4px;justify-items:center;min-width:22px}
+.greenSmsDailyTrack{height:100px;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px;border-bottom:1px solid var(--line)}
+.greenSmsDailyTrack span{display:block;width:42%;min-height:0;border-radius:4px 4px 0 0}
+.greenSmsDailyDelivered{background:#26966f}.greenSmsDailyFailed{background:#d36a62}
+.greenSmsDailyBar small{font-size:10px;color:var(--gray);white-space:nowrap}
+.greenSmsDailyBar b{font-size:11px;font-variant-numeric:tabular-nums}
+.greenSmsChartLegend{display:flex;gap:16px;flex-wrap:wrap;color:var(--gray);font-size:12px}
+.greenSmsChartLegend span{display:flex;align-items:center;gap:6px}
+.greenSmsChartLegend i{display:inline-block;width:9px;height:9px;border-radius:3px;background:#26966f}
+.greenSmsChartLegend i.failed{background:#d36a62}
