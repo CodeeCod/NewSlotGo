@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { greenSmsRequest } from '../server/greensms'
+import { greenSmsRequest } from '../server/greensms-api'
 
 test('GreenSMS request uses bearer token and accepts a JSON response', async () => {
   const originalFetch = globalThis.fetch
