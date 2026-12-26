@@ -559,14 +559,23 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         <button type="button" className="border" disabled={busy} onClick={() => action('test')}>Проверить баланс</button>
       </section>
       <GreenSmsAccountOverview token={token} admin/>
-      <nav className="greenSmsSectionNav" aria-label="Разделы GreenSMS">
+      <nav className="greenSmsSectionNav" aria-label="Главная навигация GreenSMS" data-testid="greensms-main-navigation">
         <button type="button" data-section="overview" aria-pressed={activeSection === 'overview'} onClick={() => { setActiveSection('overview'); document.getElementById('greensms-overview')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Обзор</button>
-        <button type="button" data-section="send" aria-pressed={activeSection === 'send'} onClick={() => { setActiveSection('send'); document.getElementById('greensms-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Отправка</button>
-        <button type="button" data-section="analytics" aria-pressed={activeSection === 'analytics'} onClick={() => { setActiveSection('analytics'); document.getElementById('greensms-analytics')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Аналитика</button>
-        <button type="button" data-section="history" aria-pressed={activeSection === 'history'} onClick={() => { setActiveSection('history'); document.getElementById('greensms-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>История</button>
-        <button type="button" data-section="calls" aria-pressed={activeSection === 'calls'} onClick={() => { setActiveSection('calls'); document.getElementById('greensms-calls')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Звонки</button>
+        <button type="button" data-section="send" aria-pressed={activeSection === 'send'} onClick={() => { setActiveSection('send'); document.getElementById('greensms-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Сервисы</button>
+        <button type="button" data-section="analytics" aria-pressed={activeSection === 'analytics'} onClick={() => { setActiveSection('analytics'); document.getElementById('greensms-analytics')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Расходы</button>
+        <button type="button" data-section="history" aria-pressed={activeSection === 'history'} onClick={() => { setActiveSection('history'); document.getElementById('greensms-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Журнал</button>
         <button type="button" data-section="settings" aria-pressed={activeSection === 'settings'} onClick={() => { setActiveSection('settings'); document.getElementById('greensms-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Настройки</button>
       </nav>
+      <div className="greenSmsServiceNav" role="group" aria-label="Сервисы GreenSMS" data-testid="greensms-service-navigation">
+        <span className="greenSmsServiceNavLabel">Сервисы</span>
+        <button type="button" onClick={() => { setActiveSection('send'); document.getElementById('greensms-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>SMS</button>
+        <button type="button" onClick={() => { setActiveSection('send'); document.getElementById('greensms-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Viber</button>
+        <button type="button" onClick={() => { setActiveSection('send'); document.getElementById('greensms-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>WhatsApp</button>
+        <button type="button" disabled aria-label="Voice: раздел будет доступен после реализации API">Voice · скоро</button>
+        <button type="button" onClick={() => { setActiveSection('calls'); document.getElementById('greensms-calls')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Call Password</button>
+        <button type="button" onClick={() => { setActiveSection('calls'); document.getElementById('greensms-calls')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Входящие звонки</button>
+        <button type="button" onClick={() => { setActiveSection('calls'); document.getElementById('greensms-hlr')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>HLR</button>
+      </div>
       <section className="greenSmsQuickStatus" aria-label="Доступность каналов">
         <div><b>SMS</b><span className={enabled ? 'isAvailable' : 'isUnavailable'}>{enabled ? 'Общий аккаунт включён' : 'Общий аккаунт отключён'}</span></div>
         <div><b>Viber</b><span className={channelAvailability.viberEnabled ? 'isAvailable' : 'isUnavailable'}>{channelAvailability.viberEnabled ? 'Разрешён' : 'Не разрешён'}</span></div>

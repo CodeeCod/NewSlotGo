@@ -451,7 +451,17 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await balanceSummary.waitFor({ state: 'attached' });
     assert.equal(await balanceSummary.count(), 1, 'the balance summary must be directly below the GreenSMS heading');
     const sectionMenu = current.locator('.greenSmsSectionNav');
-    assert.deepEqual(await sectionMenu.locator('button').allTextContents(), ['Обзор', 'Отправка', 'Аналитика', 'История', 'Звонки', 'Настройки']);
+    const serviceMenu = current.getByTestId('greensms-service-navigation');
+    assert.deepEqual((await serviceMenu.locator('button').allTextContents()).map(value => value.trim()), ['SMS', 'Viber', 'WhatsApp', 'Voice · скоро', 'Call Password', 'Входящие звонки', 'HLR']);
+    assert.equal(await serviceMenu.getByRole('button', { name: /Voice: раздел будет доступен/i }).isDisabled(), true);
+    const serviceMenuLayout = await serviceMenu.evaluate(element => {
+      const style = getComputedStyle(element);
+      return { display: style.display, flexWrap: style.flexWrap, overflowX: style.overflowX };
+    });
+    assert.equal(serviceMenuLayout.display, 'flex');
+    assert.equal(serviceMenuLayout.flexWrap, 'nowrap');
+    assert.equal(serviceMenuLayout.overflowX, 'auto');
+    assert.deepEqual(await sectionMenu.locator('button').allTextContents(), ['Обзор', 'Сервисы', 'Расходы', 'Журнал', 'Настройки']);
     const assertCompactSectionMenu = async (label: string) => {
       const styles = await sectionMenu.evaluate((element) => {
         const menu = getComputedStyle(element);
@@ -471,7 +481,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await assertCompactSectionMenu('mobile');
     await current.setViewportSize({ width: 1440, height: 900 });
     const adminPath = new URL(current.url()).pathname;
-    for (const section of ['overview', 'send', 'analytics', 'history', 'calls', 'settings']) {
+    for (const section of ['overview', 'send', 'analytics', 'history', 'settings']) {
       await sectionMenu.locator('button[data-section="' + section + '"]').click();
       assert.equal(new URL(current.url()).pathname, adminPath, 'GreenSMS section navigation must keep the superadmin route');
       assert.equal(new URL(current.url()).hash, '', 'GreenSMS section navigation must not modify the URL hash');
