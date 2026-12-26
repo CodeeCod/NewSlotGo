@@ -153,6 +153,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     db.prepare("UPDATE greensms_organization_settings SET mode='organization',secret='' WHERE account=7").run()
     assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-no-secret', '79990000000', 'Отмена'), false)
     // Reminder scanning catches up after downtime instead of relying on a narrow 10-minute window.
+    db.exec('CREATE TABLE IF NOT EXISTS owners(id INTEGER PRIMARY KEY,company TEXT)')
+    db.prepare('INSERT OR IGNORE INTO owners(id,company) VALUES(8,?)').run('Тестовая организация')
     const scanNow = Date.now() + 130_000
     const moscowParts = (timestamp: number) => {
       const shifted = new Date(timestamp + 3 * 60 * 60_000)
@@ -163,16 +165,16 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     }
     const reminder24 = moscowParts(scanNow + 12 * 60 * 60_000)
     const reminder2 = moscowParts(scanNow + 60 * 60_000)
-    db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(7, 101, JSON.stringify({
+    db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(8, 101, JSON.stringify({
       phone: '79990000101', day: reminder24.day, start: reminder24.start,
     }))
-    db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(7, 102, JSON.stringify({
+    db.prepare('INSERT INTO appointments(account,id,details) VALUES(?,?,?)').run(8, 102, JSON.stringify({
       phone: '79990000102', day: reminder2.day, start: reminder2.start,
     }))
     db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status='queued'").run()
     assert.equal(await green.processGreenSmsQueue(scanNow), 'accepted')
-    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_type='reminder24h' AND account=7").get() as any).count, 1)
-    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_type='reminder2h' AND account=7").get() as any).count, 1)
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_type='reminder24h' AND account=8").get() as any).count, 1)
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_type='reminder2h' AND account=8").get() as any).count, 1)
 
     db.prepare("INSERT INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at) VALUES(7,'platform','79990000103','Тест','SlotGo','reminder24h','appointment-103-reminder24h-2030-01-01-10',?,'queued',0,0,?,?,?)")
       .run(secrets.encryptPlatformSecret('platform-secret'), Date.now(), Date.now(), Date.now())
