@@ -10,10 +10,10 @@ test('GreenSMS request uses bearer token and accepts a JSON response', async () 
     return new Response(JSON.stringify({ balance: 123.45 }), { status: 200 })
   }) as typeof fetch
   try {
-    const result = await greenSmsRequest('test-token', '/account/balance')
+    const result = await greenSmsRequest('test-token', '/account/balance', {}, 'GET')
     assert.equal(result.balance, 123.45)
     assert.equal(captured?.url, 'https://api3.greensms.ru/account/balance')
-    assert.equal(captured?.init?.method, 'POST')
+    assert.equal(captured?.init?.method, 'GET')
     const headers = new Headers(captured?.init?.headers)
     assert.equal(headers.get('Authorization'), 'Bearer test-token')
   } finally {
@@ -28,7 +28,7 @@ test('GreenSMS request rejects provider errors without exposing credentials', as
   )) as typeof fetch
   try {
     await assert.rejects(
-      greenSmsRequest('do-not-log-this-token', '/sms/send', { to: '79990000000', txt: 'test' }),
+      greenSmsRequest('do-not-log-this-token', '/sms/send', { to: '79990000000', txt: 'test' }, 'POST'),
       (error: Error & { providerCode?: number }) => {
         assert.match(error.message, /Insufficient funds/)
         assert.equal(error.providerCode, -1)
