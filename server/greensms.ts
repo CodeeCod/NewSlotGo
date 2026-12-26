@@ -10,6 +10,17 @@ import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChan
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
 type Audit = (event: string, detail?: string) => void
+
+class GreenSmsBudgetExceededError extends Error {
+  readonly httpStatus = 409
+  constructor() {
+    super('Тестовая отправка заблокирована: подтверждённые расходы достигли месячного лимита GreenSMS.')
+    this.name = 'GreenSmsBudgetExceededError'
+  }
+}
+function assertGreenSmsTestBudgetAvailable(account: number, now = Date.now()) {
+  if (getGreenSmsBudgetStatus(account, now).limitExceeded) throw new GreenSmsBudgetExceededError()
+}
 const GREEN_SMS_EVENTS: GreenSmsEvent[] = ['created', 'changed', 'cancelled', 'reminder24h', 'reminder2h']
 const greenSmsEventsSchema = z.object({
   created: z.boolean(), changed: z.boolean(), cancelled: z.boolean(),
@@ -63,6 +74,7 @@ export async function sendGreenSmsTest(
   if (!/^\d{11,14}$/.test(phone)) throw new Error('Укажите корректный номер телефона в международном формате.')
   if (!message || message.length > 400) throw new Error('Текст тестового SMS должен содержать от 1 до 400 символов.')
   if (!Number.isSafeInteger(account) || account < 0 || (accountScope === 'organization' && account <= 0)) throw new Error('Некорректная область учёта тестового SMS.')
+  assertGreenSmsTestBudgetAvailable(account)
 
   // Test messages must use the same durable history/cost ledger as regular sends.
   // Platform-level tests use account 0; organization tests remain tenant-scoped.
@@ -126,6 +138,7 @@ export async function sendGreenSmsChannelTest(
     throw new Error('Для WhatsApp укажите номер Business API и сохранённый одобренный шаблон.')
   }
   if (!Number.isSafeInteger(account) || account < 0 || (accountScope === 'organization' && account <= 0)) throw new Error('Некорректная область учёта тестового сообщения.')
+  assertGreenSmsTestBudgetAvailable(account)
 
   const now = Date.now()
   const eventKey = 'test-' + channel + '-' + randomUUID()
@@ -936,7 +949,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     try {
       res.json(await sendGreenSmsTest(token, saved?.sender || '', parsed.data.phone, parsed.data.message, 0, 'platform'))
     } catch (error) {
-      res.status(502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое SMS.')
+      res.status((error as Error & { httpStatus?: number }).httpStatus || 502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое SMS.')
     }
   })
 
@@ -959,7 +972,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       audit('Отправлено тестовое сообщение GreenSMS', parsed.data.channel.toUpperCase() + ', запись № ' + result.id)
       res.json(result)
     } catch (error) {
-      res.status(502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое сообщение.')
+      res.status((error as Error & { httpStatus?: number }).httpStatus || 502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое сообщение.')
     }
   })
 
@@ -1190,7 +1203,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
         channel === 'viber' ? channelSettings.viberCascade : '',
       ), mode: setting.mode });
     } catch (error) {
-      res.status(502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое сообщение.');
+      res.status((error as Error & { httpStatus?: number }).httpStatus || 502).send(error instanceof Error ? error.message : 'Не удалось отправить тестовое сообщение.');
     }
   })
 
