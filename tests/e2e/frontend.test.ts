@@ -459,7 +459,11 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     assert.equal((await greenSmsIntro.locator('p').innerText()).trim(), 'Управление SMS, Viber, WhatsApp, звонками и проверкой номеров.');
     assert.equal(await greenSmsIntro.getByText(/Центр управления общим аккаунтом SlotGo/).count(), 0, 'the GreenSMS intro must use plain, task-oriented wording');
     const accountInfo = current.getByTestId('greensms-admin-account-info');
-    await accountInfo.getByText('Тариф и доступные услуги').waitFor();
+    try {
+      await accountInfo.getByText('Тариф и доступные услуги').waitFor();
+    } catch (error) {
+      throw new Error('GreenSMS account overview did not render. Body: ' + (await current.locator('body').innerText()) + '\\nBrowser diagnostics: ' + diagnostics.join('\\n'));
+    }
     await accountInfo.getByTestId('greensms-account-balance').getByText('125.50 RUB').waitFor();
     const tariffTable = accountInfo.getByTestId('greensms-tariff-table');
     await tariffTable.getByText('MTS', { exact: true }).waitFor();
