@@ -287,6 +287,86 @@ function GreenSmsAdvancedAnalytics({ token, admin = false }: { token: string; ad
   </section>
 }
 
+function GreenSmsFinancialAnalytics({ token }: { token: string }) {
+  const [days, setDays] = useState<7 | 30 | 90 | 365>(30)
+  const [data, setData] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let active = true
+    setLoading(true); setError('')
+    request('admin/greensms/financial-analytics?days=' + days, token)
+      .then(value => { if (active) setData(value) })
+      .catch(e => { if (active) setError(e.message || 'Не удалось загрузить финансовую аналитику.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [token, days])
+  const money = (minor: number | null, currency: string) => minor === null ? '—' : (minor / 100).toFixed(2) + ' ' + currency
+  async function exportReport() {
+    setBusy(true); setError('')
+    try {
+      const report = await request('admin/greensms/financial-analytics/export?days=' + days, token)
+      const blob = new Blob([report.content], { type: 'text/csv;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url; link.download = report.filename
+      document.body.appendChild(link); link.click(); link.remove()
+      URL.revokeObjectURL(url)
+    } catch (e: any) { setError(e.message || 'Не удалось экспортировать финансовый отчёт.') }
+    finally { setBusy(false) }
+  }
+  return <section className="greenSmsAnalytics" aria-live="polite" data-testid="greensms-financial-analytics">
+    <div className="settingsHeading">
+      <div><h3>Финансовая аналитика GreenSMS</h3><p>Все сервисы, подтверждённые расходы, динамика и сверка с детализацией провайдера.</p></div>
+      <label>Период<select value={days} onChange={event => setDays(Number(event.target.value) as 7 | 30 | 90 | 365)}>
+        <option value={7}>7 дней</option><option value={30}>30 дней</option><option value={90}>90 дней</option><option value={365}>12 месяцев</option>
+      </select></label>
+    </div>
+    <div className="row" style={{ justifyContent: 'flex-end' }}>
+      <button type="button" className="border" disabled={busy || loading || !data} onClick={exportReport}>{busy ? 'Подготовка…' : 'Экспорт CSV'}</button>
+    </div>
+    {loading ? <p>Загрузка финансовой аналитики…</p> : error ? <div role="alert"><p>{error}</p></div> : data ? <>
+      <div className="greenSmsMetricGrid">
+        <p><strong>{data.summary.operations}</strong><span>Всего операций</span></p>
+        <p><strong>{data.summary.successful}</strong><span>Успешные</span></p>
+        <p><strong>{data.summary.failed}</strong><span>Неуспешные</span></p>
+        <p><strong>{data.summary.unconfirmedCostOperations}</strong><span>Без подтверждённой стоимости</span></p>
+      </div>
+      <h4>Подтверждённые расходы по валютам</h4>
+      {data.summary.confirmedCosts.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Операций с ценой</th><th>Общие расходы</th><th>Средняя стоимость операции</th></tr></thead><tbody>
+        {data.summary.confirmedCosts.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{row.pricedOperations}</td><td>{money(row.amountMinor,row.currency)}</td><td>{money(row.averageMinor,row.currency)}</td></tr>)}
+      </tbody></table></div> : <p>За выбранный период нет операций с подтверждённой стоимостью.</p>}
+      <h4>Расходы и операции по сервисам</h4>
+      <div className="tableWrap"><table><thead><tr><th>Сервис</th><th>Всего операций</th><th>Успешно</th><th>Ошибки</th><th>Ожидают / другие статусы</th><th>Расходы</th><th>Средняя стоимость</th></tr></thead><tbody>
+        {data.byService.map((service: any) => <tr key={service.service}><th>{service.label}</th><td>{service.operations}</td><td>{service.successful}</td><td>{service.failed}</td><td>{service.pendingOrOther}</td><td>{service.costs.length ? service.costs.map((row: any) => money(row.amountMinor,row.currency)).join(', ') : '—'}</td><td>{service.costs.length ? service.costs.map((row: any) => money(row.averageMinor,row.currency)).join(', ') : '—'}</td></tr>)}
+      </tbody></table></div>
+      <h4>Расходы по дням</h4>
+      {data.daily.length ? <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Сервис</th><th>Валюта</th><th>Операций</th><th>Сумма</th></tr></thead><tbody>
+        {data.daily.slice(-60).map((row: any) => <tr key={row.period + row.service + row.currency}><td>{new Date(row.period + 'T00:00:00Z').toLocaleDateString('ru-RU')}</td><td>{data.byService.find((item: any) => item.service === row.service)?.label || row.service}</td><td>{row.currency}</td><td>{row.operations}</td><td>{money(row.amountMinor,row.currency)}</td></tr>)}
+      </tbody></table></div> : <p>Дневных расходов с подтверждённой стоимостью нет.</p>}
+      <h4>Расходы по месяцам</h4>
+      {data.monthly.length ? <div className="tableWrap"><table><thead><tr><th>Месяц</th><th>Сервис</th><th>Валюта</th><th>Операций</th><th>Сумма</th></tr></thead><tbody>
+        {data.monthly.map((row: any) => <tr key={row.period + row.service + row.currency}><td>{row.period}</td><td>{data.byService.find((item: any) => item.service === row.service)?.label || row.service}</td><td>{row.currency}</td><td>{row.operations}</td><td>{money(row.amountMinor,row.currency)}</td></tr>)}
+      </tbody></table></div> : <p>Месячных расходов с подтверждённой стоимостью нет.</p>}
+      <h4>Импортированная детализация GreenSMS</h4>
+      <div className="greenSmsMetricGrid"><p><strong>{data.providerStatement.importedOperations}</strong><span>Импортировано операций</span></p></div>
+      {data.providerStatement.groups?.length ? <div className="tableWrap"><table><thead><tr><th>Источник</th><th>Направление</th><th>Валюта</th><th>Операций</th><th>Сумма</th><th>Сопоставлено по request ID</th></tr></thead><tbody>
+        {data.providerStatement.groups.map((row: any) => <tr key={row.source + row.direction + row.currency}><td>{row.source}</td><td>{row.direction === 'debit' ? 'Списание' : 'Зачисление / возврат'}</td><td>{row.currency}</td><td>{row.operations}</td><td>{money(row.amountMinor,row.currency)}</td><td>{row.matched}</td></tr>)}
+      </tbody></table></div> : <p>Детализация не импортирована за выбранный период.</p>}
+      <h4>Детализация GreenSMS по дням</h4>
+      {data.providerStatement.daily?.length ? <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Источник</th><th>Направление</th><th>Валюта</th><th>Операций</th><th>Сумма</th></tr></thead><tbody>
+        {(data.providerStatement.daily || []).slice(-60).map((row: any) => <tr key={row.period + row.source + row.direction + row.currency}><td>{new Date(row.period + 'T00:00:00Z').toLocaleDateString('ru-RU')}</td><td>{row.source}</td><td>{row.direction === 'debit' ? 'Списание' : 'Зачисление / возврат'}</td><td>{row.currency}</td><td>{row.operations}</td><td>{money(row.amountMinor,row.currency)}</td></tr>)}
+      </tbody></table></div> : <p>Нет импортированных операций за выбранный период.</p>}
+      <h4>Детализация GreenSMS по месяцам</h4>
+      {data.providerStatement.monthly?.length ? <div className="tableWrap"><table><thead><tr><th>Месяц</th><th>Источник</th><th>Направление</th><th>Валюта</th><th>Операций</th><th>Сумма</th></tr></thead><tbody>
+        {(data.providerStatement.monthly || []).map((row: any) => <tr key={row.period + row.source + row.direction + row.currency}><td>{row.period}</td><td>{row.source}</td><td>{row.direction === 'debit' ? 'Списание' : 'Зачисление / возврат'}</td><td>{row.currency}</td><td>{row.operations}</td><td>{money(row.amountMinor,row.currency)}</td></tr>)}
+      </tbody></table></div> : <p>Нет импортированных операций за выбранный период.</p>}
+      <p><small>{data.providerStatement.note} {data.notes.averages} Успешные и неуспешные операции классифицируются по финальному статусу; остальные остаются отдельной категорией.</small></p>
+    </> : <p>Нет данных для отображения.</p>}
+  </section>
+}
+
 function GreenSmsHlrPanel({ token, enabled, tab }: { token: string; enabled: boolean; tab: GreenSmsServiceTab }) {
   const [phone, setPhone] = useState('')
   const [rows, setRows] = useState<any[]>([])
@@ -685,6 +765,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <section id="greensms-analytics" hidden={activeSection !== 'analytics'} className="greenSmsSection"><h3>Аналитика и расходы</h3><GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
       <GreenSmsAdvancedAnalytics token={token} admin/>
       <GreenSmsReliability token={token} admin/>
+      <GreenSmsFinancialAnalytics token={token}/>
       <section className="greenSmsAnalytics">
         <h3>Контроль расходов GreenSMS</h3>
         <p>Показываются только суммы, явно возвращённые GreenSMS вместе с валютой. Неподтверждённая стоимость не оценивается по прайс-листам.</p>

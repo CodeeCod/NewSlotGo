@@ -337,9 +337,30 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
   let callRows: any[] = [];
   let hlrRows: any[] = [];
   let importedCsv: string | undefined;
+  let accountInfoRequests = 0;
+  await current.route('**/api/admin/greensms/financial-analytics/export?days=*', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      filename: 'greensms-financial-report-2026-12-27.csv', content: '\uFEFFРаздел;Период;Сервис;Валюта\r\nСервисы;За период;SMS;RUB',
+    }) });
+  });
+  await current.route('**/api/admin/greensms/financial-analytics?days=*', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      summary: { operations: 4, successful: 2, failed: 1, pendingOrOther: 1, unconfirmedCostOperations: 1,
+        confirmedCosts: [{ currency: 'RUB', amountMinor: 600, pricedOperations: 2, averageMinor: 300 }] },
+      byService: [
+        { service: 'sms', label: 'SMS', operations: 2, successful: 1, failed: 1, pendingOrOther: 0, pricedOperations: 1, unconfirmedCostOperations: 0, costs: [{ currency: 'RUB', amountMinor: 200, pricedOperations: 1, averageMinor: 200 }] },
+        { service: 'hlr', label: 'HLR', operations: 2, successful: 1, failed: 0, pendingOrOther: 1, pricedOperations: 1, unconfirmedCostOperations: 1, costs: [{ currency: 'RUB', amountMinor: 400, pricedOperations: 1, averageMinor: 400 }] },
+      ],
+      daily: [{ period: '2026-12-26', service: 'sms', currency: 'RUB', operations: 1, amountMinor: 200 }],
+      monthly: [{ period: '2026-12', service: 'sms', currency: 'RUB', operations: 1, amountMinor: 200 }],
+      providerStatement: { importedOperations: 1, groups: [{ source: 'SMS → Детализация', direction: 'debit', currency: 'RUB', operations: 1, amountMinor: 400, matched: 0 }], daily: [], monthly: [], note: 'Детализация показывается отдельно.' },
+      notes: { averages: 'Средняя стоимость рассчитывается отдельно по валюте.' },
+    }) });
+  });
   current.on('pageerror', (error) => diagnostics.push('pageerror: ' + error.message));
   current.on('console', (message) => { if (message.type() === 'error') diagnostics.push('console: ' + message.text()); });
-  await current.route('**/api/admin/greensms/account-info', async (route) => {
+  await current.route('**/api/admin/greensms/account-info*', async (route) => {
+    accountInfoRequests++;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       checkedAt: '2026-12-26T18:00:00.000Z',
       balance: { ok: true, data: { balance: '125.50', currency: 'RUB' } },
@@ -440,8 +461,16 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     assert.equal((await greenSmsIntro.locator('p').innerText()).trim(), 'Управление SMS, Viber, WhatsApp, звонками и проверкой номеров.');
     assert.equal(await greenSmsIntro.getByText(/Центр управления общим аккаунтом SlotGo/).count(), 0, 'the GreenSMS intro must use plain, task-oriented wording');
     const accountInfo = current.getByTestId('greensms-admin-account-info');
-    await accountInfo.getByText('Тариф и доступные услуги').waitFor();
-    await accountInfo.getByTestId('greensms-account-balance').getByText('125.50 RUB').waitFor();
+    try {
+      await accountInfo.getByText('Тариф и доступные услуги').waitFor();
+    } catch (error) {
+      throw new Error('GreenSMS account overview did not render. Body: ' + (await current.locator('body').innerText()) + '\\nBrowser diagnostics: ' + diagnostics.join('\\n'));
+    }
+    try {
+      await accountInfo.getByTestId('greensms-account-balance').getByText('125.50 RUB').waitFor();
+    } catch (error) {
+      throw new Error('GreenSMS mocked balance did not render. Account overview count: ' + await accountInfo.count() + ', visible: ' + await accountInfo.isVisible().catch(() => false) + ', mock requests: ' + accountInfoRequests + '. Body: ' + (await current.locator('body').innerText()) + '\\nBrowser diagnostics: ' + diagnostics.join('\\n'));
+    }
     const tariffTable = accountInfo.getByTestId('greensms-tariff-table');
     await tariffTable.getByText('MTS', { exact: true }).waitFor();
     await tariffTable.getByText('25.00', { exact: true }).first().waitFor();
@@ -495,6 +524,12 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     assert.equal(await current.locator('#greensms-analytics').count(), 1);
     await sectionMenu.locator('button[data-section="analytics"]').click();
     assert.equal(await current.getByRole('heading', { name: 'Динамика по дням' }).count(), 1, 'analytics must expose the daily trend section');
+    await current.getByTestId('greensms-financial-analytics').getByRole('heading', { name: 'Финансовая аналитика GreenSMS' }).waitFor();
+    await current.getByTestId('greensms-financial-analytics').getByText('6.00 RUB', { exact: true }).waitFor();
+    const downloadPromise = current.waitForEvent('download');
+    await current.getByTestId('greensms-financial-analytics').getByRole('button', { name: 'Экспорт CSV' }).click();
+    const reportDownload = await downloadPromise;
+    assert.equal(reportDownload.suggestedFilename(), 'greensms-financial-report-2026-12-27.csv');
     assert.equal(await current.locator('#greensms-history').count(), 1);
     const statementFile = current.getByTestId('greensms-statement-file');
     await statementFile.setInputFiles({
