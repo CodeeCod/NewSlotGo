@@ -134,9 +134,18 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(sendCount, 1)
     assert.equal(await green.processGreenSmsQueue(Date.now() + 62_000), 'polled')
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(platformJob.id) as any).status, 'delivered')
+    const testSms = await green.sendGreenSmsTest('platform-secret', 'SlotGo', '+7 (999) 000-00-00', 'Проверка SlotGo')
+    assert.equal(testSms.ok, true)
+    assert.equal(testSms.requestId, '12345678-1234-1234-1234-123456789012')
+    assert.equal(testSms.recipient, '79••••••00')
+    assert.equal(sendCount, 2)
 
     db.prepare('INSERT INTO greensms_organization_settings(account,mode,sender,secret,updated_at) VALUES(7,?,?,?,?)')
       .run('organization', 'MyShop', secrets.encryptPlatformSecret('organization-secret'), Date.now())
+    db.prepare('INSERT INTO greensms_organization_events(account,event_type,enabled,updated_at) VALUES(7,\'changed\',0,?)')
+      .run(Date.now())
+    assert.equal(green.queueGreenSms(7, 'changed', 'booking-1-disabled', '79990000000', 'Событие выключено'), false)
+    db.prepare('UPDATE greensms_organization_events SET enabled=1 WHERE account=7 AND event_type=\'changed\'').run()
     assert.equal(green.queueGreenSms(7, 'changed', 'booking-1-changed', '79990000000', 'Запись изменена'), true)
     const ownJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_type='changed'").get() as any
     assert.equal(ownJob.account_scope, 'organization')
