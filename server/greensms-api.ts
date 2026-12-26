@@ -114,3 +114,54 @@ export async function getGreenSmsHlrStatus(token: string, phoneInput: string, re
   }
   return greenSmsRequest(token, '/hlr/status', { to: phone, id: requestId }, 'GET')
 }
+
+
+const GREEN_SMS_CALL_REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+export function readGreenSmsCallCost(result: Record<string, unknown>) {
+  const rawAmount = result.cost ?? result.price
+  const currency = typeof result.currency === 'string' ? result.currency.trim().toUpperCase() : ''
+  if ((typeof rawAmount !== 'number' && typeof rawAmount !== 'string') || !/^[A-Z]{3}$/.test(currency)) return null
+  const amount = Number(rawAmount)
+  if (!Number.isFinite(amount) || amount < 0 || amount > 1_000_000_000) return null
+  return { amountMinor: Math.round(amount * 100), currency }
+}
+
+function normalizeGreenSmsCallPhone(phoneInput: string) {
+  const phone = phoneInput.replace(/\D/g, '')
+  if (!/^\d{11,14}$/.test(phone)) throw new Error('Укажите номер телефона в международном формате (11–14 цифр).')
+  return phone
+}
+
+/** Sends a paid Call Password verification call. Ambiguous submissions must never be retried automatically. */
+export async function sendGreenSmsCallPassword(token: string, phoneInput: string, language: 'ru' | 'en' = 'ru', tag?: string) {
+  const phone = normalizeGreenSmsCallPhone(phoneInput)
+  const result = await greenSmsRequest(token, '/call/send', { to: phone, language, ...(tag ? { tag } : {}) }, 'POST')
+  const requestId = typeof result.request_id === 'string' ? result.request_id : ''
+  if (!GREEN_SMS_CALL_REQUEST_ID_PATTERN.test(requestId)) {
+    const error = new Error('GreenSMS не вернул корректный ID звонка. Результат требует ручной сверки; повторять запрос нельзя.')
+    Object.assign(error, { ambiguous: true })
+    throw error
+  }
+  return { requestId, phone, code: result.code ?? null, provider: result }
+}
+
+/** Retrieves status for an accepted Call Password request without placing another call. */
+export async function getGreenSmsCallStatus(token: string, requestId: string, extended = true) {
+  if (!GREEN_SMS_CALL_REQUEST_ID_PATTERN.test(requestId)) throw new Error('Некорректный ID звонка GreenSMS.')
+  return greenSmsRequest(token, '/call/status', { id: requestId, ...(extended ? { extended: true } : {}) }, 'GET')
+}
+
+/** Requests a GreenSMS number that the recipient can call to authenticate by an incoming call. */
+export async function requestGreenSmsIncomingCall(token: string, phoneInput: string, tollFree = false, tag?: string) {
+  const phone = normalizeGreenSmsCallPhone(phoneInput)
+  const result = await greenSmsRequest(token, '/call/receive', { to: phone, ...(tollFree ? { toll_free: true } : {}), ...(tag ? { tag } : {}) }, 'POST')
+  const requestId = typeof result.request_id === 'string' ? result.request_id : ''
+  const number = typeof result.number === 'string' || typeof result.number === 'number' ? String(result.number) : ''
+  if (!GREEN_SMS_CALL_REQUEST_ID_PATTERN.test(requestId) || !/^\+?\d{5,18}$/.test(number)) {
+    const error = new Error('GreenSMS не вернул корректный ID или номер для входящего звонка. Результат требует ручной сверки; повторять запрос нельзя.')
+    Object.assign(error, { ambiguous: true })
+    throw error
+  }
+  return { requestId, phone, number, provider: result }
+}

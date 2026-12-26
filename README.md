@@ -554,3 +554,8 @@ Outbox использует уникальность `(account,event_type,event_
 ### GreenSMS — HLR lookup
 
 The superadmin GreenSMS console supports paid HLR number checks through `POST /hlr/send` and retrieves accepted request results through `GET /hlr/status`. Requests are stored in a separate history with masked phone numbers, encrypted original numbers, provider request IDs, current statuses, raw provider response fields, and confirmed cost when the provider explicitly returns both amount and ISO currency. Unconfirmed prices are not estimated. HLR can be disabled independently in the GreenSMS service availability settings; disabling it blocks new checks and status polling without deleting history or recorded expenses.
+
+
+### GreenSMS — Call Password и входящие звонки
+
+В панели суперадминистратора добавлены отдельные переключатели и инструменты для Call Password и приёма входящих звонков. Call Password инициирует звонок на номер абонента; для проверки используется код из последних четырёх цифр номера звонящего. Режим входящего звонка возвращает номер GreenSMS, на который должен позвонить абонент. Запросы сохраняются в отдельной истории с маскированными номерами, зашифрованными исходными номерами, статусами и подтверждённой стоимостью. Неоднозначные платные запросы не повторяются автоматически; неподтверждённая стоимость не оценивается по прайсу.

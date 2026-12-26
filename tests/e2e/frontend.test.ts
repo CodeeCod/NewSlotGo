@@ -332,6 +332,9 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
   const diagnostics: string[] = [];
   let submitted: Record<string, unknown> | undefined;
   let submittedHlr: Record<string, unknown> | undefined;
+  let submittedCallPassword: Record<string, unknown> | undefined;
+  let submittedIncomingCall: Record<string, unknown> | undefined;
+  let callRows: any[] = [];
   let hlrRows: any[] = [];
   let importedCsv: string | undefined;
   current.on('pageerror', (error) => diagnostics.push('pageerror: ' + error.message));
@@ -350,10 +353,34 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
   });
   await current.route('**/api/admin/greensms/channels', async (route) => {
     if (route.request().method() === 'GET') {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ viberEnabled: true, whatsappEnabled: true, hlrEnabled: true }) });
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ viberEnabled: true, whatsappEnabled: true, hlrEnabled: true, callPasswordEnabled: true, incomingCallEnabled: true }) });
     } else {
       await route.continue();
     }
+  });
+  await current.route('**/api/admin/greensms/calls', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: callRows }) });
+  });
+  await current.route('**/api/admin/greensms/calls/password', async (route) => {
+    submittedCallPassword = route.request().postDataJSON();
+    callRows.unshift({
+      id: 2, kind: 'call_password', phone_masked: '79••••••22',
+      provider_request_id: '12345678-1234-4234-8234-123456789012',
+      status: 'accepted', provider_cost_minor: null, provider_cost_currency: null, created_at: Date.now(),
+    });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      ok: true, id: 2, requestId: '12345678-1234-4234-8234-123456789012', phone: '79••••••22', status: 'accepted', cost: null,
+    }) });
+  });
+  await current.route('**/api/admin/greensms/calls/incoming', async (route) => {
+    submittedIncomingCall = route.request().postDataJSON();
+    callRows.unshift({
+      id: 3, kind: 'incoming', phone_masked: '79••••••22', provider_request_id: '12345678-1234-4234-8234-123456789013',
+      provider_number: '74951234567', status: 'accepted', provider_cost_minor: 35, provider_cost_currency: 'RUB', created_at: Date.now(),
+    });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      ok: true, id: 3, requestId: '12345678-1234-4234-8234-123456789013', phone: '79••••••22', number: '74951234567', status: 'accepted', cost: { amountMinor: 35, currency: 'RUB' },
+    }) });
   });
   await current.route('**/api/admin/greensms/hlr', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: true, rows: hlrRows }) });
@@ -424,7 +451,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await balanceSummary.waitFor({ state: 'attached' });
     assert.equal(await balanceSummary.count(), 1, 'the balance summary must be directly below the GreenSMS heading');
     const sectionMenu = current.locator('.greenSmsSectionNav');
-    assert.deepEqual(await sectionMenu.locator('button').allTextContents(), ['Обзор', 'Отправка', 'Аналитика', 'История', 'Настройки']);
+    assert.deepEqual(await sectionMenu.locator('button').allTextContents(), ['Обзор', 'Отправка', 'Аналитика', 'История', 'Звонки', 'Настройки']);
     const assertCompactSectionMenu = async (label: string) => {
       const styles = await sectionMenu.evaluate((element) => {
         const menu = getComputedStyle(element);
@@ -444,7 +471,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await assertCompactSectionMenu('mobile');
     await current.setViewportSize({ width: 1440, height: 900 });
     const adminPath = new URL(current.url()).pathname;
-    for (const section of ['overview', 'send', 'analytics', 'history', 'settings']) {
+    for (const section of ['overview', 'send', 'analytics', 'history', 'calls', 'settings']) {
       await sectionMenu.locator('button[data-section="' + section + '"]').click();
       assert.equal(new URL(current.url()).pathname, adminPath, 'GreenSMS section navigation must keep the superadmin route');
       assert.equal(new URL(current.url()).hash, '', 'GreenSMS section navigation must not modify the URL hash');
@@ -525,6 +552,19 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     assert.deepEqual(submittedHlr, { phone: '+79990001122' });
     await hlrPanel.getByText('79••••••22', { exact: true }).waitFor();
     await hlrPanel.getByText('Принят, ожидает результата', { exact: true }).waitFor();
+
+    const callPanel = current.getByTestId('greensms-call-panel');
+    await callPanel.getByRole('heading', { name: 'Call Password и входящие звонки' }).waitFor();
+    await callPanel.getByTestId('greensms-call-phone').fill('+79990001122');
+    const callPassword = callPanel.getByTestId('greensms-call-password');
+    assert.equal(await callPassword.isEnabled(), true, 'Call Password requires its platform service toggle');
+    await callPassword.click();
+    await callPanel.getByRole('status').filter({ hasText: /Call Password принят GreenSMS/i }).waitFor();
+    assert.deepEqual(submittedCallPassword, { phone: '+79990001122', language: 'ru' });
+    await callPanel.getByTestId('greensms-call-incoming').click();
+    await callPanel.getByRole('status').filter({ hasText: /позвонить на номер 74951234567/i }).waitFor();
+    assert.deepEqual(submittedIncomingCall, { phone: '+79990001122', tollFree: false });
+    await callPanel.getByText('74951234567', { exact: true }).waitFor();
     assert.deepEqual(diagnostics, []);
   } finally {
     await context.close();
