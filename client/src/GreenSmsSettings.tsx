@@ -559,8 +559,9 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         <h3>Контроль расходов GreenSMS</h3>
         <p>Показываются только суммы, явно возвращённые GreenSMS вместе с валютой. Неподтверждённая стоимость не оценивается по прайс-листам.</p>
         <div className="greenSmsMetricGrid">
-          <p><strong>{costAnalytics?.pricedMessages ?? '—'}</strong><span>Сообщений с подтверждённой стоимостью</span></p>
-          <p><strong>{costAnalytics?.unconfirmedMessages ?? '—'}</strong><span>Стоимость не подтверждена</span></p>
+          <p><strong>{costAnalytics?.pricedMessages ?? '—'}</strong><span>Операций с подтверждённой стоимостью</span></p>
+          <p><strong>{costAnalytics?.unconfirmedMessages ?? '—'}</strong><span>Операций без подтверждённой стоимости</span></p>
+          <p><strong>{costAnalytics?.hlr?.total ?? 0}</strong><span>HLR-запросов за период</span></p>
         </div>
         <h4>Сверка с детализацией GreenSMS</h4>
         <p>Загрузите CSV из GreenSMS → SMS → Детализация (русские колонки «Дата отправки», «Статус», «SMS», «Цена») или нормализованную финансовую выгрузку. Все строки SMS-детализации считаются расходами, включая тестовые и недоставленные сообщения. Если валюта и request ID отсутствуют, они помечаются как неизвестные и не сопоставляются с outbox.</p>
