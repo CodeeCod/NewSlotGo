@@ -202,7 +202,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
 function startGreenSmsWorker() {
   // A process may have stopped after handing a request to GreenSMS but before persisting its ID.
   // Mark such jobs as uncertain instead of retrying blindly and sending a duplicate SMS.
-  sql.prepare("UPDATE greensms_outbox SET status='failed',error='Не удалось определить результат отправки после перезапуска сервера.',updated_at=? WHERE status='sending' AND updated_at<?")
+  sql.prepare("UPDATE greensms_outbox SET status='unknown',error='Не удалось определить результат отправки после перезапуска сервера.',updated_at=? WHERE status='sending' AND updated_at<?")
     .run(Date.now(), Date.now() - 10 * 60 * 1000)
   const timer = setInterval(() => { void processGreenSmsQueue() }, 5000)
   timer.unref()
