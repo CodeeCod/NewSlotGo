@@ -299,6 +299,9 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
       globalThis.fetch = originalChannelTestFetch
     }
 
+    // Keep previously accepted fixtures out of this concurrency assertion: the worker polls due statuses before sending queued work.
+    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE status='accepted'").run(Date.now() + 60_000)
+
     // Concurrent ticks in one process cannot submit the same queue work twice.
     assert.equal(green.queueGreenSms(7, 'created', 'concurrent-worker-test', '79990000005', 'Одна отправка'), true)
     let releaseSend!: (response: Response) => void
