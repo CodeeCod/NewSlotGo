@@ -350,6 +350,20 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(await green.processGreenSmsQueue(pollNow + 91_000), 'empty')
     assert.equal(statusPollCount, 1)
     assert.equal(await green.processGreenSmsQueue(pollNow + 122_000), 'poll_retry')
+
+    // Interrupted sends are never retried blindly after a worker/process restart.
+    db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,created_at,updated_at,channel
+    ) VALUES(8,'platform','79990000008','Восстановление','SlotGo','created','stale-sending-test',?,'sending',1,0,?,?, 'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), pollNow - 900_000, pollNow - 900_000)
+    assert.equal(green.recoverStaleGreenSmsSending(pollNow), 1)
+    const recovered = db.prepare("SELECT status,error FROM greensms_outbox WHERE event_key='stale-sending-test'").get() as any
+    assert.equal(recovered.status, 'unknown')
+    assert.match(recovered.error, /повторная отправка запрещена/)
+    const reliability = green.getGreenSmsReliability(8, pollNow)
+    assert.ok(reliability.requiresReview >= 1)
+    assert.equal(green.getGreenSmsReliability(7, pollNow).requiresReview, 0)
     assert.equal(statusPollCount, 2)
 
   } finally {
