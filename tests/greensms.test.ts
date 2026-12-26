@@ -143,6 +143,12 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(ownJob.sender, 'MyShop')
     assert.equal(secrets.decryptPlatformSecret(ownJob.secret_snapshot), 'organization-secret')
 
+    plans.assign(8, 'professional')
+    assert.equal(green.queueGreenSms(8, 'created', 'booking-8-created', '79990000001', 'Другая организация'), true)
+    const otherJob = db.prepare("SELECT * FROM greensms_outbox WHERE account=8").get() as any
+    assert.equal(otherJob.account_scope, 'platform')
+    assert.equal(secrets.decryptPlatformSecret(otherJob.secret_snapshot), 'platform-secret')
+
     db.prepare("UPDATE greensms_organization_settings SET mode='disabled' WHERE account=7").run()
     assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-cancelled', '79990000000', 'Отмена'), false)
     db.prepare("UPDATE greensms_organization_settings SET mode='organization',secret='' WHERE account=7").run()
