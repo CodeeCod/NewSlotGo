@@ -1,0 +1,170 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { greenSmsRequest } from '../server/greensms-api'
+
+test('GreenSMS request uses bearer token and accepts a JSON response', async () => {
+  const originalFetch = globalThis.fetch
+  let captured: { url: string; init?: RequestInit } | undefined
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    captured = { url: String(input), init }
+    return new Response(JSON.stringify({ balance: 123.45 }), { status: 200 })
+  }) as typeof fetch
+  try {
+    const result = await greenSmsRequest('test-token', '/account/balance', {}, 'GET')
+    assert.equal(result.balance, 123.45)
+    assert.equal(captured?.url, 'https://api3.greensms.ru/account/balance')
+    assert.equal(captured?.init?.method, 'GET')
+    const headers = new Headers(captured?.init?.headers)
+    assert.equal(headers.get('Authorization'), 'Bearer test-token')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('GreenSMS request rejects provider errors without exposing credentials', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response(
+    JSON.stringify({ error: 'Insufficient funds', code: -1 }), { status: 402 },
+  )) as typeof fetch
+  try {
+    await assert.rejects(
+      greenSmsRequest('do-not-log-this-token', '/sms/send', { to: '79990000000', txt: 'test' }, 'POST'),
+      (error: Error & { providerCode?: number }) => {
+        assert.match(error.message, /Insufficient funds/)
+        assert.equal(error.providerCode, -1)
+        assert.equal(error.message.includes('do-not-log-this-token'), false)
+        return true
+      },
+    )
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('GreenSMS request rejects invalid API paths and empty tokens', async () => {
+  await assert.rejects(greenSmsRequest('', '/account/balance'), /Token/)
+  await assert.rejects(greenSmsRequest('token', 'https://attacker.invalid/'), /метод/)
+})
+
+test('GreenSMS POST parameters are encoded in the URL as required by the official SDK', async () => {
+  const originalFetch = globalThis.fetch
+  let capturedUrl = ''
+  let capturedMethod = ''
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    capturedUrl = String(input); capturedMethod = init?.method || ''
+    return new Response(JSON.stringify({ request_id: 'request-123' }), { status: 200 })
+  }) as typeof fetch
+  try {
+    const result = await greenSmsRequest('test-token', '/sms/send', {
+      to: '79990000000', txt: 'Запись подтверждена', tag: 'slotgo-test',
+    }, 'POST')
+    const url = new URL(capturedUrl)
+    assert.equal(capturedMethod, 'POST')
+    assert.equal(url.pathname, '/sms/send')
+    assert.equal(url.searchParams.get('to'), '79990000000')
+    assert.equal(url.searchParams.get('txt'), 'Запись подтверждена')
+    assert.equal(result.request_id, 'request-123')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('GreenSMS 301 response with request_id is treated as accepted by the provider', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response(
+    JSON.stringify({ request_id: 'request-redirected' }), { status: 301, headers: { Location: 'https://api3.greensms.ru/sms/status' } },
+  )) as typeof fetch
+  try {
+    const result = await greenSmsRequest('test-token', '/sms/send', { to: '79990000000', txt: 'test' }, 'POST')
+    assert.equal(result.request_id, 'request-redirected')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+
+test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitlement and tracks delivery', async () => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const directory = await mkdtemp(join(tmpdir(), 'slotgo-greensms-'))
+  const previousDb = process.env.SLOTGO_DB
+  const previousKey = process.env.SLOTGO_KEY_FILE
+  process.env.SLOTGO_DB = join(directory, 'greensms.sqlite')
+  process.env.SLOTGO_KEY_FILE = join(directory, 'slotgo-key')
+  let db: any
+  const originalFetch = globalThis.fetch
+  try {
+    const storage = await import('../server/storage')
+    db = storage.sql
+    const plans = await import('../server/plans')
+    const secrets = await import('../server/secret-storage')
+    const green = await import('../server/greensms')
+    db.exec('CREATE TABLE appointments(account INTEGER,id INTEGER,details TEXT)')
+    const config = plans.pricing()
+    const professional = config.plans.find((plan: any) => plan.id === 'professional')!
+    if (!professional.options.includes('sms')) professional.options.push('sms')
+    db.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
+    plans.assign(7, 'professional')
+    db.prepare('INSERT INTO greensms_platform_settings(id,enabled,sender,secret,updated_at) VALUES(1,1,?,?,?)')
+      .run('SlotGo', secrets.encryptPlatformSecret('platform-secret'), Date.now())
+
+    assert.equal(green.queueGreenSms(7, 'created', 'booking-1-created', '+7 (999) 000-00-00', 'Запись создана'), true)
+    assert.equal(green.queueGreenSms(7, 'created', 'booking-1-created', '79990000000', 'Повтор'), false)
+    const platformJob = db.prepare('SELECT * FROM greensms_outbox WHERE account=7').get() as any
+    assert.equal(platformJob.account_scope, 'platform')
+    assert.equal(platformJob.recipient, '79990000000')
+    assert.equal(secrets.decryptPlatformSecret(platformJob.secret_snapshot), 'platform-secret')
+
+    let sendCount = 0
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/sms/send') {
+        sendCount++
+        assert.equal(init?.method, 'POST')
+        return new Response(JSON.stringify({ request_id: '12345678-1234-1234-1234-123456789012' }), { status: 200 })
+      }
+      if (url.pathname === '/sms/status') {
+        assert.equal(url.searchParams.get('id'), '12345678-1234-1234-1234-123456789012')
+        return new Response(JSON.stringify({ status_code: 1, status: 'delivered' }), { status: 200 })
+      }
+      throw new Error('Unexpected GreenSMS endpoint: ' + url.pathname)
+    }) as typeof fetch
+    assert.equal(await green.processGreenSmsQueue(Date.now() + 1000), 'accepted')
+    assert.equal(sendCount, 1)
+    assert.equal(await green.processGreenSmsQueue(Date.now() + 62_000), 'polled')
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(platformJob.id) as any).status, 'delivered')
+
+    db.prepare('INSERT INTO greensms_organization_settings(account,mode,sender,secret,updated_at) VALUES(7,?,?,?,?)')
+      .run('organization', 'MyShop', secrets.encryptPlatformSecret('organization-secret'), Date.now())
+    assert.equal(green.queueGreenSms(7, 'changed', 'booking-1-changed', '79990000000', 'Запись изменена'), true)
+    const ownJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_type='changed'").get() as any
+    assert.equal(ownJob.account_scope, 'organization')
+    assert.equal(ownJob.sender, 'MyShop')
+    assert.equal(secrets.decryptPlatformSecret(ownJob.secret_snapshot), 'organization-secret')
+
+    plans.assign(8, 'professional')
+    assert.equal(green.queueGreenSms(8, 'created', 'booking-8-created', '79990000001', 'Другая организация'), true)
+    const otherJob = db.prepare("SELECT * FROM greensms_outbox WHERE account=8").get() as any
+    assert.equal(otherJob.account_scope, 'platform')
+    assert.equal(secrets.decryptPlatformSecret(otherJob.secret_snapshot), 'platform-secret')
+    db.prepare("UPDATE greensms_organization_settings SET mode='disabled' WHERE account=7").run()
+    assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-cancelled', '79990000000', 'Отмена'), false)
+    db.prepare("UPDATE greensms_organization_settings SET mode='organization',secret='' WHERE account=7").run()
+    assert.equal(green.queueGreenSms(7, 'cancelled', 'booking-1-no-secret', '79990000000', 'Отмена'), false)
+    const restricted = plans.pricing()
+    const restrictedProfessional = restricted.plans.find((plan: any) => plan.id === 'professional')!
+    restrictedProfessional.options = restrictedProfessional.options.filter((option: string) => option !== 'sms')
+    db.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(restricted))
+    assert.equal(green.queueGreenSms(8, 'changed', 'booking-8-no-sms', '79990000001', 'Нет опции'), false)
+
+  } finally {
+    globalThis.fetch = originalFetch
+    if (db && db.open) db.close()
+    if (previousDb === undefined) delete process.env.SLOTGO_DB
+    else process.env.SLOTGO_DB = previousDb
+    if (previousKey === undefined) delete process.env.SLOTGO_KEY_FILE
+    else process.env.SLOTGO_KEY_FILE = previousKey
+    await rm(directory, { recursive: true, force: true })
+  }
+})
