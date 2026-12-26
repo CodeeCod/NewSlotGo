@@ -521,6 +521,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(rateLimited.status, 'queued')
     assert.equal(rateLimited.attempts, 1)
     assert.ok(rateLimited.next_attempt > pollNow + 600_000)
+    db.prepare("UPDATE greensms_outbox SET status='failed' WHERE id=?").run(Number(rateLimitJob.lastInsertRowid))
 
     const lateAmbiguousJob = db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
