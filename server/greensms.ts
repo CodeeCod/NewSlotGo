@@ -28,7 +28,7 @@ export async function sendGreenSmsTest(token: string, sender: string, phoneInput
   if (!message || message.length > 400) throw new Error('Текст тестового SMS должен содержать от 1 до 400 символов.')
   const result = await greenSmsRequest(token, '/sms/send', { to: phone, txt: message, ...(sender ? { from: sender } : {}), tag: 'slotgo-test' }, 'POST')
   if (typeof result.request_id !== 'string' || !result.request_id) throw new Error('GreenSMS не вернул идентификатор тестового сообщения.')
-  return { ok: true, requestId: result.request_id, recipient: phone.replace(/^(\\d{2})\\d+(\\d{2})$/, '$1••••••$2') }
+  return { ok: true, requestId: result.request_id, recipient: phone.replace(/^(\d{2})\d+(\d{2})$/, '$1••••••$2') }
 }
 const platformSchema = z.object({
   enabled: z.boolean(),
