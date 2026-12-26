@@ -47,5 +47,8 @@ export async function checkGreenSmsAccount(token: string) {
     balance: typeof result.balance === 'number' || typeof result.balance === 'string'
       ? String(result.balance)
       : null,
+    currency: typeof result.currency === 'string' && /^[A-Z]{3}$/i.test(result.currency)
+      ? result.currency.toUpperCase()
+      : null,
   }
 }

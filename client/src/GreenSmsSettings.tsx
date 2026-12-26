@@ -213,6 +213,9 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [messages, setMessages] = useState<any[]>([])
   const [analytics, setAnalytics] = useState<any>(null)
   const [costAnalytics, setCostAnalytics] = useState<any>(null)
+  const [reconciliation, setReconciliation] = useState<any>(null)
+  const [statementCsv, setStatementCsv] = useState('')
+  const [importResult, setImportResult] = useState<any>(null)
   const [days, setDays] = useState<7 | 30 | 90>(30)
   const [apiToken, setApiToken] = useState('')
   const [sender, setSender] = useState('')
@@ -232,8 +235,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [activeSection, setActiveSection] = useState<'overview' | 'send' | 'analytics' | 'history' | 'settings'>('overview')
   const [error, setError] = useState('')
   async function load() {
-    const [value, history, stats, channels, costs] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token)])
-    setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability(channels)
+    const [value, history, stats, channels, costs, reconcile] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token), request('admin/greensms/reconciliation', token)])
+    setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setReconciliation(reconcile); if (reconcile.latestBalance) { setBalance(reconcile.latestBalance.balance); setBalanceCheckedAt(reconcile.latestBalance.checked_at) }; setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability(channels)
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token, days])
   async function action(kind: 'save' | 'test' | 'testSend') {
@@ -243,6 +246,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         const result = await request('admin/greensms/test', token, apiToken ? { token: apiToken } : {})
         setBalance(result.balance ?? null); setBalanceCheckedAt(Date.now())
         setNotice(result.balance === null ? 'Подключение успешно. GreenSMS не вернул баланс.' : 'Подключение успешно. Баланс обновлён.')
+        await load()
       } else if (kind === 'testSend') {
         const result = await request('admin/greensms/test-send', token, { ...(apiToken ? { token: apiToken } : {}), phone: testPhone, message: testMessage })
         setNotice('Тестовое SMS принято GreenSMS и добавлено в историю № ' + result.id + '. Получатель: ' + result.recipient + '. ID: ' + result.requestId); await load()
@@ -271,6 +275,18 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       await load()
     } catch (e: any) { setError(e.message || 'Не удалось отправить тестовое сообщение.') }
     finally { setBusy(false) }
+  }
+  async function importProviderStatement() {
+    setBusy(true); setError(''); setNotice(''); setImportResult(null)
+    try {
+      const result = await request('admin/greensms/reconciliation/import', token, { csv: statementCsv })
+      setImportResult(result)
+      setStatementCsv('')
+      setNotice('Детализация обработана: новых операций ' + result.inserted + ', дубликатов ' + result.duplicates + '.')
+      await load()
+    } catch (e: any) {
+      setError(e.message || 'Не удалось импортировать детализацию GreenSMS.')
+    } finally { setBusy(false) }
   }
   async function resolveUnknownMessage(row: any) {
     const note = window.prompt('Укажите основание сверки с GreenSMS (например, подтверждение в кабинете провайдера):')
@@ -386,6 +402,35 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
           <p><strong>{costAnalytics?.pricedMessages ?? '—'}</strong><span>Сообщений с подтверждённой стоимостью</span></p>
           <p><strong>{costAnalytics?.unconfirmedMessages ?? '—'}</strong><span>Стоимость не подтверждена</span></p>
         </div>
+        <h4>Сверка с детализацией GreenSMS</h4>
+        <p>Вставьте CSV из GreenSMS → SMS → Детализация (русские колонки «Дата отправки», «Статус», «SMS», «Цена») либо нормализованную финансовую выгрузку. Все строки SMS-детализации считаются расходами, включая тестовые и недоставленные сообщения. Если валюта и request ID отсутствуют, они помечаются как неизвестные и не сопоставляются с outbox.</p>
+        <label>CSV детализации провайдера
+          <textarea data-testid="greensms-statement-csv" rows={6} value={statementCsv} onChange={e => setStatementCsv(e.target.value)} placeholder={'operation_id,date,direction,amount,currency,request_id\nTX-1001,2026-12-26T10:30:00Z,debit,1.60,RUB,xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'} />
+        </label>
+        <button type="button" className="border wide" data-testid="greensms-statement-import" disabled={busy || !statementCsv.trim()} onClick={importProviderStatement}>{busy ? 'Импорт…' : 'Импортировать и сверить'}</button>
+        {importResult && <p role="status">Обработано строк: {importResult.rows}; добавлено: {importResult.inserted}; пропущено повторов: {importResult.duplicates}.</p>}
+        <div className="greenSmsMetricGrid">
+          <p><strong>{reconciliation?.importedOperations ?? 0}</strong><span>Операций из детализации</span></p>
+          <p><strong>{reconciliation?.unpricedOutboxMessages ?? '—'}</strong><span>Отправок без подтверждённой цены</span></p>
+          <p><strong>{reconciliation?.unmatchedDebits?.length ?? 0}</strong><span>Списаний без совпадения по request ID (последние 100)</span></p>
+        </div>
+        {reconciliation?.currencies?.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Списания провайдера</th><th>Пополнения/возвраты</th><th>Сопоставлено</th><th>Расхождение по совпавшим ID</th></tr></thead><tbody>
+          {reconciliation.currencies.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{(row.debitsMinor / 100).toFixed(2)}</td><td>{(row.creditsMinor / 100).toFixed(2)}</td><td>{row.matchedDebits} из {row.debitOperations}</td><td>{(row.differenceMinor / 100).toFixed(2)} {row.currency}</td></tr>)}
+        </tbody></table></div> : <p>Детализация ещё не импортирована.</p>}
+        {reconciliation?.unmatchedDebits?.length > 0 && <><h4>Списания без сопоставленного сообщения</h4>
+          <div className="tableWrap"><table><thead><tr><th>Дата</th><th>ID операции</th><th>Сумма</th><th>Request ID</th><th>Описание</th></tr></thead><tbody>
+            {reconciliation.unmatchedDebits.map((row: any) => <tr key={row.operation_id}><td>{new Date(row.occurred_at).toLocaleString('ru-RU')}</td><td>{row.operation_id}</td><td>{(row.amount_minor / 100).toFixed(2)} {row.currency}</td><td>{row.request_id || 'не указан'}</td><td>{row.description || '—'}</td></tr>)}
+          </tbody></table></div></>}
+        <h4>Последние снимки баланса</h4>
+        {reconciliation?.balanceSnapshots?.length ? <div className="tableWrap"><table><thead><tr><th>Проверен</th><th>Баланс</th><th>Валюта</th></tr></thead><tbody>
+          {reconciliation.balanceSnapshots.map((row: any, i: number) => <tr key={i}><td>{new Date(row.checked_at).toLocaleString('ru-RU')}</td><td>{row.balance}</td><td>{row.currency || 'не указана GreenSMS'}</td></tr>)}
+        </tbody></table></div> : <p>Снимков баланса пока нет. Нажмите «Проверить баланс».</p>}
+        {reconciliation?.balanceComparisons?.length > 0 && <><h4>Изменение баланса между проверками</h4>
+          <p>Сравнивается фактическое изменение баланса с импортированными списаниями и зачислениями за тот же интервал. Доступно, когда GreenSMS возвращает валюту баланса.</p>
+          <div className="tableWrap"><table><thead><tr><th>Период</th><th>Изменение баланса</th><th>Операции из CSV</th><th>Разница</th></tr></thead><tbody>
+            {reconciliation.balanceComparisons.map((row: any, i: number) => <tr key={i}><td>{new Date(row.from).toLocaleString('ru-RU')} — {new Date(row.to).toLocaleString('ru-RU')}</td><td>{(row.observedDeltaMinor / 100).toFixed(2)} {row.currency}</td><td>{(row.importedNetMinor / 100).toFixed(2)} {row.currency}</td><td>{(row.differenceMinor / 100).toFixed(2)} {row.currency}</td></tr>)}
+          </tbody></table></div></>}
+
         <h4>Суммы по валютам</h4>
         {costAnalytics?.currencies?.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Сообщений</th><th>Сумма</th></tr></thead><tbody>
           {costAnalytics.currencies.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{row.messages}</td><td>{(row.amountMinor / 100).toFixed(2)}</td></tr>)}
