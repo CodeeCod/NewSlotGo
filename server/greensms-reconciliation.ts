@@ -36,7 +36,7 @@ sql.exec(`
 
 function parseCsvRows(input: string): string[][] {
   const firstLine = input.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] || ''
-  const delimiter = ([';', ',', '\\t'] as const).sort((a, b) => firstLine.split(b).length - firstLine.split(a).length)[0]
+  const delimiter = ([';', ',', '\t'] as const).sort((a, b) => firstLine.split(b).length - firstLine.split(a).length)[0]
   const rows: string[][] = []
   let row: string[] = [], cell = '', quoted = false
   for (let i = 0; i < input.length; i++) {
@@ -62,7 +62,7 @@ function parseCsvRows(input: string): string[][] {
 
 function parseDate(value: string): number {
   const normalized = value.trim()
-  const ru = /^(\\d{2})\\.(\\d{2})\\.(\\d{4})(?:[ ,T]+(\\d{2}):(\\d{2})(?::(\\d{2}))?)?$/.exec(normalized)
+  const ru = /^(\d{2})\.(\d{2})\.(\d{4})(?:[ ,T]+(\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(normalized)
   const date = ru
     ? new Date(Number(ru[3]), Number(ru[2]) - 1, Number(ru[1]), Number(ru[4] || 0), Number(ru[5] || 0), Number(ru[6] || 0))
     : new Date(normalized)
@@ -72,8 +72,8 @@ function parseDate(value: string): number {
 }
 
 function parseAmount(value: string): number {
-  const normalized = value.replace(/\\s/g, '').replace(',', '.')
-  if (!/^\\d+(?:\\.\\d{1,2})?$/.test(normalized)) throw new Error('Некорректная сумма операции: ' + value)
+  const normalized = value.replace(/\s/g, '').replace(',', '.')
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) throw new Error('Некорректная сумма операции: ' + value)
   const amount = Number(normalized)
   if (!Number.isFinite(amount) || amount < 0 || amount > 1_000_000_000) throw new Error('Сумма операции вне допустимого диапазона.')
   return Math.round(amount * 100)
