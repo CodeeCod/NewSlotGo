@@ -359,7 +359,9 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
 
     const greenSmsHeading = current.getByRole('heading', { name: 'GreenSMS', exact: true });
     await greenSmsHeading.waitFor();
-    assert.equal(await current.locator('#greensms-overview').count(), 1, 'the balance summary must be directly below the GreenSMS heading');
+    const balanceSummary = current.locator('#greensms-overview');
+    await balanceSummary.waitFor({ state: 'attached' });
+    assert.equal(await balanceSummary.count(), 1, 'the balance summary must be directly below the GreenSMS heading');
     assert.deepEqual(await current.locator('.greenSmsSectionNav a').allTextContents(), ['Обзор', 'Отправка', 'Аналитика', 'История', 'Настройки']);
     assert.equal(await current.locator('#greensms-analytics').count(), 1);
     assert.equal(await current.getByRole('heading', { name: 'Динамика по дням' }).count(), 1, 'analytics must expose the daily trend section');
