@@ -13,7 +13,7 @@ import {CeoPanel} from './Ceo'
 import {Rates} from './Rates'
 import type {Pricing} from '@shared/plans'
 const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram','Haskimail API','GreenSMS','Диагностика']
-const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send,Plug,Activity,Smartphone]
+const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send,Plug,Smartphone,Activity]
 import {Brand} from './Site'
 import {DiagnosticsPanel} from './Diagnostics'
 import {GreenSmsAdminPanel} from './GreenSmsSettings'
