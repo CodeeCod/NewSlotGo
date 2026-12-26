@@ -1,0 +1,172 @@
+import { createHash } from 'node:crypto'
+import { sql } from './storage'
+
+export type GreenSmsStatementOperation = {
+  operationId: string
+  occurredAt: number
+  direction: 'debit' | 'credit'
+  amountMinor: number
+  currency: string
+  requestId: string | null
+  description: string
+}
+
+sql.exec(`
+  CREATE TABLE IF NOT EXISTS greensms_provider_operations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    operation_id TEXT NOT NULL UNIQUE,
+    occurred_at INTEGER NOT NULL,
+    direction TEXT NOT NULL CHECK(direction IN ('debit','credit')),
+    amount_minor INTEGER NOT NULL CHECK(amount_minor >= 0),
+    currency TEXT NOT NULL,
+    request_id TEXT,
+    description TEXT NOT NULL DEFAULT '',
+    imported_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS greensms_provider_operations_date ON greensms_provider_operations(occurred_at);
+  CREATE INDEX IF NOT EXISTS greensms_provider_operations_request ON greensms_provider_operations(request_id);
+  CREATE TABLE IF NOT EXISTS greensms_balance_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    balance TEXT NOT NULL,
+    currency TEXT,
+    checked_at INTEGER NOT NULL,
+    source TEXT NOT NULL DEFAULT 'api'
+  );
+  CREATE INDEX IF NOT EXISTS greensms_balance_snapshots_date ON greensms_balance_snapshots(checked_at);
+`)
+
+function parseCsvRows(input: string): string[][] {
+  const firstLine = input.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] || ''
+  const delimiter = ([';', ',', '\\t'] as const).sort((a, b) => firstLine.split(b).length - firstLine.split(a).length)[0]
+  const rows: string[][] = []
+  let row: string[] = [], cell = '', quoted = false
+  for (let i = 0; i < input.length; i++) {
+    const char = input[i]
+    if (quoted) {
+      if (char === '"' && input[i + 1] === '"') { cell += '"'; i++ }
+      else if (char === '"') quoted = false
+      else cell += char
+    } else if (char === '"' && cell.length === 0) quoted = true
+    else if (char === delimiter) { row.push(cell.trim()); cell = '' }
+    else if (char === '\n' || char === '\r') {
+      if (char === '\r' && input[i + 1] === '\n') i++
+      row.push(cell.trim()); cell = ''
+      if (row.some(value => value !== '')) rows.push(row)
+      row = []
+    } else cell += char
+  }
+  if (quoted) throw new Error('CSV содержит незакрытое поле в кавычках.')
+  row.push(cell.trim())
+  if (row.some(value => value !== '')) rows.push(row)
+  return rows
+}
+
+function parseDate(value: string): number {
+  const normalized = value.trim()
+  const ru = /^(\\d{2})\\.(\\d{2})\\.(\\d{4})(?:[ ,T]+(\\d{2}):(\\d{2})(?::(\\d{2}))?)?$/.exec(normalized)
+  const date = ru
+    ? new Date(Number(ru[3]), Number(ru[2]) - 1, Number(ru[1]), Number(ru[4] || 0), Number(ru[5] || 0), Number(ru[6] || 0))
+    : new Date(normalized)
+  const timestamp = date.getTime()
+  if (!Number.isFinite(timestamp)) throw new Error('Некорректная дата операции: ' + normalized)
+  return timestamp
+}
+
+function parseAmount(value: string): number {
+  const normalized = value.replace(/\\s/g, '').replace(',', '.')
+  if (!/^\\d+(?:\\.\\d{1,2})?$/.test(normalized)) throw new Error('Некорректная сумма операции: ' + value)
+  const amount = Number(normalized)
+  if (!Number.isFinite(amount) || amount < 0 || amount > 1_000_000_000) throw new Error('Сумма операции вне допустимого диапазона.')
+  return Math.round(amount * 100)
+}
+
+export function parseGreenSmsStatementCsv(input: string): GreenSmsStatementOperation[] {
+  if (input.length > 1_000_000) throw new Error('Файл детализации слишком большой (максимум 1 МБ).')
+  const rows = parseCsvRows(input)
+  if (rows.length < 2) throw new Error('В CSV нет строк операций.')
+  const headers = rows[0].map(value => value.replace(/^\uFEFF/, '').trim().toLowerCase())
+  const find = (...names: string[]) => headers.findIndex(header => names.includes(header))
+  const idIndex = find('operation_id', 'transaction_id', 'id', 'номер операции')
+  const dateIndex = find('date', 'datetime', 'date_time', 'дата', 'дата операции')
+  const directionIndex = find('direction', 'type', 'тип', 'операция')
+  const amountIndex = find('amount', 'sum', 'сумма')
+  const currencyIndex = find('currency', 'валюта')
+  const requestIndex = find('request_id', 'message_id', 'uuid', 'id сообщения')
+  const descriptionIndex = find('description', 'comment', 'описание', 'комментарий')
+  if ([idIndex, dateIndex, directionIndex, amountIndex, currencyIndex].some(index => index < 0)) {
+    throw new Error('Не найдены обязательные столбцы. Нужны operation_id, date, direction, amount, currency; request_id — для связи с сообщением.')
+  }
+  const seen = new Set<string>()
+  return rows.slice(1).map((row, index) => {
+    const line = index + 2
+    const get = (column: number) => column < 0 ? '' : row[column] || ''
+    const operationId = get(idIndex).trim()
+    if (!operationId || operationId.length > 160) throw new Error('Строка ' + line + ': отсутствует или слишком длинный operation_id.')
+    if (seen.has(operationId)) throw new Error('Строка ' + line + ': повторяется operation_id ' + operationId + '.')
+    seen.add(operationId)
+    const rawDirection = get(directionIndex).trim().toLowerCase()
+    const direction = ['debit', 'списание', 'расход', 'списано'].includes(rawDirection) ? 'debit'
+      : ['credit', 'пополнение', 'возврат', 'зачисление'].includes(rawDirection) ? 'credit' : null
+    if (!direction) throw new Error('Строка ' + line + ': direction должен быть debit или credit.')
+    const currency = get(currencyIndex).trim().toUpperCase()
+    if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Строка ' + line + ': некорректная валюта.')
+    const requestId = get(requestIndex).trim()
+    return {
+      operationId, occurredAt: parseDate(get(dateIndex)), direction,
+      amountMinor: parseAmount(get(amountIndex)), currency,
+      requestId: requestId || null, description: get(descriptionIndex).slice(0, 240),
+    }
+  })
+}
+
+export function importGreenSmsStatement(input: string, now = Date.now()) {
+  const operations = parseGreenSmsStatementCsv(input)
+  const insert = sql.prepare(`INSERT OR IGNORE INTO greensms_provider_operations
+    (operation_id,occurred_at,direction,amount_minor,currency,request_id,description,imported_at)
+    VALUES(?,?,?,?,?,?,?,?)`)
+  let inserted = 0
+  for (const operation of operations) {
+    inserted += insert.run(operation.operationId, operation.occurredAt, operation.direction,
+      operation.amountMinor, operation.currency, operation.requestId, operation.description, now).changes
+  }
+  return { rows: operations.length, inserted, duplicates: operations.length - inserted }
+}
+
+export function recordGreenSmsBalanceSnapshot(balance: string, currency: string | null = null, now = Date.now()) {
+  const normalized = balance.trim()
+  if (!normalized || normalized.length > 80) return false
+  const safeCurrency = currency && /^[A-Z]{3}$/.test(currency) ? currency : null
+  sql.prepare('INSERT INTO greensms_balance_snapshots(balance,currency,checked_at,source) VALUES(?,?,?,?)')
+    .run(normalized, safeCurrency, now, 'api')
+  return true
+}
+
+export function getGreenSmsReconciliation() {
+  const statement = sql.prepare(`SELECT currency,
+    SUM(CASE WHEN direction='debit' THEN amount_minor ELSE 0 END) AS debitsMinor,
+    SUM(CASE WHEN direction='credit' THEN amount_minor ELSE 0 END) AS creditsMinor,
+    COUNT(*) AS operations,
+    SUM(CASE WHEN direction='debit' AND request_id IS NOT NULL AND EXISTS(
+      SELECT 1 FROM greensms_outbox o WHERE o.provider_request_id=greensms_provider_operations.request_id
+    ) THEN 1 ELSE 0 END) AS matchedDebits
+    FROM greensms_provider_operations GROUP BY currency ORDER BY currency`).all() as any[]
+  const unmatched = sql.prepare(`SELECT operation_id,occurred_at,direction,amount_minor,currency,request_id,description
+    FROM greensms_provider_operations p WHERE direction='debit' AND
+    (request_id IS NULL OR NOT EXISTS(SELECT 1 FROM greensms_outbox o WHERE o.provider_request_id=p.request_id))
+    ORDER BY occurred_at DESC LIMIT 100`).all() as any[]
+  const unpriced = sql.prepare(`SELECT COUNT(*) AS count FROM greensms_outbox
+    WHERE status NOT IN ('cancelled','queued','budget_blocked') AND provider_cost_minor IS NULL`).get() as any
+  const recent = sql.prepare('SELECT balance,currency,checked_at FROM greensms_balance_snapshots ORDER BY checked_at DESC LIMIT 20').all() as any[]
+  const last = recent[0] || null
+  const importCount = sql.prepare('SELECT COUNT(*) AS count FROM greensms_provider_operations').get() as any
+  return {
+    currencies: statement.map(row => ({ currency: row.currency, debitsMinor: Number(row.debitsMinor || 0),
+      creditsMinor: Number(row.creditsMinor || 0), operations: Number(row.operations || 0),
+      matchedDebits: Number(row.matchedDebits || 0) })),
+    unmatchedDebits: unmatched,
+    unpricedOutboxMessages: Number(unpriced?.count || 0),
+    importedOperations: Number(importCount?.count || 0),
+    latestBalance: last,
+    balanceSnapshots: recent,
+  }
+}
