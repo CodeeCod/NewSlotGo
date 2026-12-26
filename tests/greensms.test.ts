@@ -157,7 +157,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const statusCostJob = db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
       status,attempts,next_attempt,provider_request_id,created_at,updated_at,channel
-    ) VALUES(7,'platform','79990000006','Status cost','SlotGo','test','status-cost-test',?,'accepted',1,0,?,?,?,'sms')`)
+    ) VALUES(0,'platform','79990000006','Status cost','SlotGo','test','status-cost-test',?,'accepted',1,0,?,?,?,'sms')`)
       .run(secrets.encryptPlatformSecret('platform-secret'), statusCostRequestId, Date.now(), Date.now())
     const beforeStatusCostFetch = globalThis.fetch
     globalThis.fetch = (async (input: string | URL | Request) => {
