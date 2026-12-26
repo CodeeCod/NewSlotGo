@@ -52,3 +52,40 @@ export async function checkGreenSmsAccount(token: string) {
       : null,
   }
 }
+
+
+const GREEN_SMS_PHONE_PATTERN = /^\d{11,14}$/
+const GREEN_SMS_REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+/**
+ * Starts a paid HLR lookup. This is deliberately a one-shot API call:
+ * callers must persist the returned request_id and must never retry an
+ * ambiguous timeout automatically, because the provider may already have
+ * accepted and charged the lookup.
+ */
+export async function sendGreenSmsHlrCheck(token: string, phoneInput: string) {
+  const phone = phoneInput.replace(/\D/g, '')
+  if (!GREEN_SMS_PHONE_PATTERN.test(phone)) {
+    throw new Error('Для HLR укажите номер в международном формате (11–14 цифр).')
+  }
+  const result = await greenSmsRequest(token, '/hlr/send', { to: phone }, 'POST')
+  const requestId = typeof result.request_id === 'string' ? result.request_id : ''
+  if (!GREEN_SMS_REQUEST_ID_PATTERN.test(requestId)) {
+    const error = new Error('GreenSMS не вернул корректный ID HLR-запроса. Результат требует ручной сверки; повторять запрос нельзя.')
+    Object.assign(error, { ambiguous: true })
+    throw error
+  }
+  return { requestId, phone, provider: result }
+}
+
+/** Reads the result of a previously accepted HLR request without resubmitting it. */
+export async function getGreenSmsHlrStatus(token: string, phoneInput: string, requestId: string) {
+  const phone = phoneInput.replace(/\D/g, '')
+  if (!GREEN_SMS_PHONE_PATTERN.test(phone)) {
+    throw new Error('Для проверки HLR укажите исходный номер в международном формате (11–14 цифр).')
+  }
+  if (!GREEN_SMS_REQUEST_ID_PATTERN.test(requestId)) {
+    throw new Error('Некорректный ID HLR-запроса GreenSMS.')
+  }
+  return greenSmsRequest(token, '/hlr/status', { to: phone, id: requestId }, 'GET')
+}
