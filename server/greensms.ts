@@ -180,10 +180,10 @@ export function queueGreenSms(
     let sender = resolved.sender
     let queuedMessage = message.trim().slice(0, 4000)
     if (channel === 'viber') {
-      if (!hasChannelConsent(account, phone, 'viber')) return false
+      if (!hasChannelConsent(account, phone, 'viber') || message.trim().length > 1000) return false
       sender = channelSettings.viberSender
       channelOptions = { recipientConsentConfirmed: true, cascade: channelSettings.viberCascade || undefined }
-      queuedMessage = message.trim().slice(0, 1000)
+      queuedMessage = message.trim()
     } else if (channel === 'whatsapp') {
       const template = channelSettings.whatsappTemplates[eventType]
       if (!hasChannelConsent(account, phone, 'whatsapp') || !channelSettings.whatsappSender || !template) return false
