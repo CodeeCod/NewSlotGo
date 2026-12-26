@@ -209,6 +209,10 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [channelAvailability, setChannelAvailability] = useState({ viberEnabled: false, whatsappEnabled: false })
   const [testPhone, setTestPhone] = useState('')
   const [testMessage, setTestMessage] = useState('Проверка связи SlotGo. Это тестовое SMS.')
+  const [testChannel, setTestChannel] = useState<'viber' | 'whatsapp'>('viber')
+  const [testEvent, setTestEvent] = useState<keyof GreenSmsEvents>('created')
+  const [testChannelMessage, setTestChannelMessage] = useState('Проверка связи SlotGo. Это тестовое сообщение.')
+  const [testConsentConfirmed, setTestConsentConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -384,6 +388,21 @@ export function GreenSmsSettings({ token }: { token: string }) {
     } catch (e: any) { setError(e.message || 'Не удалось отправить тестовое SMS.') }
     finally { setBusy(false) }
   }
+
+  async function testChannelSend() {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request('private/greensms/test-channel-send', token, {
+        phone: testPhone, channel: testChannel, eventType: testEvent,
+        consentConfirmed: testConsentConfirmed,
+        ...(testChannel === 'viber' ? { message: testChannelMessage } : {}),
+      })
+      setNotice('Тестовое ' + testChannel.toUpperCase() + ' принято GreenSMS и добавлено в историю № ' + result.id + '. Получатель: ' + result.recipient + '. ID: ' + result.requestId)
+      setTestConsentConfirmed(false)
+      await load()
+    } catch (e: any) { setError(e.message || 'Не удалось отправить тестовое сообщение.') }
+    finally { setBusy(false) }
+  }
   async function saveCostSettings() {
     setBusy(true); setError(''); setNotice('')
     try {
@@ -481,6 +500,25 @@ export function GreenSmsSettings({ token }: { token: string }) {
       <button type="button" className="primary" disabled={busy} onClick={saveChannels}>{busy ? 'Сохранение…' : 'Сохранить настройки каналов'}</button>
     </section>}
     <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy}/>
+
+    {settings.planAvailable && <section className="greenSmsTest">
+      <h3>Тестовая отправка Viber и WhatsApp</h3>
+      <p>Отправка реальная и платная. Результат появится в общей истории и расходах GreenSMS. Получатель должен заранее дать согласие, зарегистрированное ниже для выбранного канала.</p>
+      <label>Канал тестирования<select value={testChannel} onChange={e => setTestChannel(e.target.value as 'viber' | 'whatsapp')}>
+        <option value="viber" disabled={mode === 'platform' && !channels.platformViberEnabled}>Viber</option>
+        <option value="whatsapp" disabled={mode === 'platform' && !channels.platformWhatsappEnabled}>WhatsApp</option>
+      </select></label>
+      <label>Номер получателя<input type="tel" inputMode="tel" value={testPhone} onChange={e => setTestPhone(e.target.value)} placeholder="+7 999 000-00-00" maxLength={30}/></label>
+      {testChannel === 'viber'
+        ? <label>Текст сообщения Viber<textarea rows={3} maxLength={1000} value={testChannelMessage} onChange={e => setTestChannelMessage(e.target.value)}/></label>
+        : <label>Одобренный шаблон WhatsApp<select value={testEvent} onChange={e => setTestEvent(e.target.value as keyof GreenSmsEvents)}>
+            {EVENT_LABELS.filter(event => channels.whatsappTemplates?.[event.key]).map(event => <option key={event.key} value={event.key}>{event.label}</option>)}
+          </select></label>}
+      {testChannel === 'whatsapp' && <p>{channels.whatsappTemplates?.[testEvent] || 'Для выбранного события нет сохранённого одобренного шаблона. Сначала добавьте его в настройках WhatsApp ниже.'}</p>}
+      <label><input type="checkbox" checked={testConsentConfirmed} onChange={e => setTestConsentConfirmed(e.target.checked)}/> Подтверждаю, что получатель заранее согласился получать сообщения по этому каналу.</label>
+      <button type="button" className="primary wide" disabled={busy || !testPhone.trim() || !testConsentConfirmed || (testChannel === 'viber' && !testChannelMessage.trim()) || (testChannel === 'whatsapp' && !channels.whatsappTemplates?.[testEvent])} onClick={testChannelSend}>{busy ? 'Отправка…' : 'Отправить тестовое ' + (testChannel === 'viber' ? 'Viber' : 'WhatsApp')}</button>
+    </section>}
+
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
     <GreenSmsAdvancedAnalytics token={token}/> 
