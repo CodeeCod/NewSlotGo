@@ -331,6 +331,8 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
   const current = await context.newPage();
   const diagnostics: string[] = [];
   let submitted: Record<string, unknown> | undefined;
+  let submittedHlr: Record<string, unknown> | undefined;
+  let hlrRows: any[] = [];
   let importedCsv: string | undefined;
   current.on('pageerror', (error) => diagnostics.push('pageerror: ' + error.message));
   current.on('console', (message) => { if (message.type() === 'error') diagnostics.push('console: ' + message.text()); });
@@ -348,10 +350,28 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
   });
   await current.route('**/api/admin/greensms/channels', async (route) => {
     if (route.request().method() === 'GET') {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ viberEnabled: true, whatsappEnabled: true }) });
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ viberEnabled: true, whatsappEnabled: true, hlrEnabled: true }) });
     } else {
       await route.continue();
     }
+  });
+  await current.route('**/api/admin/greensms/hlr', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: true, rows: hlrRows }) });
+  });
+  await current.route('**/api/admin/greensms/hlr/check', async (route) => {
+    submittedHlr = route.request().postDataJSON();
+    hlrRows = [{
+      id: 1, phone_masked: '79••••••22', provider_request_id: '12345678-1234-4234-8234-123456789012',
+      status: 'accepted', result: { request_id: '12345678-1234-4234-8234-123456789012' },
+      provider_cost_minor: null, provider_cost_currency: null, created_at: Date.now(),
+    }];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      ok: true, id: 1, requestId: '12345678-1234-4234-8234-123456789012', phone: '79••••••22', status: 'accepted',
+      result: { request_id: '12345678-1234-4234-8234-123456789012' }, cost: null,
+    }) });
+  });
+  await current.route('**/api/admin/greensms/hlr/*/status', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, id: 1, status: 'completed', result: { status: 'active', country: 'RU', network: 'Test carrier', mcc: '250', mnc: '01' }, cost: null }) });
   });
   await current.route('**/api/admin/greensms/reconciliation', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
@@ -493,6 +513,18 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     assert.equal(await send.isDisabled(), true, 'WhatsApp must reject an invalid Business API sender in the UI');
     await sender.fill('79990001122');
     assert.equal(await send.isEnabled(), true, 'a valid WhatsApp sender and consent should enable the test action');
+
+    const hlrPanel = current.getByTestId('greensms-hlr-panel');
+    await hlrPanel.getByRole('heading', { name: 'Проверка номеров HLR' }).waitFor();
+    const hlrPhone = hlrPanel.getByTestId('greensms-hlr-phone');
+    const hlrCheck = hlrPanel.getByTestId('greensms-hlr-check');
+    await hlrPhone.fill('+79990001122');
+    assert.equal(await hlrCheck.isEnabled(), true, 'HLR request is enabled only when the superadmin has enabled the service');
+    await hlrCheck.click();
+    await hlrPanel.getByRole('status').filter({ hasText: /HLR-запрос принят GreenSMS/i }).waitFor();
+    assert.deepEqual(submittedHlr, { phone: '+79990001122' });
+    await hlrPanel.getByText('79••••••22', { exact: true }).waitFor();
+    await hlrPanel.getByText('Принят, ожидает результата', { exact: true }).waitFor();
     assert.deepEqual(diagnostics, []);
   } finally {
     await context.close();
