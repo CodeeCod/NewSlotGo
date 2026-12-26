@@ -306,7 +306,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
         <button type="button" className="border" disabled={busy || !consentPhone.trim()} onClick={() => saveChannelConsent('viber', false)}>Отозвать согласие</button>
         <p>Зарегистрировано согласий: {channels.viberConsentedRecipients || 0}</p>
       </>
-      {true && <>
+      <>
         <label>Номер WhatsApp Business API<input value={channels.whatsappSender || ''} maxLength={14} onChange={e => setChannels((old: any) => ({ ...old, whatsappSender: e.target.value }))} placeholder="79990000000"/></label>
         <p>WhatsApp требует предварительного согласия клиента на сообщения. Отмечайте согласие только после его фактического получения.</p>
         <label>Телефон клиента<input type="tel" value={consentPhone} onChange={e => setConsentPhone(e.target.value)} placeholder="+7 999 000-00-00"/></label>
@@ -316,7 +316,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
         <p>Зарегистрировано согласий: {channels.whatsappConsentedRecipients || 0}</p>
         <p>Для каждого события укажите точный текст одобренного в GreenSMS шаблона с префиксом @template. Не используйте произвольные или ещё не одобренные шаблоны.</p>
         {EVENT_LABELS.map(event => <label key={event.key}>{event.label}<textarea rows={3} value={channels.whatsappTemplates?.[event.key] || ''} onChange={e => setChannels((old: any) => ({ ...old, whatsappTemplates: { ...(old.whatsappTemplates || {}), [event.key]: e.target.value } }))} placeholder="@template: UUID { [[variable1]]; [[variable2]] }"/></label>)}
-      </>}
+      </>
       <button type="button" className="primary" disabled={busy} onClick={saveChannels}>{busy ? 'Сохранение…' : 'Сохранить настройки каналов'}</button>
     </section>}
     <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy}/>
