@@ -569,7 +569,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   if (!config) return <div className="mailSettings"><p>{error || 'Загрузка GreenSMS…'}</p></div>
   return <div className="mailSettings greenSmsAdminLayout">
     <div className="greenSmsAdminMain">
-      <header className="greenSmsAdminHeader"><div><h2><Plug/>GreenSMS</h2><p>Центр управления общим аккаунтом SlotGo, каналами и доставкой.</p></div><span className={enabled ? 'greenSmsStatus isOn' : 'greenSmsStatus'}>{enabled ? 'Интеграция включена' : 'Интеграция отключена'}</span></header>
+      <header className="greenSmsAdminHeader"><div><h2><Plug/>GreenSMS</h2><p>Управление SMS, Viber, WhatsApp, звонками и проверкой номеров.</p></div><span className={enabled ? 'greenSmsStatus isOn' : 'greenSmsStatus'}>{enabled ? 'Интеграция включена' : 'Интеграция отключена'}</span></header>
       <section className="greenSmsBalance" id="greensms-overview" aria-label="Баланс GreenSMS" hidden={activeSection !== 'overview'}>
         <div><small>Баланс общего аккаунта</small><strong>{balance === null ? 'Не проверен' : String(balance)}</strong><span>{balanceCheckedAt ? 'Проверен ' + new Date(balanceCheckedAt).toLocaleString('ru-RU') : 'Проверьте подключение, чтобы получить актуальный баланс'}</span></div>
         <button type="button" className="border" disabled={busy} onClick={() => action('test')}>Проверить баланс</button>
