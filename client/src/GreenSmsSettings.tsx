@@ -60,6 +60,33 @@ function TestSmsForm({ phone, setPhone, message, setMessage, onSend, busy }: {
 }
 
 
+function GreenSmsReliability({ token, admin = false }: { token: string; admin?: boolean }) {
+  const [data, setData] = useState<any>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    request((admin ? 'admin' : 'private') + '/greensms/reliability', token)
+      .then(value => { if (active) setData(value) })
+      .catch(e => { if (active) setError(e.message || 'Не удалось загрузить состояние очереди.') })
+    return () => { active = false }
+  }, [token, admin])
+  return <section className="greenSmsAnalytics" aria-live="polite">
+    <h3>Надёжность доставки и состояние очереди</h3>
+    {error ? <p role="alert">{error}</p> : !data ? <p>Загрузка состояния очереди…</p> : <>
+      <div className="greenSmsMetricGrid">
+        <p><strong>{data.pending}</strong><span>Ожидают отправки</span></p>
+        <p><strong>{data.staleSending}</strong><span>Зависшие отправки</span></p>
+        <p><strong>{data.awaitingProviderStatus}</strong><span>Ожидают статуса GreenSMS</span></p>
+        <p><strong>{data.requiresReview}</strong><span>Требуют ручной проверки</span></p>
+      </div>
+      <p>{data.oldestPendingAgeMs === null ? 'Ожидающих заданий нет.' : 'Самое старое ожидающее задание: ' + Math.floor(data.oldestPendingAgeMs / 60000) + ' мин.'}</p>
+      <p>{data.averageFinalizationMs === null ? 'Среднее время завершения пока не рассчитано.' : 'Среднее время до итогового статуса: ' + Math.round(data.averageFinalizationMs / 1000) + ' сек.'}</p>
+      <small>Обновлено: {new Date(data.measuredAt).toLocaleString('ru-RU')}</small>
+      {data.staleSending > 0 || data.requiresReview > 0 ? <p role="alert">Есть задания с неопределённым результатом. Они не отправляются повторно автоматически, чтобы избежать дублей.</p> : null}
+    </>}
+  </section>
+}
+
 function GreenSmsAnalytics({ data, days, onDaysChange }: {
   data: any
   days: 7 | 30 | 90
@@ -187,6 +214,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
       <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/>
       <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
+      <GreenSmsReliability token={token} admin/>
       <section className="greenSmsAnalytics">
         <h3>Контроль расходов GreenSMS</h3>
         <p>Показываются только суммы, явно возвращённые GreenSMS вместе с валютой. Неподтверждённая стоимость не оценивается по прайс-листам.</p>
@@ -376,6 +404,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
     <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy}/>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
+    <GreenSmsReliability token={token}/>
     <section className="greenSmsAnalytics">
       <h3>Расходы GreenSMS</h3>
       <p>Учтены только суммы, явно возвращённые GreenSMS вместе с валютой. Если цена не пришла от провайдера, она отмечается как неподтверждённая.</p>
