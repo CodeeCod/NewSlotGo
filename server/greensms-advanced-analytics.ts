@@ -26,13 +26,12 @@ function classifyFailure(status: string, error: string | null): string {
 
 function getAdvancedAnalytics(account: number | null, days: 7 | 30 | 90, now = Date.now()) {
   const since = now - days * 24 * 60 * 60_000
-  const tenantSql = account === null ? '' : ' AND account=?'
-  const params = account === null ? [since] : [since, account]
+  const params = account === null ? [since, now] : [since, now, account]
 
   const rows = sql.prepare(`
     SELECT channel, status, error, provider_cost_minor, provider_cost_currency
     FROM greensms_outbox
-    WHERE created_at>=? ${tenantSql}
+    WHERE created_at>=? AND created_at<=? ${account === null ? '' : 'AND account=?'}
   `).all(...params) as Array<{
     channel: string; status: string; error: string | null
     provider_cost_minor: number | null; provider_cost_currency: string | null
@@ -45,7 +44,7 @@ function getAdvancedAnalytics(account: number | null, days: 7 | 30 | 90, now = D
     const undelivered = count('undelivered')
     const failed = count('failed')
     const terminal = delivered + undelivered + failed
-    const pricedDelivered = channelRows.filter(row => row.status === 'delivered' && row.provider_cost_minor !== null)
+    const pricedDelivered = channelRows.filter(row => row.status === 'delivered' && row.provider_cost_minor !== null && !!row.provider_cost_currency)
     const costCurrencies = new Map<string, { pricedDeliveredMessages: number; unpricedDeliveredMessages: number; costMinor: number }>()
     for (const row of channelRows.filter(item => item.status === 'delivered')) {
       const currency = row.provider_cost_currency || 'UNCONFIRMED'
