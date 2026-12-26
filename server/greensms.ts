@@ -588,7 +588,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       if (value.preferredChannel === 'whatsapp' && !available.whatsappEnabled) { res.status(409).send('WhatsApp отключён для общего аккаунта SlotGo.'); return }
     }
     if (value.preferredChannel === 'whatsapp') {
-      if (!/^\\d{11,14}$/.test(value.whatsappSender.replace(/\\D/g, ''))) {
+      if (!/^\d{11,14}$/.test(value.whatsappSender.replace(/\D/g, ''))) {
         res.status(400).send('Для WhatsApp укажите номер подключённого Business API.')
         return
       }
@@ -617,8 +617,8 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     if (!parsed.success) { res.status(400).send('Проверьте номер и статус согласия Viber.'); return }
     const account = Number(res.locals.id)
     if (!hasOption(account, 'sms')) { res.status(403).send('GreenSMS не входит в ваш тариф.'); return }
-    const phone = parsed.data.phone.replace(/\\D/g, '')
-    if (!/^\\d{11,14}$/.test(phone)) { res.status(400).send('Укажите номер в международном формате.'); return }
+    const phone = parsed.data.phone.replace(/\D/g, '')
+    if (!/^\d{11,14}$/.test(phone)) { res.status(400).send('Укажите номер в международном формате.'); return }
     const now = Date.now()
     sql.prepare(`INSERT INTO greensms_channel_consents(account,recipient,channel,consented,consented_at,source,updated_at)
       VALUES(?,?,'viber',?,?, 'owner_attestation',?)
