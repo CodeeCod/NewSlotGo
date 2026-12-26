@@ -571,7 +571,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         <button type="button" onClick={() => { setActiveSection('send'); document.getElementById('greensms-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>SMS</button>
         <button type="button" onClick={() => { setActiveSection('send'); document.getElementById('greensms-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Viber</button>
         <button type="button" onClick={() => { setActiveSection('send'); document.getElementById('greensms-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>WhatsApp</button>
-        <button type="button" onClick={() => { setActiveSection('send'); document.getElementById('greensms-send')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Voice</button>
+        <button type="button" disabled aria-label="Voice: раздел будет доступен после реализации API">Voice · скоро</button>
         <button type="button" onClick={() => { setActiveSection('calls'); document.getElementById('greensms-calls')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Call Password</button>
         <button type="button" onClick={() => { setActiveSection('calls'); document.getElementById('greensms-calls')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Входящие звонки</button>
         <button type="button" onClick={() => { setActiveSection('calls'); document.getElementById('greensms-hlr')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>HLR</button>
