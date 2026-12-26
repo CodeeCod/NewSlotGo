@@ -221,8 +221,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
 
     db.prepare("UPDATE greensms_organization_settings SET mode='organization',secret=? WHERE account=7")
       .run(secrets.encryptPlatformSecret('organization-secret'))
-    db.prepare(`INSERT INTO greensms_channel_settings(account,preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates,updated_at)
-      VALUES(7,'viber','SlotGo Viber','voice','', '{}',?)`).run(Date.now())
+    db.prepare(`UPDATE greensms_channel_settings SET preferred_channel='viber',viber_sender='SlotGo Viber',
+      viber_cascade='voice',whatsapp_sender='',whatsapp_templates='{}',updated_at=? WHERE account=7`).run(Date.now())
     assert.equal(green.queueGreenSms(7, 'created', 'booking-viber-no-consent', '79990000000', 'Напоминание Viber'), false)
     db.prepare(`INSERT INTO greensms_channel_consents(account,recipient,channel,consented,consented_at,source,updated_at)
       VALUES(7,'79990000000','viber',1,?,'owner_attestation',?)`).run(Date.now(), Date.now())
@@ -250,7 +250,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(whatsappJob.account_scope, 'organization')
 
 
-    db.prepare('INSERT INTO greensms_platform_channels(id,viber_enabled,whatsapp_enabled,updated_at) VALUES(1,1,1,?)').run(Date.now())
+    db.prepare('UPDATE greensms_platform_channels SET viber_enabled=1,whatsapp_enabled=1,updated_at=? WHERE id=1').run(Date.now())
     db.prepare(`INSERT INTO greensms_channel_settings(account,preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates,updated_at)
       VALUES(8,'viber','Shared Sender','', '', '{}',?)`).run(Date.now())
     assert.equal(green.queueGreenSms(8, 'changed', 'booking-other-tenant-no-consent', '79990000001', 'Чужое согласие не подходит'), false)
