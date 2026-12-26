@@ -49,8 +49,8 @@ test('GreenSMS statement import is validated, idempotent and reconciles exact re
       'Телефон;"Дата отправки";Статус;Отправитель;Текст;Страна;Оператор;Регион;Тэг;SMS;Цена',
       '79990000001;"2026-12-26 13:12:57";"Не доставлено";greensms;"Тестовое сообщение";Russia;Beeline;Region;slotgo-test;1;12,9',
       '79990000002;"2026-12-26 13:14:32";Доставлено;GREENSMS;"Тестовое сообщение";Russia;Beeline;Region;slotgo-test;1;12,9',
-    ].join('\\n')
-    const providerRows = reconcile.parseGreenSmsStatementCsv('\\uFEFF' + greensmsExport)
+    ].join('\n')
+    const providerRows = reconcile.parseGreenSmsStatementCsv('\uFEFF' + greensmsExport)
     assert.equal(providerRows.length, 2)
     assert.equal(providerRows[0].direction, 'debit')
     assert.equal(providerRows[0].amountMinor, 1290)
