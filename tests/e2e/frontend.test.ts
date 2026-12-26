@@ -334,6 +334,14 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
   let importedCsv: string | undefined;
   current.on('pageerror', (error) => diagnostics.push('pageerror: ' + error.message));
   current.on('console', (message) => { if (message.type() === 'error') diagnostics.push('console: ' + message.text()); });
+  await current.route('**/api/admin/greensms/account-info', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      checkedAt: '2026-12-26T18:00:00.000Z',
+      balance: { ok: true, data: { balance: '125.50', currency: 'RUB' } },
+      tariff: { ok: true, data: { tariff: 'business', services: ['sms', 'viber'] } },
+      serviceStatus: { ok: true, data: { status: 'ok' } },
+    }) });
+  });
   await current.route('**/api/admin/greensms/channels', async (route) => {
     if (route.request().method() === 'GET') {
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ viberEnabled: true, whatsappEnabled: true }) });
@@ -376,6 +384,11 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
 
     const greenSmsHeading = current.locator('h1').filter({ hasText: 'GreenSMS' });
     await greenSmsHeading.waitFor();
+    const accountInfo = current.getByTestId('greensms-admin-account-info');
+    await accountInfo.getByText('Тариф и доступные услуги').waitFor();
+    await accountInfo.locator('pre').filter({ hasText: 'business' }).waitFor();
+    await accountInfo.getByText('Состояние API GreenSMS').waitFor();
+    await accountInfo.locator('pre').filter({ hasText: 'ok' }).waitFor();
     const balanceSummary = current.locator('#greensms-overview');
     await balanceSummary.waitFor({ state: 'attached' });
     assert.equal(await balanceSummary.count(), 1, 'the balance summary must be directly below the GreenSMS heading');
