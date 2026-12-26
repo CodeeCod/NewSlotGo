@@ -614,7 +614,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       channel: z.enum(['viber','whatsapp']),
       consented: z.boolean(),
     }).strict().safeParse(req.body)
-    if (!parsed.success) { res.status(400).send('Проверьте номер и статус согласия Viber.'); return }
+    if (!parsed.success) { res.status(400).send('Проверьте номер, канал и статус согласия.'); return }
     const account = Number(res.locals.id)
     if (!hasOption(account, 'sms')) { res.status(403).send('GreenSMS не входит в ваш тариф.'); return }
     const phone = parsed.data.phone.replace(/\D/g, '')
