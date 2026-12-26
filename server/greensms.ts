@@ -304,11 +304,20 @@ export async function processGreenSmsQueue(now = Date.now()) {
       }
     }
 
-    const row = sql.prepare("SELECT * FROM greensms_outbox WHERE status='queued' AND next_attempt<=? ORDER BY id LIMIT 1")
+    const row = sql.prepare("SELECT * FROM greensms_outbox WHERE status IN ('queued','budget_blocked') AND next_attempt<=? ORDER BY id LIMIT 1")
       .get(now) as GreenSmsOutboxRow | undefined
     if (!row) return 'empty' as const
-    const claimed = sql.prepare("UPDATE greensms_outbox SET status='sending',updated_at=? WHERE id=? AND status='queued'")
-      .run(now, row.id)
+    const budget = getGreenSmsBudgetStatus(row.account, now)
+    if (budget.limitExceeded) {
+      const nextMonth = new Date(now)
+      nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1, 1)
+      nextMonth.setUTCHours(0, 0, 0, 0)
+      sql.prepare("UPDATE greensms_outbox SET status='budget_blocked',next_attempt=?,error=?,updated_at=? WHERE id=? AND status IN ('queued','budget_blocked')")
+        .run(nextMonth.getTime(), 'Отправка остановлена: подтверждённые расходы достигли месячного лимита GreenSMS.', now, row.id)
+      return 'budget_blocked' as const
+    }
+    const claimed = sql.prepare("UPDATE greensms_outbox SET status='sending',error=NULL,updated_at=? WHERE id=? AND status IN ('queued','budget_blocked') AND next_attempt<=?")
+      .run(now, row.id, now)
     if (!claimed.changes) return 'busy' as const
     try {
       const token = decryptPlatformSecret(row.secret_snapshot)
