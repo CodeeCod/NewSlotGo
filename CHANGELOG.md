@@ -645,3 +645,9 @@
 - Подтверждённые расходы учитываются в общей аналитике GreenSMS; неподтверждённые цены не рассчитываются.
 - Неоднозначные платные запросы отмечаются unknown без автоматического повтора.
 - Добавлены API unit-тесты, route-level проверки и browser-регрессия.
+
+
+## GreenSMS admin workspaces
+- Split the superadmin GreenSMS screen into focused Overview, service, Expenses, Journal, and Settings workspaces.
+- Service navigation now opens the corresponding workspace instead of scrolling to sections in one long page.
+- Updated browser regression coverage to navigate to Viber, HLR, and Call Password before testing their controls.
