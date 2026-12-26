@@ -54,6 +54,22 @@ export async function checkGreenSmsAccount(token: string) {
 }
 
 
+export async function getGreenSmsAccountOverview(token: string) {
+  const methods = [
+    ['balance', '/account/balance'],
+    ['tariff', '/account/tariff'],
+    ['serviceStatus', '/general/status'],
+  ] as const
+  const entries = await Promise.all(methods.map(async ([key, path]) => {
+    try {
+      return [key, { ok: true, data: await greenSmsRequest(token, path) }] as const
+    } catch (error) {
+      return [key, { ok: false, error: error instanceof Error ? error.message : 'GreenSMS request failed.' }] as const
+    }
+  }))
+  return Object.fromEntries(entries) as Record<string, { ok: boolean; data?: GreenSmsApiResult; error?: string }>
+}
+
 const GREEN_SMS_PHONE_PATTERN = /^\d{11,14}$/
 const GREEN_SMS_REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
