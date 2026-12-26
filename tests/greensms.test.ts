@@ -319,6 +319,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(await firstWorker, 'accepted')
     assert.equal(concurrentSendCount, 1)
     assert.equal((db.prepare("SELECT status FROM greensms_outbox WHERE event_key='concurrent-worker-test'").get() as any).status, 'accepted')
+    // Keep this synthetic concurrency fixture out of the later delivery analytics; it is not part of the status-polling scenario.
+    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE event_key='concurrent-worker-test'").run(Date.now() + 180_000)
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
       if (url.pathname === '/sms/send') {
@@ -419,7 +421,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     db.prepare("UPDATE greensms_channel_consents SET consented=0,consented_at=NULL,updated_at=? WHERE account=7 AND recipient='79990000000' AND channel='viber'").run(Date.now())
     db.prepare("UPDATE greensms_outbox SET status='cancelled' WHERE status IN ('queued','budget_blocked') AND id<>?").run(viberConsentJob.id)
     const dispatchNow = Date.now() + 1_000
-    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE status='accepted' AND event_type<>'test'").run(dispatchNow)
+    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE status='accepted' AND event_type<>'test' AND event_key<>'concurrent-worker-test'").run(dispatchNow)
     let channelDispatchCount = 0
     const beforeConsentFetch = globalThis.fetch
     globalThis.fetch = (async () => {
