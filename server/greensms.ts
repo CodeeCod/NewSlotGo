@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
+import { checkGreenSmsAccount, greenSmsRequest } from './greensms-api'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type Audit = (event: string, detail?: string) => void
@@ -61,57 +62,6 @@ const greenSmsOutboxColumns = sql.prepare('PRAGMA table_info(greensms_outbox)').
 if (!greenSmsOutboxColumns.some(column => column.name === 'status_checked_at')) {
   sql.exec('ALTER TABLE greensms_outbox ADD COLUMN status_checked_at INTEGER')
 }
-
-export type GreenSmsApiResult = Record<string, unknown>
-
-export async function greenSmsRequest(
-  token: string,
-  path: string,
-  params: Record<string, string | number | boolean> = {},
-  method: 'GET' | 'POST' = 'GET',
-): Promise<GreenSmsApiResult> {
-  if (!token.trim()) throw new Error('GreenSMS API Token не задан.')
-  if (!/^\/[a-z0-9/_-]+$/i.test(path)) throw new Error('Некорректный метод GreenSMS API.')
-  const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(params)) query.set(key, String(value))
-  const url = API_BASE + path + (query.size ? '?' + query.toString() : '')
-  const response = await fetch(url, {
-    method,
-    headers: {
-      Authorization: 'Bearer ' + token,
-      Accept: 'application/json',
-      ...(method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
-    },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(15000),
-  })
-  const raw = await response.text()
-  let result: GreenSmsApiResult
-  try {
-    result = JSON.parse(raw) as GreenSmsApiResult
-  } catch {
-    throw new Error('GreenSMS API вернул некорректный ответ (HTTP ' + response.status + ').')
-  }
-  if ((!response.ok && response.status !== 301) || typeof result.error === 'string') {
-    const code = typeof result.code === 'number' ? result.code : undefined
-    const safeMessage = typeof result.error === 'string'
-      ? result.error.replace(/[\r\n\t<>]/g, ' ').slice(0, 180)
-      : 'HTTP ' + response.status
-    const error = new Error('GreenSMS: ' + safeMessage)
-    Object.assign(error, { providerCode: code, httpStatus: response.status })
-    throw error
-  }
-  return result
-}
-export async function checkGreenSmsAccount(token: string) {
-  const result = await greenSmsRequest(token, '/account/balance', {}, 'GET')
-  return {
-    balance: typeof result.balance === 'number' || typeof result.balance === 'string'
-      ? String(result.balance)
-      : null,
-  }
-}
-
 
 export function queueGreenSms(
   account: number,
