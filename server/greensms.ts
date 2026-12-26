@@ -48,6 +48,26 @@ sql.exec(`
   );
   CREATE INDEX IF NOT EXISTS greensms_message_log_account_created
     ON greensms_message_log(account, created_at DESC);
+  CREATE TABLE IF NOT EXISTS greensms_outbox(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account INTEGER NOT NULL,
+    account_scope TEXT NOT NULL CHECK(account_scope IN ('platform','organization')),
+    recipient TEXT NOT NULL,
+    message TEXT NOT NULL,
+    sender TEXT NOT NULL DEFAULT '',
+    event_type TEXT NOT NULL,
+    event_key TEXT NOT NULL,
+    secret_snapshot TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt INTEGER NOT NULL DEFAULT 0,
+    provider_request_id TEXT,
+    error TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(account,event_type,event_key)
+  );
+  CREATE INDEX IF NOT EXISTS greensms_outbox_due ON greensms_outbox(status,next_attempt,id);
 `)
 
 export type GreenSmsApiResult = Record<string, unknown>
@@ -97,6 +117,83 @@ export async function checkGreenSmsAccount(token: string) {
   }
 }
 
+
+export function queueGreenSms(
+  account: number,
+  eventType: 'created' | 'changed' | 'cancelled',
+  eventKey: string,
+  recipient: string,
+  message: string,
+) {
+  const resolved = resolveGreenSmsAccount(account)
+  if (!resolved.available) return false
+  const phone = recipient.replace(/\\D/g, '')
+  if (!/^\\d{11,15}$/.test(phone) || !message.trim()) return false
+  const now = Date.now()
+  const result = sql.prepare(`INSERT OR IGNORE INTO greensms_outbox(
+    account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at
+  ) VALUES(?,?,?,?,?,?,?,?,'queued',0,?,?,?)`).run(
+    account, resolved.scope, phone, message.trim().slice(0, 4000), resolved.sender,
+    eventType, eventKey, encryptPlatformSecret(resolved.token), now, now, now,
+  )
+  return result.changes === 1
+}
+
+type GreenSmsOutboxRow = {
+  id: number; account: number; account_scope: 'platform' | 'organization'
+  recipient: string; message: string; sender: string; event_type: string
+  secret_snapshot: string; attempts: number; next_attempt: number
+}
+
+let workerBusy = false
+export async function processGreenSmsQueue(now = Date.now()) {
+  if (workerBusy) return 'busy' as const
+  workerBusy = true
+  try {
+    const row = sql.prepare(`SELECT * FROM greensms_outbox
+      WHERE status='queued' AND next_attempt<=? ORDER BY id LIMIT 1`).get(now) as GreenSmsOutboxRow | undefined
+    if (!row) return 'empty' as const
+    const claimed = sql.prepare("UPDATE greensms_outbox SET status='sending',updated_at=? WHERE id=? AND status='queued'")
+      .run(now, row.id)
+    if (!claimed.changes) return 'busy' as const
+    try {
+      const token = decryptPlatformSecret(row.secret_snapshot)
+      const params: Record<string, string> = {
+        to: row.recipient,
+        txt: row.message,
+        tag: ('slotgo-' + row.account + '-' + row.id).slice(0, 36),
+      }
+      if (row.sender) params.from = row.sender
+      const result = await greenSmsRequest(token, '/sms/send', params, 'POST')
+      const requestId = typeof result.request_id === 'string' ? result.request_id : ''
+      if (!requestId) throw new Error('GreenSMS не вернул request_id для отправленного SMS.')
+      sql.prepare("UPDATE greensms_outbox SET status='accepted',provider_request_id=?,error=NULL,updated_at=? WHERE id=?")
+        .run(requestId, Date.now(), row.id)
+      return 'accepted' as const
+    } catch (error) {
+      const attempts = row.attempts + 1
+      const details = error as Error & { providerCode?: number; httpStatus?: number }
+      const permanent = [400, 401, 402, 403, 422].includes(details.httpStatus || 0) || attempts >= 8
+      const delay = Math.min(6 * 60 * 60 * 1000, 30_000 * 2 ** Math.min(attempts - 1, 10))
+      sql.prepare(`UPDATE greensms_outbox SET status=?,attempts=?,next_attempt=?,error=?,updated_at=? WHERE id=?`)
+        .run(permanent ? 'failed' : 'queued', attempts, now + delay,
+          (error instanceof Error ? error.message : 'GreenSMS delivery failed').slice(0, 240), Date.now(), row.id)
+      return permanent ? 'failed' as const : 'retry' as const
+    }
+  } finally {
+    workerBusy = false
+  }
+}
+
+function startGreenSmsWorker() {
+  const timer = setInterval(() => { void processGreenSmsQueue() }, 5000)
+  timer.unref()
+}
+
+function maskRecipient(value: string) {
+  return value.length > 4 ? value.slice(0, 2) + '••••••' + value.slice(-2) : '••••'
+}
+
 function readPlatform() {
   const row = sql.prepare(
     'SELECT enabled,sender,secret FROM greensms_platform_settings WHERE id=1',
@@ -133,7 +230,7 @@ export function resolveGreenSmsAccount(account: number) {
   }
 }
 
-export function registerGreenSmsRoutes(app: Express, audit: Audit) {
+export function registerGreenSmsRoutes(app: Express, audit: Audit) {\n  startGreenSmsWorker()\n  app.get('/api/admin/greensms/messages', (_req, res) => {\n    const rows = sql.prepare('SELECT id,account,account_scope,channel,event_type,recipient_hash,provider_request_id,status,error_code,created_at,updated_at FROM greensms_message_log ORDER BY id DESC LIMIT 50').all() as any[]\n    const queue = sql.prepare('SELECT id,account,account_scope,recipient,event_type,status,attempts,provider_request_id,error,created_at,updated_at FROM greensms_outbox ORDER BY id DESC LIMIT 50').all() as any[]\n    res.json({ rows: queue.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })) })\n  })\n  app.get('/api/private/greensms/messages', (_req, res) => {\n    const account = Number(res.locals.id)\n    const rows = sql.prepare('SELECT id,account_scope,recipient,event_type,status,attempts,provider_request_id,error,created_at,updated_at FROM greensms_outbox WHERE account=? ORDER BY id DESC LIMIT 50').all(account) as any[]\n    res.json({ rows: rows.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })) })\n  })
   app.get('/api/admin/greensms', (_req, res) => {
     const row = readPlatform()
     res.json({
