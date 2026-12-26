@@ -136,6 +136,67 @@ function GreenSmsAnalytics({ data, days, onDaysChange }: {
   </section>
 }
 
+
+function GreenSmsAdvancedAnalytics({ token, admin = false }: { token: string; admin?: boolean }) {
+  const [days, setDays] = useState<7 | 30 | 90>(30)
+  const [data, setData] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reload, setReload] = useState(0)
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError('')
+    request((admin ? 'admin' : 'private') + '/greensms/advanced-analytics?days=' + days, token)
+      .then(value => { if (active) setData(value) })
+      .catch(e => { if (active) setError(e.message || 'Не удалось загрузить расширенную аналитику GreenSMS.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [token, admin, days, reload])
+  const channelLabels: Record<string, string> = { sms: 'SMS', viber: 'Viber', whatsapp: 'WhatsApp' }
+  const failureLabels: Record<string, string> = {
+    insufficient_funds: 'Недостаточно средств', authentication: 'Ошибка авторизации',
+    rate_limited: 'Ограничение частоты запросов', timeout: 'Тайм-аут',
+    invalid_request: 'Некорректный запрос', not_delivered: 'Не доставлено',
+    provider_failure: 'Ошибка провайдера', uncertain_result: 'Неопределённый результат', other: 'Другая причина',
+  }
+  const money = (minor: number | null, currency: string) => minor === null ? '—' : (minor / 100).toFixed(2) + ' ' + currency
+  return <section className="greenSmsAnalytics" aria-live="polite">
+    <div className="settingsHeading">
+      <div><h3>Расширенная аналитика каналов</h3><p>Сравнение SMS, Viber и WhatsApp по доставке, ошибкам и подтверждённой стоимости.</p></div>
+      <label>Период<select value={days} onChange={e => setDays(Number(e.target.value) as 7 | 30 | 90)}>
+        <option value={7}>7 дней</option><option value={30}>30 дней</option><option value={90}>90 дней</option>
+      </select></label>
+    </div>
+    {loading ? <p>Загрузка расширенной аналитики…</p> : error ? <div role="alert"><p>{error}</p><button type="button" className="border" onClick={() => setReload(value => value + 1)}>Повторить</button></div> : data ? <>
+      <div className="greenSmsMetricGrid">
+        <p><strong>{data.total}</strong><span>Всего сообщений за период</span></p>
+        <p><strong>{data.byChannel.reduce((sum: number, row: any) => sum + row.delivered, 0)}</strong><span>Доставлено</span></p>
+        <p><strong>{data.byChannel.reduce((sum: number, row: any) => sum + row.undelivered + row.failed, 0)}</strong><span>Недоставка и ошибки</span></p>
+        <p><strong>{data.byChannel.reduce((sum: number, row: any) => sum + row.unknown, 0)}</strong><span>Требуют проверки</span></p>
+      </div>
+      <h4>Сравнение каналов</h4>
+      {data.total === 0 ? <p>За выбранный период сообщений нет.</p> : <div className="tableWrap"><table>
+        <thead><tr><th>Канал</th><th>Всего</th><th>В очереди</th><th>Принято</th><th>Доставлено</th><th>Недоставка</th><th>Ошибки</th><th>Неизвестно</th><th>Доставка</th></tr></thead>
+        <tbody>{data.byChannel.map((row: any) => <tr key={row.channel}><th>{channelLabels[row.channel] || row.channel}</th><td>{row.total}</td><td>{row.queued + row.sending}</td><td>{row.accepted}</td><td>{row.delivered}</td><td>{row.undelivered}</td><td>{row.failed}</td><td>{row.unknown}</td><td>{row.deliveryRate === null ? '—' : row.deliveryRate + '%'}</td></tr>)}</tbody>
+      </table></div>}
+      <h4>Подтверждённые расходы и стоимость доставки</h4>
+      {data.costs.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Сообщений с ценой</th><th>Расходы</th></tr></thead><tbody>
+        {data.costs.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{row.messages}</td><td>{money(row.costMinor, row.currency)}</td></tr>)}
+      </tbody></table></div> : <p>Подтверждённых расходов за период нет.</p>}
+      <h4>Средняя стоимость доставленного сообщения по каналам</h4>
+      {data.byChannel.some((row: any) => row.costs.length) ? <div className="tableWrap"><table><thead><tr><th>Канал</th><th>Валюта</th><th>Расходы</th><th>Доставлено с ценой</th><th>Без подтверждённой цены</th><th>Средняя стоимость</th></tr></thead><tbody>
+        {data.byChannel.flatMap((row: any) => row.costs.map((cost: any) => <tr key={row.channel + ':' + cost.currency}><td>{channelLabels[row.channel] || row.channel}</td><td>{cost.currency === 'UNCONFIRMED' ? 'Не указана' : cost.currency}</td><td>{money(cost.costMinor, cost.currency === 'UNCONFIRMED' ? '' : cost.currency)}</td><td>{cost.pricedDeliveredMessages}</td><td>{cost.unpricedDeliveredMessages}</td><td>{money(cost.costPerDeliveredMinor, cost.currency === 'UNCONFIRMED' ? '' : cost.currency)}</td></tr>))}
+      </tbody></table></div> : <p>Нет доставленных сообщений с данными о стоимости.</p>}
+      <h4>Причины недоставки и ошибок</h4>
+      {data.failureReasons.length ? <div className="tableWrap"><table><thead><tr><th>Канал</th><th>Причина</th><th>Количество</th></tr></thead><tbody>
+        {data.failureReasons.map((row: any) => <tr key={row.channel + ':' + row.reason}><td>{channelLabels[row.channel] || row.channel}</td><td>{failureLabels[row.reason] || 'Другая причина'}</td><td>{row.total}</td></tr>)}
+      </tbody></table></div> : <p>Ошибок и недоставленных сообщений за период нет.</p>}
+      <p><small>Процент доставки рассчитывается среди финальных статусов: доставлено, не доставлено и ошибка. Стоимость учитывается только при явном подтверждении GreenSMS и отдельно по каждой валюте. Неизвестная стоимость не оценивается.</small></p>
+    </> : <p>Нет данных для отображения.</p>}
+  </section>
+}
+
 export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [config, setConfig] = useState<any>(null)
   const [messages, setMessages] = useState<any[]>([])
@@ -214,6 +275,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
       <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/>
       <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
+      <GreenSmsAdvancedAnalytics token={token} admin/>
       <GreenSmsReliability token={token} admin/>
       <section className="greenSmsAnalytics">
         <h3>Контроль расходов GreenSMS</h3>
@@ -404,6 +466,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
     <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy}/>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
+    <GreenSmsAdvancedAnalytics token={token}/> 
     <GreenSmsReliability token={token}/>
     <section className="greenSmsAnalytics">
       <h3>Расходы GreenSMS</h3>
