@@ -151,6 +151,21 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(sendCount, 1)
     assert.equal(await green.processGreenSmsQueue(Date.now() + 62_000), 'polled')
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(platformJob.id) as any).status, 'delivered')
+
+    const webhookRequestId = '22345678-1234-1234-1234-123456789012'
+    const webhookJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,provider_request_id,created_at,updated_at,channel
+    ) VALUES(7,'platform','79990000001','Webhook test','SlotGo','created','webhook-test',?,'accepted',0,0,?,?,?,'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), webhookRequestId, Date.now(), Date.now())
+    const callback = { type: 'onSMSStatus', uuid: webhookRequestId, dt: '2026-12-26T10:00:00.000Z', status: 'Delivery success', status_code: 1 }
+    assert.deepEqual(green.processGreenSmsWebhook(callback), { accepted: true, matched: true, duplicate: false })
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
+    assert.deepEqual(green.processGreenSmsWebhook(callback), { accepted: true, matched: true, duplicate: true })
+    assert.deepEqual(green.processGreenSmsWebhook({ ...callback, status_code: 2, status: 'late failure' }), { accepted: true, matched: true, duplicate: false })
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
+    assert.equal(green.processGreenSmsWebhook({ ...callback, uuid: 'unknown-request-id' }).matched, false)
+    assert.equal(green.processGreenSmsWebhook({ type: 'unexpected', uuid: webhookRequestId, status: 'x', status_code: 1 }).reason, 'unsupported_event')
     const testSms = await green.sendGreenSmsTest('platform-secret', 'SlotGo', '+7 (999) 000-00-00', 'Проверка SlotGo')
     assert.equal(testSms.ok, true)
     assert.equal(testSms.requestId, '12345678-1234-1234-1234-123456789012')
