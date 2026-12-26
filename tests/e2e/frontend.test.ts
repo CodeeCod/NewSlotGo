@@ -586,7 +586,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
 
     await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Call Password' }).click();
     await current.getByTestId('greensms-service-tabs').getByRole('button', { name: 'Операции' }).click();
-    const callPanel = current.getByTestId('greensms-call-panel');
+    const callPanel = current.locator('[data-testid="greensms-call-panel"]:visible');
     await callPanel.getByRole('heading', { name: 'Call Password' }).waitFor();
     await callPanel.getByTestId('greensms-call-phone').fill('+79990001122');
     const callPassword = callPanel.getByTestId('greensms-call-password');
@@ -596,7 +596,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     assert.deepEqual(submittedCallPassword, { phone: '+79990001122', language: 'ru' });
     await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Входящие звонки' }).click();
     await current.getByTestId('greensms-service-tabs').getByRole('button', { name: 'Операции' }).click();
-    const incomingPanel = current.getByTestId('greensms-call-panel');
+    const incomingPanel = current.locator('[data-testid="greensms-call-panel"]:visible');
     await incomingPanel.getByRole('heading', { name: 'Входящие звонки' }).waitFor();
     await incomingPanel.getByTestId('greensms-call-phone').fill('+79990001122');
     await incomingPanel.getByTestId('greensms-call-incoming').click();
