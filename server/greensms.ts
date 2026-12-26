@@ -61,6 +61,14 @@ if (!greenSmsOutboxColumns.some(column => column.name === 'status_checked_at')) 
   sql.exec('ALTER TABLE greensms_outbox ADD COLUMN status_checked_at INTEGER')
 }
 
+export function cancelPendingGreenSmsReminders(account: number, appointmentId: number) {
+  const now = Date.now()
+  const result = sql.prepare(
+    "UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE account=? AND event_type IN ('reminder24h','reminder2h') AND event_key LIKE ? AND status='queued'",
+  ).run('Напоминание отменено: запись перенесена или отменена.', now, account, 'appointment-' + appointmentId + '-%')
+  return result.changes
+}
+
 export function queueGreenSms(
   account: number,
   eventType: 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h',
@@ -103,8 +111,8 @@ function enqueueDueGreenSmsReminders(now: number) {
       const remaining = target - now
       if (remaining <= 0) continue
       let eventType: 'reminder24h' | 'reminder2h' | null = null
-      if (remaining <= 24 * 60 * 60_000 && remaining > 23 * 60 * 60_000 + 50 * 60_000) eventType = 'reminder24h'
-      else if (remaining <= 2 * 60 * 60_000 && remaining > 1 * 60 * 60_000 + 50 * 60_000) eventType = 'reminder2h'
+      if (remaining <= 24 * 60 * 60_000 && remaining > 2 * 60 * 60_000) eventType = 'reminder24h'
+      else if (remaining <= 2 * 60 * 60_000 && remaining > 0) eventType = 'reminder2h'
       if (!eventType) continue
       let company = companies.get(row.account)
       if (!company) {
