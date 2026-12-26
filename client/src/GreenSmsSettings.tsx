@@ -417,10 +417,20 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         {reconciliation?.currencies?.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Списания провайдера</th><th>Пополнения/возвраты</th><th>Сопоставлено</th><th>Расхождение по совпавшим ID</th></tr></thead><tbody>
           {reconciliation.currencies.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{(row.debitsMinor / 100).toFixed(2)}</td><td>{(row.creditsMinor / 100).toFixed(2)}</td><td>{row.matchedDebits} из {row.debitOperations}</td><td>{(row.differenceMinor / 100).toFixed(2)} {row.currency}</td></tr>)}
         </tbody></table></div> : <p>Детализация ещё не импортирована.</p>}
+        {reconciliation?.unmatchedDebits?.length > 0 && <><h4>Списания без сопоставленного сообщения</h4>
+          <div className="tableWrap"><table><thead><tr><th>Дата</th><th>ID операции</th><th>Сумма</th><th>Request ID</th><th>Описание</th></tr></thead><tbody>
+            {reconciliation.unmatchedDebits.map((row: any) => <tr key={row.operation_id}><td>{new Date(row.occurred_at).toLocaleString('ru-RU')}</td><td>{row.operation_id}</td><td>{(row.amount_minor / 100).toFixed(2)} {row.currency}</td><td>{row.request_id || 'не указан'}</td><td>{row.description || '—'}</td></tr>)}
+          </tbody></table></div></>}
         <h4>Последние снимки баланса</h4>
         {reconciliation?.balanceSnapshots?.length ? <div className="tableWrap"><table><thead><tr><th>Проверен</th><th>Баланс</th><th>Валюта</th></tr></thead><tbody>
           {reconciliation.balanceSnapshots.map((row: any, i: number) => <tr key={i}><td>{new Date(row.checked_at).toLocaleString('ru-RU')}</td><td>{row.balance}</td><td>{row.currency || 'не указана GreenSMS'}</td></tr>)}
         </tbody></table></div> : <p>Снимков баланса пока нет. Нажмите «Проверить баланс».</p>}
+        {reconciliation?.balanceComparisons?.length > 0 && <><h4>Изменение баланса между проверками</h4>
+          <p>Сравнивается фактическое изменение баланса с импортированными списаниями и зачислениями за тот же интервал. Доступно, когда GreenSMS возвращает валюту баланса.</p>
+          <div className="tableWrap"><table><thead><tr><th>Период</th><th>Изменение баланса</th><th>Операции из CSV</th><th>Разница</th></tr></thead><tbody>
+            {reconciliation.balanceComparisons.map((row: any, i: number) => <tr key={i}><td>{new Date(row.from).toLocaleString('ru-RU')} — {new Date(row.to).toLocaleString('ru-RU')}</td><td>{(row.observedDeltaMinor / 100).toFixed(2)} {row.currency}</td><td>{(row.importedNetMinor / 100).toFixed(2)} {row.currency}</td><td>{(row.differenceMinor / 100).toFixed(2)} {row.currency}</td></tr>)}
+          </tbody></table></div></>}
+
         <h4>Суммы по валютам</h4>
         {costAnalytics?.currencies?.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Сообщений</th><th>Сумма</th></tr></thead><tbody>
           {costAnalytics.currencies.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{row.messages}</td><td>{(row.amountMinor / 100).toFixed(2)}</td></tr>)}
