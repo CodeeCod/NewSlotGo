@@ -442,3 +442,8 @@ npm run db:backup
 API:
 - GET /api/admin/greensms/analytics?days=7|30|90 — сводная аналитика супера администратора.
 - GET /api/private/greensms/analytics?days=7|30|90 — аналитика текущей организации.
+
+
+### Каналы GreenSMS: Viber и WhatsApp
+
+В разработке отдельный серверный API-адаптер для Viber и WhatsApp. Он проверяет согласие получателя для Viber, требует шаблон `@template` для WhatsApp и использует отдельные методы отправки/проверки статуса GreenSMS. До завершения интеграции с очередью и интерфейсом автоматические уведомления SlotGo продолжают отправляться только через SMS. Подробности и ограничения — в [docs/GREENSMS.md](docs/GREENSMS.md).
