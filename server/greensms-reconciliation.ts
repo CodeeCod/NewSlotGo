@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { sql } from './storage'
 
 export type GreenSmsStatementOperation = {
@@ -87,12 +88,33 @@ export function parseGreenSmsStatementCsv(input: string): GreenSmsStatementOpera
   const headers = rows[0].map(value => value.replace(/^\uFEFF/, '').trim().toLowerCase())
   const find = (...names: string[]) => headers.findIndex(header => names.includes(header))
   const idIndex = find('operation_id', 'transaction_id', 'id', 'номер операции')
-  const dateIndex = find('date', 'datetime', 'date_time', 'дата', 'дата операции')
+  const dateIndex = find('date', 'datetime', 'date_time', 'дата', 'дата операции', 'дата отправки')
   const directionIndex = find('direction', 'type', 'тип', 'операция')
-  const amountIndex = find('amount', 'sum', 'сумма')
+  const amountIndex = find('amount', 'sum', 'сумма', 'цена')
   const currencyIndex = find('currency', 'валюта')
   const requestIndex = find('request_id', 'message_id', 'uuid', 'id сообщения')
   const descriptionIndex = find('description', 'comment', 'описание', 'комментарий')
+  const greensmsSmsExport = headers.includes('телефон') && headers.includes('статус')
+    && headers.includes('отправитель') && headers.includes('sms') && headers.includes('цена')
+  if (greensmsSmsExport) {
+    const statusIndex = find('статус'), senderIndex = find('отправитель')
+    const tagIndex = find('тэг', 'тег'), smsIndex = find('sms')
+    const seen = new Set<string>()
+    return rows.slice(1).map((row, index) => {
+      const line = index + 2
+      const get = (column: number) => column < 0 ? '' : row[column] || ''
+      const occurredAt = parseDate(get(dateIndex))
+      const amountMinor = parseAmount(get(amountIndex))
+      const fingerprint = [occurredAt, get(statusIndex), get(senderIndex), get(tagIndex), get(smsIndex), get(amountIndex)].join('\\u001f')
+      const operationId = 'greensms-csv-' + createHash('sha256').update(fingerprint).digest('hex')
+      if (seen.has(operationId)) throw new Error('Строка ' + line + ': повторяется одинаковая запись детализации.')
+      seen.add(operationId)
+      const description = ['SMS из детализации GreenSMS', get(statusIndex), get(senderIndex), get(tagIndex), 'SMS: ' + get(smsIndex)]
+        .filter(Boolean).join('; ').slice(0, 240)
+      return { operationId, occurredAt, direction: 'debit' as const, amountMinor,
+        currency: 'UNK', requestId: null, description }
+    })
+  }
   if ([idIndex, dateIndex, directionIndex, amountIndex, currencyIndex].some(index => index < 0)) {
     throw new Error('Не найдены обязательные столбцы. Нужны operation_id, date, direction, amount, currency; request_id — для связи с сообщением.')
   }
@@ -111,11 +133,9 @@ export function parseGreenSmsStatementCsv(input: string): GreenSmsStatementOpera
     const currency = get(currencyIndex).trim().toUpperCase()
     if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Строка ' + line + ': некорректная валюта.')
     const requestId = get(requestIndex).trim()
-    return {
-      operationId, occurredAt: parseDate(get(dateIndex)), direction,
-      amountMinor: parseAmount(get(amountIndex)), currency,
-      requestId: requestId || null, description: get(descriptionIndex).slice(0, 240),
-    }
+    return { operationId, occurredAt: parseDate(get(dateIndex)), direction,
+      amountMinor: parseAmount(get(amountIndex)), currency, requestId: requestId || null,
+      description: get(descriptionIndex).slice(0, 240) }
   })
 }
 
