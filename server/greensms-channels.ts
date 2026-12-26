@@ -9,7 +9,7 @@ export type GreenSmsChannelMessage = {
   message: string
   sender: string
   tag?: string
-  cascadeToSms?: boolean
+  cascade?: 'sms' | 'voice'
   recipientConsentConfirmed?: boolean
 }
 
@@ -38,7 +38,7 @@ export async function sendGreenSmsChannelMessage(input: GreenSmsChannelMessage) 
   const params: Record<string, string | boolean> = { to: recipient, txt: message }
   if (input.sender) params.from = input.sender.trim()
   if (input.tag) params.tag = input.tag.slice(0, 36)
-  if (input.channel === 'viber' && input.cascadeToSms) params.cascade = 'sms'
+  if (input.channel === 'viber' && input.cascade) params.cascade = input.cascade
   const result = await greenSmsRequest(input.token, input.channel === 'viber' ? '/viber/send' : '/whatsapp/send', params, 'POST')
   const requestId = typeof result.request_id === 'string' ? result.request_id : ''
   if (!UUID.test(requestId)) throw new Error('GreenSMS не вернул корректный идентификатор сообщения; результат требует ручной проверки.')
