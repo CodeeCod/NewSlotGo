@@ -601,6 +601,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await incomingPanel.getByTestId('greensms-call-incoming').click();
     await incomingPanel.getByRole('status').filter({ hasText: /позвонить на номер 74951234567/i }).waitFor();
     assert.deepEqual(submittedIncomingCall, { phone: '+79990001122', tollFree: false });
+    await current.getByTestId('greensms-service-tabs').getByRole('button', { name: 'История' }).click();
     await incomingPanel.getByText('74951234567', { exact: true }).waitFor();
     assert.deepEqual(diagnostics, []);
   } finally {
