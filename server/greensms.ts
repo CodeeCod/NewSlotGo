@@ -244,7 +244,7 @@ export function resolveGreenSmsAccount(account: number) {
     available: true as const,
     scope: 'platform' as const,
     token: decryptPlatformSecret(platform.secret),
-    sender: organization.sender || platform.sender,
+    sender: platform.sender,
   }
 }
 
