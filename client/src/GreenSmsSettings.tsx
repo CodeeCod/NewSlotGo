@@ -49,7 +49,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   return <div className="mailSettings">
     <div>
       <h2><Plug/>Общий аккаунт GreenSMS SlotGo</h2>
-      <p>Этот аккаунт используется организациями, выбравшими оплату через SlotGo. API Token хранится только на сервере в зашифрованном виде.</p>
+      <p>Этот аккаунт используется организациями, выбравшими оплату через SlotGo. API Token хранится только на сервере в зашифрованном виде. Доступ организациям выдаётся через SMS-опцию тарифа.</p>
       <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/> Разрешить использование общего аккаунта</label>
       <label>API Token GreenSMS<input type="password" autoComplete="new-password" value={apiToken} onChange={e => setApiToken(e.target.value)} placeholder={config.tokenSaved ? 'Токен сохранён — пустое поле оставит его без изменений' : 'Вставьте API Token'}/></label>
       <label>Имя отправителя SMS<input value={sender} maxLength={11} onChange={e => setSender(e.target.value)} placeholder="SlotGo"/></label>
@@ -112,7 +112,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
       {mode !== 'disabled' && <label>Имя отправителя SMS<input value={sender} maxLength={11} onChange={e => setSender(e.target.value)} placeholder="Согласованное имя отправителя"/></label>}
       {!settings.planAvailable && <p role="alert">Опция SMS через GreenSMS не включена в ваш тариф. Настроить её может суперадминистратор SlotGo.</p>}
       {mode === 'organization' && <p>Расходы на сообщения оплачиваются непосредственно из вашего аккаунта GreenSMS.</p>}
-      {mode === 'platform' && <p>{settings.platformAvailable ? 'Расходы учитываются в рамках условий тарифа и лимитов SlotGo.' : 'Общий аккаунт пока не включён администратором SlotGo.'}</p>}
+      {mode === 'platform' && <p>{settings.platformAvailable ? 'Общий аккаунт оплачивает SlotGo. Доступность SMS определяется опцией вашего тарифа.' : 'Общий аккаунт пока не включён администратором SlotGo.'}</p>}
       <button className="primary" disabled={busy || (mode !== 'disabled' && !settings.planAvailable) || (mode === 'platform' && !settings.platformAvailable)}>{busy ? 'Сохранение…' : 'Сохранить настройки'}</button>
       <button type="button" className="border" disabled={busy || mode === 'disabled' || !settings.planAvailable} onClick={test}>Проверить подключение</button>
     </form>
