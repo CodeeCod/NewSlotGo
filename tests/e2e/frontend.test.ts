@@ -404,7 +404,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await statementFile.setInputFiles({
       name: 'greensms-detail.csv',
       mimeType: 'text/csv',
-      buffer: Buffer.from('Телефон;Дата отправки;Статус;Отправитель;SMS;Цена\\n79990000001;2026-12-26 13:12:57;Доставлено;GREENSMS;1;12,9', 'utf8'),
+      buffer: Buffer.from('Телефон;Дата отправки;Статус;Отправитель;Текст;Страна;Оператор;Регион;Тэг;SMS;Цена\\n79990000001;2026-12-26 13:12:57;Доставлено;GREENSMS;Полный текст;Россия;Билайн;Москва;slotgo-test;1;12,9', 'utf8'),
     });
     await current.getByText('Выбран файл:').waitFor();
     await current.getByTestId('greensms-statement-import').click();
