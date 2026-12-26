@@ -296,7 +296,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       return
     }
     try {
-      const effectiveToken = token || (previous?.secret ? decryptPlatformSecret(previous.secret) : '')
+      const effectiveToken = token || (parsed.data.enabled && previous?.secret ? decryptPlatformSecret(previous.secret) : '')
       if (parsed.data.enabled || token) await checkGreenSmsAccount(effectiveToken)
       const secret = token ? encryptPlatformSecret(token) : previous?.secret || ''
       sql.prepare(`INSERT INTO greensms_platform_settings(id,enabled,sender,secret,updated_at)
