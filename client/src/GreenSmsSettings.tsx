@@ -109,7 +109,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
         <option value="disabled">Отключить GreenSMS</option>
       </select></label>
       {mode === 'organization' && <label>API Token собственного аккаунта<input type="password" autoComplete="new-password" value={apiToken} onChange={e => setApiToken(e.target.value)} placeholder={settings.tokenSaved ? 'Токен сохранён — пустое поле оставит его без изменений' : 'Вставьте API Token GreenSMS'}/></label>}
-      {mode !== 'disabled' && <label>Имя отправителя SMS<input value={sender} maxLength={11} onChange={e => setSender(e.target.value)} placeholder="Согласованное имя отправителя"/></label>}
+      {mode === 'organization' && <label>Имя отправителя SMS<input value={sender} maxLength={11} onChange={e => setSender(e.target.value)} placeholder="Согласованное имя отправителя"/></label>}
       {!settings.planAvailable && <p role="alert">Опция SMS через GreenSMS не включена в ваш тариф. Настроить её может суперадминистратор SlotGo.</p>}
       {mode === 'organization' && <p>Расходы на сообщения оплачиваются непосредственно из вашего аккаунта GreenSMS.</p>}
       {mode === 'platform' && <p>{settings.platformAvailable ? 'Общий аккаунт оплачивает SlotGo. Доступность SMS определяется опцией вашего тарифа.' : 'Общий аккаунт пока не включён администратором SlotGo.'}</p>}
