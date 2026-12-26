@@ -22,9 +22,9 @@ function eventEnabled(account: number, event: GreenSmsEvent) {
   return readGreenSmsEvents(account)[event]
 }
 export async function sendGreenSmsTest(token: string, sender: string, phoneInput: string, messageInput: string) {
-  const phone = phoneInput.replace(/\\D/g, '')
+  const phone = phoneInput.replace(/\D/g, '')
   const message = messageInput.trim()
-  if (!/^\\d{11,14}$/.test(phone)) throw new Error('Укажите корректный номер телефона в международном формате.')
+  if (!/^\d{11,14}$/.test(phone)) throw new Error('Укажите корректный номер телефона в международном формате.')
   if (!message || message.length > 400) throw new Error('Текст тестового SMS должен содержать от 1 до 400 символов.')
   const result = await greenSmsRequest(token, '/sms/send', { to: phone, txt: message, ...(sender ? { from: sender } : {}), tag: 'slotgo-test' }, 'POST')
   if (typeof result.request_id !== 'string' || !result.request_id) throw new Error('GreenSMS не вернул идентификатор тестового сообщения.')
