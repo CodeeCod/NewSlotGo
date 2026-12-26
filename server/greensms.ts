@@ -276,7 +276,7 @@ export function processGreenSmsWebhook(input: unknown) {
     const inserted = sql.prepare(`INSERT OR IGNORE INTO greensms_webhook_events
       (event_key,outbox_id,account,channel,provider_request_id,provider_status,status_code,provider_at,received_at)
       VALUES(?,?,?,?,?,?,?,?,?)`)
-      .run(eventKey,row.id,row.account,channel,event.status,event.status_code,event.dt || null,now)
+      .run(eventKey,row.id,row.account,channel,event.uuid,event.status,event.status_code,event.dt || null,now)
     if (!inserted.changes) return { accepted: true as const, matched: true as const, duplicate: true }
     // A callback can only settle a message still awaiting delivery. It cannot
     // reopen or downgrade a terminal state, nor alter an unrelated outbox row.
