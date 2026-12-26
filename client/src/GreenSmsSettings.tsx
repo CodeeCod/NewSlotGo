@@ -130,6 +130,17 @@ function GreenSmsAnalytics({ data, days, onDaysChange }: {
       {data.channels.map((row: any) => <tr key={row.channel}><td>{row.channel === 'sms' ? 'SMS' : row.channel === 'viber' ? 'Viber' : row.channel === 'whatsapp' ? 'WhatsApp' : row.channel}</td><td>{row.total}</td><td>{row.delivered}</td><td>{row.failed}</td></tr>)}
     </tbody></table></div> : <p>За этот период сообщений нет.</p>}
     <h4>Динамика по дням</h4>
+    {data.daily.length ? <div className="greenSmsDailyChart" role="img" aria-label="Ежедневное количество сообщений: доставленные и с ошибками">
+      {data.daily.slice(-14).map((row: any) => {
+        const peak = Math.max(1, ...data.daily.slice(-14).map((item: any) => item.total))
+        return <div className="greenSmsDailyBar" key={row.day} title={new Date(row.day + 'T00:00:00').toLocaleDateString('ru-RU') + ': ' + row.total + ' всего, ' + row.delivered + ' доставлено, ' + row.failed + ' ошибок'}>
+          <div className="greenSmsDailyTrack"><span className="greenSmsDailyDelivered" style={{ height: (row.delivered / peak * 100) + '%' }}/><span className="greenSmsDailyFailed" style={{ height: (row.failed / peak * 100) + '%' }}/></div>
+          <small>{new Date(row.day + 'T00:00:00').toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}</small>
+          <b>{row.total}</b>
+        </div>
+      })}
+    </div> : <p>Нет данных для графика за выбранный период.</p>}
+    <div className="greenSmsChartLegend"><span><i className="delivered"/>Доставлено</span><span><i className="failed"/>Ошибки</span></div>
     <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Всего</th><th>Доставлено</th><th>Ошибки</th></tr></thead><tbody>
       {data.daily.slice(-14).map((row: any) => <tr key={row.day}><td>{new Date(row.day + 'T00:00:00').toLocaleDateString('ru-RU')}</td><td>{row.total}</td><td>{row.delivered}</td><td>{row.failed}</td></tr>)}
     </tbody></table></div>
