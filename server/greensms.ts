@@ -4,6 +4,7 @@ import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
 import { checkGreenSmsAccount, greenSmsRequest } from './greensms-api'
+import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChannel } from './greensms-channels'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
@@ -20,6 +21,26 @@ function readGreenSmsEvents(account: number) {
 }
 function eventEnabled(account: number, event: GreenSmsEvent) {
   return readGreenSmsEvents(account)[event]
+}
+type GreenSmsChannelSettings = {
+  preferredChannel: 'sms' | 'viber' | 'whatsapp'
+  viberSender: string
+  viberCascade: '' | 'sms' | 'voice'
+  whatsappSender: string
+  whatsappTemplates: Partial<Record<GreenSmsEvent, string>>
+}
+function readChannelSettings(account: number): GreenSmsChannelSettings {
+  const row = sql.prepare('SELECT preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates FROM greensms_channel_settings WHERE account=?').get(account) as any
+  let whatsappTemplates: Partial<Record<GreenSmsEvent, string>> = {}
+  try { whatsappTemplates = JSON.parse(row?.whatsapp_templates || '{}') } catch {}
+  return {
+    preferredChannel: row?.preferred_channel || 'sms', viberSender: row?.viber_sender || '',
+    viberCascade: row?.viber_cascade || '', whatsappSender: row?.whatsapp_sender || '', whatsappTemplates,
+  }
+}
+function hasViberConsent(account: number, recipient: string) {
+  const row = sql.prepare("SELECT consented FROM greensms_channel_consents WHERE account=? AND recipient=? AND channel='viber'").get(account, recipient) as { consented: number } | undefined
+  return row?.consented === 1
 }
 export async function sendGreenSmsTest(token: string, sender: string, phoneInput: string, messageInput: string) {
   const phone = phoneInput.replace(/\D/g, '')
@@ -85,11 +106,36 @@ sql.exec(`
     UNIQUE(account,event_type,event_key)
   );
   CREATE INDEX IF NOT EXISTS greensms_outbox_due ON greensms_outbox(status,next_attempt,id);
+  CREATE TABLE IF NOT EXISTS greensms_channel_settings(
+    account INTEGER PRIMARY KEY,
+    preferred_channel TEXT NOT NULL DEFAULT 'sms' CHECK(preferred_channel IN ('sms','viber','whatsapp')),
+    viber_sender TEXT NOT NULL DEFAULT '',
+    viber_cascade TEXT NOT NULL DEFAULT '' CHECK(viber_cascade IN ('','sms','voice')),
+    whatsapp_sender TEXT NOT NULL DEFAULT '',
+    whatsapp_templates TEXT NOT NULL DEFAULT '{}',
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS greensms_channel_consents(
+    account INTEGER NOT NULL,
+    recipient TEXT NOT NULL,
+    channel TEXT NOT NULL CHECK(channel IN ('viber')),
+    consented INTEGER NOT NULL DEFAULT 0,
+    consented_at INTEGER,
+    source TEXT NOT NULL DEFAULT 'owner_attestation',
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY(account,recipient,channel)
+  );
 `)
 
 const greenSmsOutboxColumns = sql.prepare('PRAGMA table_info(greensms_outbox)').all() as { name: string }[]
 if (!greenSmsOutboxColumns.some(column => column.name === 'status_checked_at')) {
   sql.exec('ALTER TABLE greensms_outbox ADD COLUMN status_checked_at INTEGER')
+}
+if (!greenSmsOutboxColumns.some(column => column.name === 'channel')) {
+  sql.exec("ALTER TABLE greensms_outbox ADD COLUMN channel TEXT NOT NULL DEFAULT 'sms'")
+}
+if (!greenSmsOutboxColumns.some(column => column.name === 'channel_options')) {
+  sql.exec("ALTER TABLE greensms_outbox ADD COLUMN channel_options TEXT NOT NULL DEFAULT '{}'")
 }
 
 export function cancelPendingGreenSmsReminders(account: number, appointmentId: number) {
