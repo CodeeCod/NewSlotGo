@@ -76,18 +76,21 @@ export type GreenSmsApiResult = Record<string, unknown>
 export async function greenSmsRequest(
   token: string,
   path: string,
-  body?: Record<string, unknown>,
+  params: Record<string, string | number | boolean> = {},
+  method: 'GET' | 'POST' = 'GET',
 ): Promise<GreenSmsApiResult> {
   if (!token.trim()) throw new Error('GreenSMS API Token не задан.')
   if (!/^\/[a-z0-9/_-]+$/i.test(path)) throw new Error('Некорректный метод GreenSMS API.')
-  const response = await fetch(API_BASE + path, {
-    method: 'POST',
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) query.set(key, String(value))
+  const url = API_BASE + path + (query.size ? '?' + query.toString() : '')
+  const response = await fetch(url, {
+    method,
     headers: {
       Authorization: 'Bearer ' + token,
       Accept: 'application/json',
-      'Content-Type': 'application/json',
+      ...(method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
     },
-    body: JSON.stringify(body || {}),
     redirect: 'manual',
     signal: AbortSignal.timeout(15000),
   })
@@ -109,7 +112,6 @@ export async function greenSmsRequest(
   }
   return result
 }
-
 export async function checkGreenSmsAccount(token: string) {
   const result = await greenSmsRequest(token, '/account/balance', {}, 'GET')
   return {
@@ -128,24 +130,23 @@ export function queueGreenSms(
   message: string,
 ) {
   try {
-  const resolved = resolveGreenSmsAccount(account)
-  if (!resolved.available) return false
-  const phone = recipient.replace(/\\D/g, '')
-  if (!/^\\d{11,15}$/.test(phone) || !message.trim()) return false
-  const now = Date.now()
-  const result = sql.prepare(`INSERT OR IGNORE INTO greensms_outbox(
-    account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at
-  ) VALUES(?,?,?,?,?,?,?,?,'queued',0,?,?,?)`).run(
-    account, resolved.scope, phone, message.trim().slice(0, 4000), resolved.sender,
-    eventType, eventKey, encryptPlatformSecret(resolved.token), now, now, now,
-  )
-  return result.changes === 1
+    const resolved = resolveGreenSmsAccount(account)
+    if (!resolved.available) return false
+    const phone = recipient.replace(/\D/g, '')
+    if (!/^\d{11,15}$/.test(phone) || !message.trim()) return false
+    const now = Date.now()
+    const result = sql.prepare(
+      "INSERT OR IGNORE INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'queued',0,?,?,?)",
+    ).run(
+      account, resolved.scope, phone, message.trim().slice(0, 4000), resolved.sender,
+      eventType, eventKey, encryptPlatformSecret(resolved.token), now, now, now,
+    )
+    return result.changes === 1
   } catch {
     // Messaging failures must never roll back or fail the booking operation.
     return false
   }
 }
-
 type GreenSmsOutboxRow = {
   id: number; account: number; account_scope: 'platform' | 'organization'
   recipient: string; message: string; sender: string; event_type: string
@@ -257,7 +258,18 @@ export function resolveGreenSmsAccount(account: number) {
   }
 }
 
-export function registerGreenSmsRoutes(app: Express, audit: Audit) {\n  startGreenSmsWorker()\n  app.get('/api/admin/greensms/messages', (_req, res) => {\n    const rows = sql.prepare('SELECT id,account,account_scope,channel,event_type,recipient_hash,provider_request_id,status,error_code,created_at,updated_at FROM greensms_message_log ORDER BY id DESC LIMIT 50').all() as any[]\n    const queue = sql.prepare('SELECT id,account,account_scope,recipient,event_type,status,attempts,provider_request_id,error,created_at,updated_at FROM greensms_outbox ORDER BY id DESC LIMIT 50').all() as any[]\n    res.json({ rows: queue.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })) })\n  })\n  app.get('/api/private/greensms/messages', (_req, res) => {\n    const account = Number(res.locals.id)\n    const rows = sql.prepare('SELECT id,account_scope,recipient,event_type,status,attempts,provider_request_id,error,created_at,updated_at FROM greensms_outbox WHERE account=? ORDER BY id DESC LIMIT 50').all(account) as any[]\n    res.json({ rows: rows.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })) })\n  })
+export function registerGreenSmsRoutes(app: Express, audit: Audit) {
+  startGreenSmsWorker()
+  app.get('/api/admin/greensms/messages', (_req, res) => {
+    const rows = sql.prepare('SELECT id,account,account_scope,channel,event_type,recipient_hash,provider_request_id,status,error_code,created_at,updated_at FROM greensms_message_log ORDER BY id DESC LIMIT 50').all() as any[]
+    const queue = sql.prepare('SELECT id,account,account_scope,recipient,event_type,status,attempts,provider_request_id,error,created_at,updated_at FROM greensms_outbox ORDER BY id DESC LIMIT 50').all() as any[]
+    res.json({ rows: queue.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })) })
+  })
+  app.get('/api/private/greensms/messages', (_req, res) => {
+    const account = Number(res.locals.id)
+    const rows = sql.prepare('SELECT id,account_scope,recipient,event_type,status,attempts,provider_request_id,error,created_at,updated_at FROM greensms_outbox WHERE account=? ORDER BY id DESC LIMIT 50').all(account) as any[]
+    res.json({ rows: rows.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })) })
+  })
   app.get('/api/admin/greensms', (_req, res) => {
     const row = readPlatform()
     res.json({
