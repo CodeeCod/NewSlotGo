@@ -465,6 +465,84 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     }
   })
 
+  const whatsappTemplateSchema = z.string().trim().min(1).max(10000).regex(
+    /^@template:\\s*[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\s*\\{[\\s\\S]*\\}$/i,
+    'Укажите одобренный шаблон WhatsApp в формате @template.',
+  )
+  const channelSettingsSchema = z.object({
+    preferredChannel: z.enum(['sms','viber','whatsapp']),
+    viberSender: z.string().trim().max(80).default(''),
+    viberCascade: z.enum(['','sms','voice']).default(''),
+    whatsappSender: z.string().trim().max(14).default(''),
+    whatsappTemplates: z.object({
+      created: whatsappTemplateSchema.optional(),
+      changed: whatsappTemplateSchema.optional(),
+      cancelled: whatsappTemplateSchema.optional(),
+      reminder24h: whatsappTemplateSchema.optional(),
+      reminder2h: whatsappTemplateSchema.optional(),
+    }).strict().default({}),
+  }).strict()
+
+  app.get('/api/private/greensms/channels', (_req, res) => {
+    const account = Number(res.locals.id)
+    if (!hasOption(account, 'sms')) { res.status(403).send('GreenSMS не входит в ваш тариф.'); return }
+    const settings = readChannelSettings(account)
+    const consents = sql.prepare("SELECT COUNT(*) AS total FROM greensms_channel_consents WHERE account=? AND channel='viber' AND consented=1").get(account) as { total: number }
+    res.json({ ...settings, viberConsentedRecipients: consents.total })
+  })
+
+  app.post('/api/private/greensms/channels', (req, res) => {
+    const parsed = channelSettingsSchema.safeParse(req.body)
+    if (!parsed.success) { res.status(400).send('Проверьте настройки каналов GreenSMS и шаблоны WhatsApp.'); return }
+    const account = Number(res.locals.id)
+    if (!hasOption(account, 'sms')) { res.status(403).send('GreenSMS не входит в ваш тариф.'); return }
+    const value = parsed.data
+    if (value.preferredChannel === 'viber' && !value.viberSender) {
+      res.status(400).send('Для Viber укажите согласованное имя отправителя.')
+      return
+    }
+    if (value.preferredChannel === 'whatsapp') {
+      if (!/^\\d{11,14}$/.test(value.whatsappSender.replace(/\\D/g, ''))) {
+        res.status(400).send('Для WhatsApp укажите номер подключённого Business API.')
+        return
+      }
+      if (!Object.keys(value.whatsappTemplates).length) {
+        res.status(400).send('Добавьте хотя бы один одобренный шаблон WhatsApp.')
+        return
+      }
+    }
+    const now = Date.now()
+    sql.prepare(`INSERT INTO greensms_channel_settings(account,preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates,updated_at)
+      VALUES(?,?,?,?,?,?,?) ON CONFLICT(account) DO UPDATE SET
+      preferred_channel=excluded.preferred_channel,viber_sender=excluded.viber_sender,
+      viber_cascade=excluded.viber_cascade,whatsapp_sender=excluded.whatsapp_sender,
+      whatsapp_templates=excluded.whatsapp_templates,updated_at=excluded.updated_at`)
+      .run(account, value.preferredChannel, value.viberSender, value.viberCascade, value.whatsappSender, JSON.stringify(value.whatsappTemplates), now)
+    audit('Изменены каналы GreenSMS организации', 'Организация № ' + account + ' · канал ' + value.preferredChannel)
+    res.json({ ok: true, ...readChannelSettings(account) })
+  })
+
+  app.post('/api/private/greensms/consent', (req, res) => {
+    const parsed = z.object({
+      phone: z.string().min(1).max(30),
+      channel: z.literal('viber'),
+      consented: z.boolean(),
+    }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).send('Проверьте номер и статус согласия Viber.'); return }
+    const account = Number(res.locals.id)
+    if (!hasOption(account, 'sms')) { res.status(403).send('GreenSMS не входит в ваш тариф.'); return }
+    const phone = parsed.data.phone.replace(/\\D/g, '')
+    if (!/^\\d{11,14}$/.test(phone)) { res.status(400).send('Укажите номер в международном формате.'); return }
+    const now = Date.now()
+    sql.prepare(`INSERT INTO greensms_channel_consents(account,recipient,channel,consented,consented_at,source,updated_at)
+      VALUES(?,?,'viber',?,?, 'owner_attestation',?)
+      ON CONFLICT(account,recipient,channel) DO UPDATE SET
+      consented=excluded.consented,consented_at=excluded.consented_at,source=excluded.source,updated_at=excluded.updated_at`)
+      .run(account, phone, +parsed.data.consented, parsed.data.consented ? now : null, now)
+    audit('Изменено согласие Viber', 'Организация № ' + account + ' · получатель ' + maskRecipient(phone) + ' · ' + (parsed.data.consented ? 'согласие подтверждено' : 'согласие отозвано'))
+    res.json({ ok: true, recipient: maskRecipient(phone), consented: parsed.data.consented })
+  })
+
   app.get('/api/private/greensms', (req, res) => {
     const account = Number(res.locals.id)
     const setting = readOrganization(account)
