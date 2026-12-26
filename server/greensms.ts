@@ -340,6 +340,11 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
   const accounts = sql.prepare(`SELECT account_scope AS scope,COUNT(*) AS total
     FROM greensms_outbox WHERE created_at>=?${scopeSql} GROUP BY account_scope ORDER BY account_scope`)
     .all(...params) as { scope: string; total: number }[]
+  const channels = sql.prepare(`SELECT channel AS channel,COUNT(*) AS total,
+    SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status IN ('failed','undelivered') THEN 1 ELSE 0 END) AS failed
+    FROM greensms_outbox WHERE created_at>=?${scopeSql} GROUP BY channel ORDER BY total DESC,channel`)
+    .all(...params) as { channel: string; total: number; delivered: number; failed: number }[]
   const dailyRows = sql.prepare(`SELECT strftime('%Y-%m-%d',created_at/1000,'unixepoch') AS day,
     COUNT(*) AS total,
     SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
@@ -372,6 +377,7 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
     },
     events,
     accounts,
+    channels,
     daily,
   }
 }
@@ -390,12 +396,12 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   })
 
   app.get('/api/admin/greensms/messages', (_req, res) => {
-    const queue = sql.prepare('SELECT g.id,g.account,g.account_scope,g.recipient,g.event_type,g.status,g.attempts,g.provider_request_id,g.error,g.created_at,g.updated_at,o.company FROM greensms_outbox g LEFT JOIN owners o ON o.id=g.account ORDER BY g.id DESC LIMIT 50').all() as any[]
+    const queue = sql.prepare('SELECT g.id,g.account,g.account_scope,g.channel,g.recipient,g.event_type,g.status,g.attempts,g.provider_request_id,g.error,g.created_at,g.updated_at,o.company FROM greensms_outbox g LEFT JOIN owners o ON o.id=g.account ORDER BY g.id DESC LIMIT 50').all() as any[]
     res.json({ rows: queue.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })) })
   })
   app.get('/api/private/greensms/messages', (_req, res) => {
     const account = Number(res.locals.id)
-    const rows = sql.prepare('SELECT id,account_scope,recipient,event_type,status,attempts,provider_request_id,error,created_at,updated_at FROM greensms_outbox WHERE account=? ORDER BY id DESC LIMIT 50').all(account) as any[]
+    const rows = sql.prepare('SELECT id,account_scope,channel,recipient,event_type,status,attempts,provider_request_id,error,created_at,updated_at FROM greensms_outbox WHERE account=? ORDER BY id DESC LIMIT 50').all(account) as any[]
     res.json({ rows: rows.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })) })
   })
   app.get('/api/admin/greensms', (_req, res) => {
