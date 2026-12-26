@@ -185,8 +185,8 @@ function GreenSmsAdvancedAnalytics({ token, admin = false }: { token: string; ad
         {data.costs.map((row: any) => <tr key={row.currency}><td>{row.currency}</td><td>{row.messages}</td><td>{money(row.costMinor, row.currency)}</td></tr>)}
       </tbody></table></div> : <p>Подтверждённых расходов за период нет.</p>}
       <h4>Средняя стоимость доставленного сообщения по каналам</h4>
-      {data.byChannel.some((row: any) => row.costs.length) ? <div className="tableWrap"><table><thead><tr><th>Канал</th><th>Валюта</th><th>Доставлено с ценой</th><th>Без подтверждённой цены</th><th>Средняя стоимость</th></tr></thead><tbody>
-        {data.byChannel.flatMap((row: any) => row.costs.map((cost: any) => <tr key={row.channel + ':' + cost.currency}><td>{channelLabels[row.channel] || row.channel}</td><td>{cost.currency === 'UNCONFIRMED' ? 'Не указана' : cost.currency}</td><td>{cost.pricedDeliveredMessages}</td><td>{cost.unpricedDeliveredMessages}</td><td>{money(cost.costPerDeliveredMinor, cost.currency === 'UNCONFIRMED' ? '' : cost.currency)}</td></tr>))}
+      {data.byChannel.some((row: any) => row.costs.length) ? <div className="tableWrap"><table><thead><tr><th>Канал</th><th>Валюта</th><th>Расходы</th><th>Доставлено с ценой</th><th>Без подтверждённой цены</th><th>Средняя стоимость</th></tr></thead><tbody>
+        {data.byChannel.flatMap((row: any) => row.costs.map((cost: any) => <tr key={row.channel + ':' + cost.currency}><td>{channelLabels[row.channel] || row.channel}</td><td>{cost.currency === 'UNCONFIRMED' ? 'Не указана' : cost.currency}</td><td>{money(cost.costMinor, cost.currency === 'UNCONFIRMED' ? '' : cost.currency)}</td><td>{cost.pricedDeliveredMessages}</td><td>{cost.unpricedDeliveredMessages}</td><td>{money(cost.costPerDeliveredMinor, cost.currency === 'UNCONFIRMED' ? '' : cost.currency)}</td></tr>))}
       </tbody></table></div> : <p>Нет доставленных сообщений с данными о стоимости.</p>}
       <h4>Причины недоставки и ошибок</h4>
       {data.failureReasons.length ? <div className="tableWrap"><table><thead><tr><th>Канал</th><th>Причина</th><th>Количество</th></tr></thead><tbody>
