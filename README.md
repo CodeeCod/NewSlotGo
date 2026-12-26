@@ -6,6 +6,7 @@
 - [Удаление аккаунта владельца](docs/ACCOUNT-DELETION.md)
 - [Руководство сотрудника](docs/USER-GUIDE-EMPLOYEE.md)
 - [Настройка почты SMTP и Haskimail API](docs/HASKIMAIL.md)
+- [Интеграция GreenSMS](docs/GREENSMS.md)
 - [Подключение Яндекс Вебмастера](docs/YANDEX-WEBMASTER.md)
 - [Интерактивная справка](https://slotgo.ru/help) — доступна без авторизации.
 
