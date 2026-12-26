@@ -20,6 +20,7 @@ test('GreenSMS statement import is validated, idempotent and reconciles exact re
     const requestId = '12345678-1234-1234-1234-123456789012'
     sql.prepare('INSERT INTO greensms_outbox(id,provider_request_id,provider_cost_minor,provider_cost_currency,status) VALUES(1,?,?,?,?)')
       .run(requestId, 160, 'RUB', 'delivered')
+    reconcile.recordGreenSmsBalanceSnapshot('125.50', 'RUB', Date.parse('2026-12-26T09:00:00Z'))
     const csv = [
       'operation_id;date;direction;amount;currency;request_id;description',
       `charge-1;2026-12-26T10:30:00Z;debit;1,60;RUB;${requestId};SMS delivery`,
@@ -38,8 +39,12 @@ test('GreenSMS statement import is validated, idempotent and reconciles exact re
     assert.equal(summary.currencies[0].outboxConfirmedMinor, 160)
     assert.equal(summary.currencies[0].differenceMinor, 0)
     assert.equal(summary.unmatchedDebits.length, 0)
-    assert.equal(reconcile.recordGreenSmsBalanceSnapshot('125.50', 'RUB', 1_798_000_000_002), true)
-    assert.equal(reconcile.getGreenSmsReconciliation().latestBalance.balance, '125.50')
+    assert.equal(reconcile.recordGreenSmsBalanceSnapshot('223.90', 'RUB', Date.parse('2026-12-26T12:00:00Z')), true)
+    const afterSnapshots = reconcile.getGreenSmsReconciliation()
+    assert.equal(afterSnapshots.latestBalance.balance, '223.90')
+    assert.equal(afterSnapshots.balanceComparisons[0].observedDeltaMinor, 9840)
+    assert.equal(afterSnapshots.balanceComparisons[0].importedNetMinor, 9840)
+    assert.equal(afterSnapshots.balanceComparisons[0].differenceMinor, 0)
     assert.throws(() => reconcile.parseGreenSmsStatementCsv('foo,bar\na,b'), /обязательные столбцы/)
     assert.throws(() => reconcile.parseGreenSmsStatementCsv([
       'operation_id,date,direction,amount,currency',
