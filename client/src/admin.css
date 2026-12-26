@@ -186,7 +186,7 @@
 .greenSmsBalance small,.greenSmsBalance span{color:var(--gray);font-size:12px}
 .greenSmsBalance strong{font-size:clamp(25px,4vw,36px);line-height:1.1;font-variant-numeric:tabular-nums}
 .greenSmsBalance button{flex:none}
-.greenSmsSectionNav{position:relative;z-index:auto;display:flex;flex-wrap:wrap;gap:6px;width:fit-content;max-width:100%;padding:7px;background:#f7f8fc;border:1px solid var(--line);border-radius:12px}
+.greenSmsSectionNav{position:relative;z-index:auto;display:flex;flex-wrap:nowrap;align-items:center;gap:6px;width:100%;max-width:100%;overflow-x:auto;overflow-y:hidden;padding:7px;background:#f7f8fc;border:1px solid var(--line);border-radius:12px;overscroll-behavior-x:contain;scrollbar-width:thin}
 .greenSmsSectionNav button{appearance:none;border:0;background:transparent;padding:8px 12px;border-radius:8px;color:var(--ink);font:inherit;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer}
 .greenSmsSectionNav button:hover,.greenSmsSectionNav button[aria-pressed=true]{background:#eeebff;color:var(--blue)}
 .greenSmsQuickStatus{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
