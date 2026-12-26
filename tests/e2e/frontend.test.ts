@@ -362,7 +362,16 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     const balanceSummary = current.locator('#greensms-overview');
     await balanceSummary.waitFor({ state: 'attached' });
     assert.equal(await balanceSummary.count(), 1, 'the balance summary must be directly below the GreenSMS heading');
-    assert.deepEqual(await current.locator('.greenSmsSectionNav a').allTextContents(), ['Обзор', 'Отправка', 'Аналитика', 'История', 'Настройки']);
+    const sectionMenu = current.locator('.greenSmsSectionNav');
+    assert.deepEqual(await sectionMenu.locator('button').allTextContents(), ['Обзор', 'Отправка', 'Аналитика', 'История', 'Настройки']);
+    const adminPath = new URL(current.url()).pathname;
+    for (const section of ['overview', 'send', 'analytics', 'history', 'settings']) {
+      await sectionMenu.locator('button[data-section="' + section + '"]').click();
+      assert.equal(new URL(current.url()).pathname, adminPath, 'GreenSMS section navigation must keep the superadmin route');
+      assert.equal(new URL(current.url()).hash, '', 'GreenSMS section navigation must not modify the URL hash');
+      assert.equal(await sectionMenu.locator('button[data-section="' + section + '"]').getAttribute('aria-pressed'), 'true');
+      await greenSmsHeading.waitFor();
+    }
     assert.equal(await current.locator('#greensms-analytics').count(), 1);
     assert.equal(await current.getByRole('heading', { name: 'Динамика по дням' }).count(), 1, 'analytics must expose the daily trend section');
     assert.equal(await current.locator('#greensms-history').count(), 1);
