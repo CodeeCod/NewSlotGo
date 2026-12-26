@@ -307,7 +307,13 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
       phone: '79990000105', day: catchUpGap.day, start: catchUpGap.start,
     }))
     db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status='queued'").run()
-    assert.equal(await green.processGreenSmsQueue(scanNow), 'accepted')
+    // The worker polls accepted messages before sending queued reminders. Drain those
+    // due polls first; the reminder catch-up assertion should test the send path itself.
+    let reminderQueueResult = await green.processGreenSmsQueue(scanNow)
+    while (reminderQueueResult === 'polled') {
+      reminderQueueResult = await green.processGreenSmsQueue(scanNow)
+    }
+    assert.equal(reminderQueueResult, 'accepted')
     assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_type='reminder24h' AND account=8").get() as any).count, 1)
     assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_type='reminder2h' AND account=8").get() as any).count, 1)
     assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE event_key LIKE 'appointment-104-%' OR event_key LIKE 'appointment-105-%'").get() as any).count, 0)
