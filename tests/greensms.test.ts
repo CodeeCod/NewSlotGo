@@ -201,11 +201,35 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal((db.prepare("SELECT status FROM greensms_outbox WHERE event_key LIKE 'appointment-103-%'").get() as any).status, 'cancelled')
 
 
+    db.prepare(`INSERT INTO greensms_channel_settings(account,preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates,updated_at)
+      VALUES(7,'viber','SlotGo Viber','voice','', '{}',?)`).run(Date.now())
+    assert.equal(green.queueGreenSms(7, 'created', 'booking-viber-no-consent', '79990000000', 'Напоминание Viber'), false)
+    db.prepare(`INSERT INTO greensms_channel_consents(account,recipient,channel,consented,consented_at,source,updated_at)
+      VALUES(7,'79990000000','viber',1,?,'owner_attestation',?)`).run(Date.now(), Date.now())
+    assert.equal(green.queueGreenSms(7, 'created', 'booking-viber-consented', '79990000000', 'Напоминание Viber'), true)
+    const viberJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_key='booking-viber-consented'").get() as any
+    assert.equal(viberJob.channel, 'viber')
+    assert.equal(JSON.parse(viberJob.channel_options).recipientConsentConfirmed, true)
+    assert.equal(JSON.parse(viberJob.channel_options).cascade, 'voice')
+    assert.equal(viberJob.account_scope, 'organization')
+    assert.equal(secrets.decryptPlatformSecret(viberJob.secret_snapshot), 'organization-secret')
+
+    const approvedTemplate = '@template: 2265f0d8-1481-4fb5-a236-55aa63cd4ac1 { [[client]]; [[date]] }'
+    db.prepare(`UPDATE greensms_channel_settings SET preferred_channel='whatsapp',whatsapp_sender='79991112233',
+      whatsapp_templates=?,updated_at=? WHERE account=7`).run(JSON.stringify({ changed: approvedTemplate }), Date.now())
+    assert.equal(green.queueGreenSms(7, 'changed', 'booking-whatsapp-template', '79990000000', 'Не должен использоваться'), true)
+    const whatsappJob = db.prepare("SELECT * FROM greensms_outbox WHERE event_key='booking-whatsapp-template'").get() as any
+    assert.equal(whatsappJob.channel, 'whatsapp')
+    assert.equal(whatsappJob.message, approvedTemplate)
+    assert.equal(whatsappJob.sender, '79991112233')
+    assert.equal(whatsappJob.account_scope, 'organization')
+
     const accountSevenStats = green.getGreenSmsAnalytics(7, 30)
-    assert.equal(accountSevenStats.total, 3)
+    assert.equal(accountSevenStats.total, 5)
     assert.equal(accountSevenStats.statuses.delivered, 1)
     assert.equal(accountSevenStats.statuses.cancelled, 1)
     assert.equal(accountSevenStats.events.length, 3)
+    assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','whatsapp'])
     assert.equal(accountSevenStats.daily.length, 30)
     assert.equal(accountSevenStats.delivery.rate, 50)
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
