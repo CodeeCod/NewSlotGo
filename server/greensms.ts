@@ -296,7 +296,8 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       return
     }
     try {
-      if (token) await checkGreenSmsAccount(token)
+      const effectiveToken = token || (previous?.secret ? decryptPlatformSecret(previous.secret) : '')
+      if (parsed.data.enabled || token) await checkGreenSmsAccount(effectiveToken)
       const secret = token ? encryptPlatformSecret(token) : previous?.secret || ''
       sql.prepare(`INSERT INTO greensms_platform_settings(id,enabled,sender,secret,updated_at)
         VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -357,7 +358,10 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       }
     }
     try {
-      if (parsed.data.mode === 'organization' && token) await checkGreenSmsAccount(token)
+      if (parsed.data.mode === 'organization') {
+        const effectiveToken = token || (previous.secret ? decryptPlatformSecret(previous.secret) : '')
+        await checkGreenSmsAccount(effectiveToken)
+      }
       const secret = parsed.data.mode === 'organization'
         ? (token ? encryptPlatformSecret(token) : previous.secret)
         : previous.secret
@@ -374,6 +378,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
 
   app.post('/api/private/greensms/test', async (req, res) => {
     const account = Number(res.locals.id)
+    if (!hasOption(account, 'sms')) { res.status(403).send('SMS через GreenSMS не входит в ваш тариф.'); return }
     const setting = readOrganization(account)
     const token = setting.mode === 'organization'
       ? (setting.secret ? decryptPlatformSecret(setting.secret) : '')
