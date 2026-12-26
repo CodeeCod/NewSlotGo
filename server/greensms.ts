@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
-import { checkGreenSmsAccount, getGreenSmsAccountOverview, greenSmsRequest } from './greensms-api'
+import { checkGreenSmsAccount, getGreenSmsAccountOverview, getGreenSmsHlrStatus, readGreenSmsHlrCost, sendGreenSmsHlrCheck, greenSmsRequest } from './greensms-api'
 import { getGreenSmsReconciliation, importGreenSmsStatement, recordGreenSmsBalanceSnapshot } from './greensms-reconciliation'
 import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChannel } from './greensms-channels'
 
@@ -55,8 +55,8 @@ function readChannelSettings(account: number): GreenSmsChannelSettings {
   }
 }
 function readPlatformChannels() {
-  const row = sql.prepare('SELECT viber_enabled,whatsapp_enabled FROM greensms_platform_channels WHERE id=1').get() as { viber_enabled: number; whatsapp_enabled: number } | undefined
-  return { viberEnabled: !!row?.viber_enabled, whatsappEnabled: !!row?.whatsapp_enabled }
+  const row = sql.prepare('SELECT viber_enabled,whatsapp_enabled,hlr_enabled FROM greensms_platform_channels WHERE id=1').get() as { viber_enabled: number; whatsapp_enabled: number; hlr_enabled: number } | undefined
+  return { viberEnabled: !!row?.viber_enabled, whatsappEnabled: !!row?.whatsapp_enabled, hlrEnabled: !!row?.hlr_enabled }
 }
 function hasChannelConsent(account: number, recipient: string, channel: 'viber' | 'whatsapp') {
   const row = sql.prepare('SELECT consented FROM greensms_channel_consents WHERE account=? AND recipient=? AND channel=?').get(account, recipient, channel) as { consented: number } | undefined
@@ -236,6 +236,7 @@ sql.exec(`
     id INTEGER PRIMARY KEY CHECK(id=1),
     viber_enabled INTEGER NOT NULL DEFAULT 0,
     whatsapp_enabled INTEGER NOT NULL DEFAULT 0,
+    hlr_enabled INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS greensms_channel_settings(
@@ -259,6 +260,29 @@ sql.exec(`
     PRIMARY KEY(account,recipient,channel)
   );
 `)
+
+const platformChannelColumns = sql.prepare('PRAGMA table_info(greensms_platform_channels)').all() as { name: string }[]
+if (!platformChannelColumns.some(column => column.name === 'hlr_enabled')) sql.exec('ALTER TABLE greensms_platform_channels ADD COLUMN hlr_enabled INTEGER NOT NULL DEFAULT 0')
+
+sql.exec(`CREATE TABLE IF NOT EXISTS greensms_hlr_requests(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  phone_secret TEXT NOT NULL,
+  phone_masked TEXT NOT NULL,
+  provider_request_id TEXT UNIQUE,
+  status TEXT NOT NULL DEFAULT 'sending',
+  result_json TEXT,
+  error TEXT,
+  provider_cost_minor INTEGER,
+  provider_cost_currency TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  status_checked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS greensms_hlr_requests_created ON greensms_hlr_requests(created_at DESC);
+CREATE INDEX IF NOT EXISTS greensms_hlr_requests_status ON greensms_hlr_requests(status,updated_at);
+`)
+sql.prepare("UPDATE greensms_hlr_requests SET status='unknown',error=COALESCE(error,?),updated_at=? WHERE status='sending' AND created_at<?")
+  .run('Процесс завершился до сохранения ответа GreenSMS; требуется ручная сверка. Автоматический повтор запрещён.', Date.now(), Date.now() - 10 * 60 * 1000)
 
 const channelSettingsColumns = sql.prepare('PRAGMA table_info(greensms_channel_settings)').all() as { name: string }[]
 if (!channelSettingsColumns.some(column => column.name === 'event_channels')) {
@@ -672,7 +696,30 @@ export function getGreenSmsCostAnalytics(account: number | null, days: 7 | 30 | 
   const currencies = sql.prepare("SELECT provider_cost_currency AS currency,COUNT(*) AS messages,SUM(provider_cost_minor) AS amountMinor FROM greensms_outbox WHERE created_at>=?" + scope + " AND provider_cost_minor IS NOT NULL GROUP BY provider_cost_currency ORDER BY provider_cost_currency").all(...params) as { currency: string; messages: number; amountMinor: number }[]
   const byChannel = sql.prepare("SELECT channel,provider_cost_currency AS currency,COUNT(*) AS messages,SUM(provider_cost_minor) AS amountMinor,SUM(CASE WHEN provider_cost_minor IS NULL AND status NOT IN ('cancelled','queued') THEN 1 ELSE 0 END) AS unconfirmed FROM greensms_outbox WHERE created_at>=?" + scope + " GROUP BY channel,provider_cost_currency ORDER BY channel,provider_cost_currency").all(...params) as any[]
   const byAccount = account === null ? sql.prepare("SELECT account,account_scope,provider_cost_currency AS currency,COUNT(*) AS messages,SUM(provider_cost_minor) AS amountMinor FROM greensms_outbox WHERE created_at>=? GROUP BY account,account_scope,provider_cost_currency ORDER BY account,provider_cost_currency").all(since) as any[] : []
-  return { days, since: new Date(since).toISOString(), messages: Number(totals?.messages || 0), pricedMessages: Number(totals?.priced || 0), unconfirmedMessages: Number(totals?.unconfirmed || 0), currencies, byChannel, byAccount }
+  const hlr = account === null
+    ? sql.prepare('SELECT COUNT(*) AS total,SUM(CASE WHEN provider_cost_minor IS NOT NULL THEN 1 ELSE 0 END) AS priced,SUM(CASE WHEN provider_cost_minor IS NULL AND status NOT IN (\'failed\',\'cancelled\') THEN 1 ELSE 0 END) AS unconfirmed FROM greensms_hlr_requests WHERE created_at>=?').get(since) as any
+    : { total: 0, priced: 0, unconfirmed: 0 }
+  const hlrCurrencies = account === null
+    ? sql.prepare('SELECT provider_cost_currency AS currency,COUNT(*) AS messages,SUM(provider_cost_minor) AS amountMinor FROM greensms_hlr_requests WHERE created_at>=? AND provider_cost_minor IS NOT NULL GROUP BY provider_cost_currency').all(since) as any[]
+    : []
+  const mergedCurrencies = new Map<string,{currency:string;messages:number;amountMinor:number}>()
+  for (const row of currencies) mergedCurrencies.set(row.currency,{currency:row.currency,messages:Number(row.messages),amountMinor:Number(row.amountMinor)})
+  for (const row of hlrCurrencies) {
+    const current=mergedCurrencies.get(row.currency)||{currency:row.currency,messages:0,amountMinor:0}
+    current.messages+=Number(row.messages); current.amountMinor+=Number(row.amountMinor); mergedCurrencies.set(row.currency,current)
+  }
+  if (account === null) {
+    for (const row of hlrCurrencies) {
+      byChannel.push({ channel:'hlr',currency:row.currency,messages:Number(row.messages),amountMinor:Number(row.amountMinor),unconfirmed:0 })
+      byAccount.push({ account:0,account_scope:'platform',currency:row.currency,messages:Number(row.messages),amountMinor:Number(row.amountMinor) })
+    }
+    const hlrUnpriced = Math.max(0, Number(hlr?.total||0)-Number(hlr?.priced||0))
+    if (hlrUnpriced) {
+      byChannel.push({ channel:'hlr',currency:'UNCONFIRMED',messages:hlrUnpriced,amountMinor:null,unconfirmed:hlrUnpriced })
+      byAccount.push({ account:0,account_scope:'platform',currency:'UNCONFIRMED',messages:hlrUnpriced,amountMinor:null })
+    }
+  }
+  return { days, since: new Date(since).toISOString(), messages: Number(totals?.messages || 0)+Number(hlr?.total||0), pricedMessages: Number(totals?.priced || 0)+Number(hlr?.priced||0), unconfirmedMessages: Number(totals?.unconfirmed || 0)+Number(hlr?.unconfirmed||0), currencies:Array.from(mergedCurrencies.values()), byChannel, byAccount, hlr: { total:Number(hlr?.total||0), priced:Number(hlr?.priced||0), unconfirmed:Number(hlr?.unconfirmed||0) } }
 }
 
 export function getGreenSmsBudgetStatus(account: number, now = Date.now()) {
@@ -933,15 +980,72 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     res.json(readPlatformChannels())
   })
   app.post('/api/admin/greensms/channels', (req, res) => {
-    const parsed = z.object({ viberEnabled: z.boolean(), whatsappEnabled: z.boolean() }).strict().safeParse(req.body)
-    if (!parsed.success) { res.status(400).send('Проверьте доступность каналов общего аккаунта GreenSMS.'); return }
+    const parsed = z.object({ viberEnabled: z.boolean(), whatsappEnabled: z.boolean(), hlrEnabled: z.boolean().optional() }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).send('Проверьте доступность сервисов общего аккаунта GreenSMS.'); return }
+    const previous = readPlatformChannels()
+    const hlrEnabled = parsed.data.hlrEnabled ?? previous.hlrEnabled
     const now = Date.now()
-    sql.prepare(`INSERT INTO greensms_platform_channels(id,viber_enabled,whatsapp_enabled,updated_at)
-      VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET
-      viber_enabled=excluded.viber_enabled,whatsapp_enabled=excluded.whatsapp_enabled,updated_at=excluded.updated_at`)
-      .run(+parsed.data.viberEnabled, +parsed.data.whatsappEnabled, now)
-    audit('Изменена доступность каналов общего GreenSMS', 'Viber: ' + (parsed.data.viberEnabled ? 'включён' : 'выключен') + ' · WhatsApp: ' + (parsed.data.whatsappEnabled ? 'включён' : 'выключен'))
+    sql.prepare(`INSERT INTO greensms_platform_channels(id,viber_enabled,whatsapp_enabled,hlr_enabled,updated_at)
+      VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+      viber_enabled=excluded.viber_enabled,whatsapp_enabled=excluded.whatsapp_enabled,hlr_enabled=excluded.hlr_enabled,updated_at=excluded.updated_at`)
+      .run(+parsed.data.viberEnabled, +parsed.data.whatsappEnabled, +hlrEnabled, now)
+    audit('Изменена доступность сервисов общего GreenSMS', 'Viber: ' + (parsed.data.viberEnabled ? 'включён' : 'выключен') + ' · WhatsApp: ' + (parsed.data.whatsappEnabled ? 'включён' : 'выключен') + ' · HLR: ' + (hlrEnabled ? 'включён' : 'выключен'))
     res.json({ ok: true, ...readPlatformChannels() })
+  })
+
+  app.get('/api/admin/greensms/hlr', (_req, res) => {
+    const rows = sql.prepare('SELECT id,phone_masked,provider_request_id,status,result_json,error,provider_cost_minor,provider_cost_currency,created_at,updated_at,status_checked_at FROM greensms_hlr_requests ORDER BY id DESC LIMIT 100').all() as any[]
+    res.json({ enabled: readPlatformChannels().hlrEnabled, rows: rows.map(row => ({ ...row, result: (() => { try { return row.result_json ? JSON.parse(row.result_json) : null } catch { return null } })() })) })
+  })
+  app.post('/api/admin/greensms/hlr/check', async (req, res) => {
+    const parsed = z.object({ phone: z.string().trim().min(1).max(30) }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).json({ error: 'Укажите номер телефона в международном формате.' }); return }
+    if (!readPlatformChannels().hlrEnabled) { res.status(403).json({ error: 'HLR отключён в настройках сервисов GreenSMS.' }); return }
+    const saved = readPlatform()
+    if (!saved?.enabled || !saved.secret) { res.status(409).json({ error: 'Сначала включите общий аккаунт GreenSMS и сохраните API Token.' }); return }
+    const phone = parsed.data.phone.replace(/\D/g, '')
+    if (!/^\d{11,14}$/.test(phone)) { res.status(400).json({ error: 'Укажите номер в международном формате (11–14 цифр).' }); return }
+    const now = Date.now()
+    const inserted = sql.prepare("INSERT INTO greensms_hlr_requests(phone_secret,phone_masked,status,created_at,updated_at) VALUES(?,?,'sending',?,?)")
+      .run(encryptPlatformSecret(phone), maskRecipient(phone), now, now)
+    const id = Number(inserted.lastInsertRowid)
+    try {
+      const result = await sendGreenSmsHlrCheck(decryptPlatformSecret(saved.secret), phone)
+      const cost = readGreenSmsHlrCost(result.provider)
+      sql.prepare("UPDATE greensms_hlr_requests SET provider_request_id=?,status='accepted',result_json=?,provider_cost_minor=?,provider_cost_currency=?,updated_at=? WHERE id=?")
+        .run(result.requestId, JSON.stringify(result.provider), cost?.amountMinor ?? null, cost?.currency ?? null, Date.now(), id)
+      audit('Выполнен HLR-запрос GreenSMS', 'Запись № ' + id + ' · ' + maskRecipient(phone))
+      res.json({ ok: true, id, requestId: result.requestId, phone: maskRecipient(phone), status: 'accepted', result: result.provider, cost })
+    } catch (error) {
+      const details = error as Error & { httpStatus?: number; ambiguous?: boolean }
+      const status = details.ambiguous || !details.httpStatus ? 'unknown' : 'failed'
+      sql.prepare('UPDATE greensms_hlr_requests SET status=?,error=?,updated_at=? WHERE id=?')
+        .run(status, (error instanceof Error ? error.message : 'Не удалось выполнить HLR-запрос.').slice(0, 240), Date.now(), id)
+      res.status(details.httpStatus || 502).json({ error: error instanceof Error ? error.message : 'Не удалось выполнить HLR-запрос.', id, status })
+    }
+  })
+  app.post('/api/admin/greensms/hlr/:id/status', async (req, res) => {
+    const id = Number(req.params.id)
+    if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: 'Некорректный ID HLR-запроса.' }); return }
+    const row = sql.prepare('SELECT id,phone_secret,provider_request_id FROM greensms_hlr_requests WHERE id=?').get(id) as any
+    if (!row || !row.provider_request_id) { res.status(404).json({ error: 'Для этой записи нет ID запроса GreenSMS.' }); return }
+    const saved = readPlatform()
+    if (!saved?.secret) { res.status(409).json({ error: 'API Token общего аккаунта GreenSMS не настроен.' }); return }
+    try {
+      const phone = decryptPlatformSecret(row.phone_secret)
+      const result = await getGreenSmsHlrStatus(decryptPlatformSecret(saved.secret), phone, row.provider_request_id)
+      const statusText = typeof result.status === 'string' ? result.status : ''
+      const pending = result.status_code === 0 || /not ready|pending|processing|ожидает/i.test(statusText)
+      const cost = readGreenSmsHlrCost(result)
+      sql.prepare("UPDATE greensms_hlr_requests SET status=?,result_json=?,error=NULL,provider_cost_minor=COALESCE(provider_cost_minor,?),provider_cost_currency=COALESCE(provider_cost_currency,?),updated_at=?,status_checked_at=? WHERE id=?")
+        .run(pending ? 'pending' : 'completed', JSON.stringify(result), cost?.amountMinor ?? null, cost?.currency ?? null, Date.now(), Date.now(), id)
+      audit('Обновлён статус HLR-запроса GreenSMS', 'Запись № ' + id + ' · ' + (pending ? 'ожидает результата' : 'получен ответ'))
+      res.json({ ok: true, id, status: pending ? 'pending' : 'completed', result, cost })
+    } catch (error) {
+      sql.prepare('UPDATE greensms_hlr_requests SET error=?,updated_at=?,status_checked_at=? WHERE id=?')
+        .run((error instanceof Error ? error.message : 'Не удалось получить статус HLR.').slice(0, 240), Date.now(), Date.now(), id)
+      res.status((error as Error & { httpStatus?: number }).httpStatus || 502).json({ error: error instanceof Error ? error.message : 'Не удалось получить статус HLR.' })
+    }
   })
 
   app.get('/api/admin/greensms', (_req, res) => {

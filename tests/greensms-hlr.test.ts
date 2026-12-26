@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getGreenSmsHlrStatus, sendGreenSmsHlrCheck } from '../server/greensms-api'
+import { getGreenSmsHlrStatus, readGreenSmsHlrCost, sendGreenSmsHlrCheck } from '../server/greensms-api'
 
 const REQUEST_ID = '12345678-1234-4234-8234-123456789012'
 
@@ -88,4 +88,12 @@ test('HLR status rejects malformed request ID before contacting provider', async
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test('HLR cost is recorded only when the provider explicitly returns amount and ISO currency', () => {
+  assert.deepEqual(readGreenSmsHlrCost({ cost: '1.25', currency: 'rub' }), { amountMinor: 125, currency: 'RUB' })
+  assert.deepEqual(readGreenSmsHlrCost({ price: 2, currency: 'EUR' }), { amountMinor: 200, currency: 'EUR' })
+  assert.equal(readGreenSmsHlrCost({ cost: 1.25 }), null)
+  assert.equal(readGreenSmsHlrCost({ cost: 'unknown', currency: 'RUB' }), null)
+  assert.equal(readGreenSmsHlrCost({ cost: -1, currency: 'RUB' }), null)
 })
