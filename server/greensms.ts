@@ -190,6 +190,7 @@ export function queueGreenSms(
       sender = channelSettings.whatsappSender
       queuedMessage = template
       channelOptions = { approvedTemplate: true }
+    }
     const now = Date.now()
     const result = sql.prepare(
       "INSERT OR IGNORE INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at,channel,channel_options) VALUES(?,?,?,?,?,?,?,?,'queued',0,?,?,?,?,?)",
