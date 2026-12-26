@@ -507,6 +507,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
       await current.getByText(value, { exact: true }).first().waitFor();
     }
 
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Viber' }).click();
     const form = current.getByTestId('greensms-admin-channel-test');
     await form.getByRole('heading', { name: 'Тестовая отправка Viber и WhatsApp' }).waitFor();
     const channel = form.getByTestId('greensms-admin-channel');
@@ -551,6 +552,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await sender.fill('79990001122');
     assert.equal(await send.isEnabled(), true, 'a valid WhatsApp sender and consent should enable the test action');
 
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'HLR' }).click();
     const hlrPanel = current.getByTestId('greensms-hlr-panel');
     await hlrPanel.getByRole('heading', { name: 'Проверка номеров HLR' }).waitFor();
     const hlrPhone = hlrPanel.getByTestId('greensms-hlr-phone');
@@ -563,6 +565,7 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await hlrPanel.getByText('79••••••22', { exact: true }).waitFor();
     await hlrPanel.getByText('Принят, ожидает результата', { exact: true }).waitFor();
 
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Call Password' }).click();
     const callPanel = current.getByTestId('greensms-call-panel');
     await callPanel.getByRole('heading', { name: 'Call Password и входящие звонки' }).waitFor();
     await callPanel.getByTestId('greensms-call-phone').fill('+79990001122');
