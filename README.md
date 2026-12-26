@@ -543,3 +543,5 @@ HLR предоставляет платную проверку номера, о�
 ## GreenSMS service pages and independent tabs
 
 Each supported GreenSMS service has its own workspace with independent **Overview**, **Operations**, **History**, and **Settings** tabs. Tab selection is retained separately for SMS, Viber, WhatsApp, Call Password, incoming calls, and HLR. SMS/Viber/WhatsApp history is filtered by channel; Call Password, incoming-call, and HLR history remains within the corresponding service. Shared Journal remains available for the full message history. Service settings expose only the relevant availability switch; shared API credentials and webhook configuration remain in global GreenSMS Settings. Switching tabs does not issue provider requests or trigger paid operations.
+
+GreenSMS service tabs (Overview, Operations, History, Settings) remain in one horizontal row on desktop and mobile. On narrow screens the tab strip scrolls horizontally rather than stacking into a vertical list.

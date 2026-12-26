@@ -513,6 +513,28 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Viber' }).click();
     const serviceTabs = current.getByTestId('greensms-service-tabs');
     assert.deepEqual(await serviceTabs.locator('button').allTextContents(), ['Обзор', 'Операции', 'История', 'Настройки']);
+    const assertHorizontalServiceTabs = async (width: number) => {
+      await current.setViewportSize({ width, height: 900 });
+      const layout = await serviceTabs.evaluate(element => {
+        const style = getComputedStyle(element);
+        const button = element.querySelector('button')!;
+        const buttonStyle = getComputedStyle(button);
+        return {
+          display: style.display, flexWrap: style.flexWrap, overflowX: style.overflowX,
+          buttonDisplay: buttonStyle.display, buttonFlex: buttonStyle.flex,
+          buttonWidth: button.getBoundingClientRect().width, navWidth: element.getBoundingClientRect().width,
+        };
+      });
+      assert.equal(layout.display, 'flex', 'service tabs must be a horizontal flex row');
+      assert.equal(layout.flexWrap, 'nowrap', 'service tabs must never wrap into a vertical list');
+      assert.equal(layout.overflowX, 'auto', 'narrow screens must scroll tabs horizontally');
+      assert.ok(['flex', 'inline-flex'].includes(layout.buttonDisplay), 'tab buttons must preserve their horizontal flex layout');
+      assert.match(layout.buttonFlex, /^0 0 auto/, 'tab buttons must keep their natural width');
+      assert.ok(layout.buttonWidth < layout.navWidth, 'tab buttons must not expand to full-width vertical rows');
+    };
+    await assertHorizontalServiceTabs(1280);
+    await assertHorizontalServiceTabs(390);
+    await current.setViewportSize({ width: 1280, height: 900 });
     assert.equal(await current.getByTestId('greensms-service-overview').isVisible(), true, 'each service opens its own overview first');
     await serviceTabs.getByRole('button', { name: 'Настройки' }).click();
     assert.equal(await current.getByTestId('greensms-service-settings').isVisible(), true, 'service settings must be an independent tab');

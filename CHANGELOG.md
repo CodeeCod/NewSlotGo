@@ -664,3 +664,9 @@
 - Kept each service's tab selection independent when switching between services.
 - Split channel operations from channel-specific history; retained the full shared Journal.
 - Added browser regression coverage for tab navigation, independent selection, service settings visibility, and HLR history.
+
+## 2026-12-27 — GreenSMS: горизонтальные вкладки сервисов
+
+- Исправлено применение общих desktop-стилей панели администратора к вкладкам сервиса: «Обзор», «Операции», «История» и «Настройки» теперь всегда отображаются горизонтально.
+- На узких экранах вкладки прокручиваются по горизонтали, не складываясь в вертикальный список.
+- Добавлена browser-регрессия computed layout для desktop и mobile; обновлена документация.

@@ -291,6 +291,9 @@
 .greenSmsServiceTabs button{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-height:35px;padding:8px 14px;border:1px solid transparent;border-radius:8px;background:#f6f5fb;color:var(--ink);font:inherit;font-size:13px;font-weight:650;white-space:nowrap;cursor:pointer}
 .greenSmsServiceTabs button[aria-pressed=true]{background:#eeebff;border-color:#d8d0ff;color:var(--blue)}
 .greenSmsServiceTabs button:hover,.greenSmsServiceTabs button:focus-visible{border-color:#d8d0ff;outline:none}
+/* Override the generic desktop admin nav grid: service tabs stay in one horizontal row at every viewport. */
+.adminLayout nav.greenSmsServiceTabs{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:flex-start;gap:6px;width:100%;height:auto;margin:0 0 14px;padding:7px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain}
+.adminLayout nav.greenSmsServiceTabs button{display:inline-flex;flex:0 0 auto;width:auto;height:auto;justify-content:center;gap:0;padding:8px 14px;border:1px solid transparent;border-radius:8px;white-space:nowrap}
 .greenSmsServiceOverview,.greenSmsServiceSettings{padding:16px;margin:0 0 16px;border:1px solid var(--line);border-radius:12px;background:#fff}
 .greenSmsServiceOverview>p:last-child,.greenSmsServiceSettings>p:last-child{margin-bottom:0;color:var(--muted);font-size:13px}
 .greenSmsServiceSettings{display:grid;gap:12px}
