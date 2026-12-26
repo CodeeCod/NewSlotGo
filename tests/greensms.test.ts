@@ -167,6 +167,24 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.processGreenSmsWebhook({ ...callback, uuid: 'unknown-request-id' }).matched, false)
     assert.equal(green.processGreenSmsWebhook({ type: 'unexpected', uuid: webhookRequestId, status: 'x', status_code: 1 }).reason, 'unsupported_event')
 
+    // A callback can finalize a message while the provider status poll is in flight.
+    // A stale "pending" poll response must not downgrade the terminal callback result.
+    const pollRaceRequestId = '42345678-1234-4234-8234-123456789012'
+    const pollRaceJob = db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,provider_request_id,created_at,updated_at,channel
+    ) VALUES(7,'platform','79990000004','Poll race','SlotGo','created','poll-race-test',?,'accepted',0,0,?,?,?,'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'), pollRaceRequestId, Date.now(), Date.now())
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      assert.equal(new URL(String(input)).pathname, '/sms/status')
+      green.processGreenSmsWebhook({
+        type: 'onSMSStatus', uuid: pollRaceRequestId, status: 'Delivery success', status_code: 1,
+      })
+      return new Response(JSON.stringify({ status_code: 0, status: 'pending' }), { status: 200 })
+    }) as typeof fetch
+    assert.equal(await green.processGreenSmsQueue(Date.now() + 61_000), 'polled')
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(pollRaceJob.lastInsertRowid)) as any).status, 'delivered')
+
     // A genuine late provider callback can settle an ambiguous send.
     const uncertainRequestId = '32345678-1234-1234-1234-123456789012'
     const uncertainJob = db.prepare(`INSERT INTO greensms_outbox(
