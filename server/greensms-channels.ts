@@ -24,7 +24,6 @@ function validateChannelMessage(input: GreenSmsChannelMessage) {
   if (input.channel === 'viber') {
     if (!input.recipientConsentConfirmed) throw new Error('Для отправки Viber необходимо подтверждённое согласие получателя.')
     if (input.message.length > 1000) throw new Error('Сообщение Viber не должно превышать 1000 символов.')
-    if (!input.sender.trim()) throw new Error('Для Viber необходимо указать согласованное имя отправителя.')
   } else {
     if (!input.sender || !PHONE.test(input.sender.replace(/\D/g, ''))) throw new Error('Для WhatsApp необходимо указать подключённый номер Business API.')
     if (!WHATSAPP_TEMPLATE.test(input.message.trim())) throw new Error('Первое сообщение WhatsApp должно содержать ID одобренного шаблона в формате @template.')
@@ -37,7 +36,7 @@ export async function sendGreenSmsChannelMessage(input: GreenSmsChannelMessage) 
   const { recipient, message } = validateChannelMessage(input)
   const params: Record<string, string | boolean> = { to: recipient, txt: message }
   if (input.sender) params.from = input.sender.trim()
-  if (input.tag) params.tag = input.tag.slice(0, 36)
+  if (input.tag && input.channel === 'whatsapp') params.tag = input.tag.slice(0, 36)
   if (input.channel === 'viber' && input.cascade) params.cascade = input.cascade
   const result = await greenSmsRequest(input.token, input.channel === 'viber' ? '/viber/send' : '/whatsapp/send', params, 'POST')
   const requestId = typeof result.request_id === 'string' ? result.request_id : ''
