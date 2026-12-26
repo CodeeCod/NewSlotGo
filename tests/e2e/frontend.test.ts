@@ -489,10 +489,9 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
       await greenSmsHeading.waitFor();
     }
     assert.equal(await current.locator('#greensms-analytics').count(), 1);
+    await sectionMenu.locator('button[data-section="analytics"]').click();
     assert.equal(await current.getByRole('heading', { name: 'Динамика по дням' }).count(), 1, 'analytics must expose the daily trend section');
     assert.equal(await current.locator('#greensms-history').count(), 1);
-
-    await sectionMenu.locator('button[data-section="analytics"]').click();
     const statementFile = current.getByTestId('greensms-statement-file');
     await statementFile.setInputFiles({
       name: 'greensms-detail.csv',
@@ -507,15 +506,22 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
       await current.getByText(value, { exact: true }).first().waitFor();
     }
 
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Viber' }).click();
+    const serviceTabs = current.getByTestId('greensms-service-tabs');
+    assert.deepEqual(await serviceTabs.locator('button').allTextContents(), ['Обзор', 'Операции', 'История', 'Настройки']);
+    assert.equal(await current.getByTestId('greensms-service-overview').isVisible(), true, 'each service opens its own overview first');
+    await serviceTabs.getByRole('button', { name: 'Настройки' }).click();
+    assert.equal(await current.getByTestId('greensms-service-settings').isVisible(), true, 'service settings must be an independent tab');
+    await serviceTabs.getByRole('button', { name: 'Операции' }).click();
     const form = current.getByTestId('greensms-admin-channel-test');
-    await form.getByRole('heading', { name: 'Тестовая отправка Viber и WhatsApp' }).waitFor();
-    const channel = form.getByTestId('greensms-admin-channel');
+    await form.getByRole('heading', { name: 'Отправка Viber' }).waitFor();
+    assert.equal(await form.isVisible(), true, 'the selected Viber workspace must be visible');
+    assert.equal(await current.getByTestId('greensms-hlr-panel').isVisible(), false, 'unselected HLR workspace must stay hidden');
     const recipient = form.getByTestId('greensms-admin-recipient');
     const sender = form.getByTestId('greensms-admin-sender');
     const message = form.getByTestId('greensms-admin-message');
     const consent = form.getByTestId('greensms-admin-consent');
     const send = form.getByTestId('greensms-admin-send');
-    await channel.waitFor();
     await recipient.waitFor();
     await sender.waitFor();
     await form.getByTestId('greensms-admin-cascade').waitFor();
@@ -523,7 +529,6 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await consent.waitFor();
     assert.equal(await send.isDisabled(), true, 'sending must require explicit consent confirmation');
 
-    await channel.selectOption('viber');
     await recipient.fill('+79990001122');
     await sender.fill('SlotGo Viber');
     await form.getByTestId('greensms-admin-cascade').selectOption('sms');
@@ -542,7 +547,13 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
       consentConfirmed: true,
     });
 
-    await channel.selectOption('whatsapp');
+    await serviceTabs.getByRole('button', { name: 'История' }).click();
+    assert.equal(await current.getByTestId('greensms-service-message-history').isVisible(), true, 'Viber history must be separated from its send form');
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'WhatsApp' }).click();
+    const whatsappTabs = current.getByTestId('greensms-service-tabs');
+    assert.equal(await current.getByTestId('greensms-service-overview').isVisible(), true, 'WhatsApp keeps its own tab selection');
+    await whatsappTabs.getByRole('button', { name: 'Операции' }).click();
+    await form.getByRole('heading', { name: 'Отправка WhatsApp' }).waitFor();
     await sender.fill('invalid-sender');
     await message.fill('@template: 123e4567-e89b-12d3-a456-426614174000 { }');
     assert.equal(await consent.isChecked(), false, 'consent confirmation must reset after a test send');
@@ -551,8 +562,13 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await sender.fill('79990001122');
     assert.equal(await send.isEnabled(), true, 'a valid WhatsApp sender and consent should enable the test action');
 
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'HLR' }).click();
+    const hlrTabs = current.getByTestId('greensms-service-tabs');
+    await hlrTabs.getByRole('button', { name: 'Операции' }).click();
     const hlrPanel = current.getByTestId('greensms-hlr-panel');
     await hlrPanel.getByRole('heading', { name: 'Проверка номеров HLR' }).waitFor();
+    assert.equal(await hlrPanel.isVisible(), true, 'the selected HLR workspace must be visible');
+    assert.equal(await form.isVisible(), false, 'the previous Viber workspace must be hidden');
     const hlrPhone = hlrPanel.getByTestId('greensms-hlr-phone');
     const hlrCheck = hlrPanel.getByTestId('greensms-hlr-check');
     await hlrPhone.fill('+79990001122');
@@ -560,21 +576,33 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await hlrCheck.click();
     await hlrPanel.getByRole('status').filter({ hasText: /HLR-запрос принят GreenSMS/i }).waitFor();
     assert.deepEqual(submittedHlr, { phone: '+79990001122' });
+    await hlrTabs.getByRole('button', { name: 'История' }).click();
+    assert.equal(await hlrPanel.isVisible(), true, 'HLR history is a dedicated tab');
     await hlrPanel.getByText('79••••••22', { exact: true }).waitFor();
     await hlrPanel.getByText('Принят, ожидает результата', { exact: true }).waitFor();
+    await hlrTabs.getByRole('button', { name: 'Настройки' }).click();
+    assert.equal(await current.getByTestId('greensms-service-settings').isVisible(), true);
 
-    const callPanel = current.getByTestId('greensms-call-panel');
-    await callPanel.getByRole('heading', { name: 'Call Password и входящие звонки' }).waitFor();
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Call Password' }).click();
+    await current.getByTestId('greensms-service-tabs').getByRole('button', { name: 'Операции' }).click();
+    const callPanel = current.locator('[data-testid="greensms-call-panel"]:visible');
+    await callPanel.locator('h3').filter({ hasText: /^Call Password$/ }).waitFor();
     await callPanel.getByTestId('greensms-call-phone').fill('+79990001122');
     const callPassword = callPanel.getByTestId('greensms-call-password');
     assert.equal(await callPassword.isEnabled(), true, 'Call Password requires its platform service toggle');
     await callPassword.click();
     await callPanel.getByRole('status').filter({ hasText: /Call Password принят GreenSMS/i }).waitFor();
     assert.deepEqual(submittedCallPassword, { phone: '+79990001122', language: 'ru' });
-    await callPanel.getByTestId('greensms-call-incoming').click();
-    await callPanel.getByRole('status').filter({ hasText: /позвонить на номер 74951234567/i }).waitFor();
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Входящие звонки' }).click();
+    await current.getByTestId('greensms-service-tabs').getByRole('button', { name: 'Операции' }).click();
+    const incomingPanel = current.locator('[data-testid="greensms-call-panel"]:visible');
+    await incomingPanel.getByRole('heading', { name: 'Входящие звонки' }).waitFor();
+    await incomingPanel.getByTestId('greensms-call-phone').fill('+79990001122');
+    await incomingPanel.getByTestId('greensms-call-incoming').click();
+    await incomingPanel.getByRole('status').filter({ hasText: /позвонить на номер 74951234567/i }).waitFor();
     assert.deepEqual(submittedIncomingCall, { phone: '+79990001122', tollFree: false });
-    await callPanel.getByText('74951234567', { exact: true }).waitFor();
+    await current.getByTestId('greensms-service-tabs').getByRole('button', { name: 'История' }).click();
+    await incomingPanel.getByText('74951234567', { exact: true }).waitFor();
     assert.deepEqual(diagnostics, []);
   } finally {
     await context.close();

@@ -564,3 +564,11 @@ The superadmin GreenSMS console supports paid HLR number checks through `POST /h
 ### Навигация GreenSMS
 
 В панели суперадминистратора общие разделы (обзор, расходы, журнал и настройки) отделены от горизонтальной навигации по отдельным сервисам. На мобильных устройствах список сервисов прокручивается по горизонтали. Перестройка интерфейса не меняет API-интеграции и правила учёта расходов.
+
+
+### GreenSMS admin workspaces
+
+The superadmin GreenSMS panel opens one focused workspace at a time: Overview, SMS, Viber, WhatsApp, Call Password/incoming calls, HLR, Expenses, Journal, or Settings. Service navigation switches the visible workspace instead of scrolling through one long combined page. Existing API operations, provider-cost rules, service availability toggles, and history data remain unchanged.
+## GreenSMS service pages and independent tabs
+
+Each supported GreenSMS service has its own workspace with independent **Overview**, **Operations**, **History**, and **Settings** tabs. Tab selection is retained separately for SMS, Viber, WhatsApp, Call Password, incoming calls, and HLR. SMS/Viber/WhatsApp history is filtered by channel; Call Password, incoming-call, and HLR history remains within the corresponding service. Shared Journal remains available for the full message history. Service settings expose only the relevant availability switch; shared API credentials and webhook configuration remain in global GreenSMS Settings. Switching tabs does not issue provider requests or trigger paid operations.

@@ -275,3 +275,25 @@
 @media(max-width:700px){.greenSmsServiceNav{margin:8px 0 12px;padding:7px}.greenSmsServiceNavLabel{font-size:10px}.greenSmsServiceNav button{min-height:36px;padding:8px 11px}}
 
 .greenSmsServiceNav button:disabled{opacity:.55;cursor:not-allowed;background:#f1f1f4;color:var(--muted)}
+
+
+/* GreenSMS admin: render one focused service workspace at a time. */
+.greenSmsAdminLayout [hidden]{display:none!important}
+.greenSmsServicePageHeader{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:4px 2px 12px;border-bottom:1px solid var(--line);margin:2px 0 14px}
+.greenSmsServicePageHeader h2{margin:0;font-size:21px}
+.greenSmsServicePageHeader p{margin:4px 0 0;color:var(--gray);font-size:13px}
+.greenSmsServiceNav button[aria-pressed=true]{background:#eeebff;border-color:#d8d0ff;color:var(--blue)}
+@media(max-width:700px){.greenSmsServicePageHeader{align-items:flex-start;flex-direction:column;gap:4px}.greenSmsServicePageHeader h2{font-size:19px}}
+
+
+/* GreenSMS service workspaces: independent, keyboard-accessible local tabs. */
+.greenSmsServiceTabs{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding:7px;margin:0 0 14px;background:#fff;border:1px solid var(--line);border-radius:11px;scrollbar-width:thin}
+.greenSmsServiceTabs button{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-height:35px;padding:8px 14px;border:1px solid transparent;border-radius:8px;background:#f6f5fb;color:var(--ink);font:inherit;font-size:13px;font-weight:650;white-space:nowrap;cursor:pointer}
+.greenSmsServiceTabs button[aria-pressed=true]{background:#eeebff;border-color:#d8d0ff;color:var(--blue)}
+.greenSmsServiceTabs button:hover,.greenSmsServiceTabs button:focus-visible{border-color:#d8d0ff;outline:none}
+.greenSmsServiceOverview,.greenSmsServiceSettings{padding:16px;margin:0 0 16px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.greenSmsServiceOverview>p:last-child,.greenSmsServiceSettings>p:last-child{margin-bottom:0;color:var(--muted);font-size:13px}
+.greenSmsServiceSettings{display:grid;gap:12px}
+.greenSmsServiceSettings h3{margin:0}
+.greenSmsServiceSettings label{display:flex;align-items:center;gap:9px}
+@media(max-width:700px){.greenSmsServiceTabs{margin-bottom:12px;padding:6px}.greenSmsServiceTabs button{min-height:38px;padding:9px 13px}}
