@@ -255,8 +255,12 @@ export async function processGreenSmsQueue(now = Date.now()) {
     const accepted = sql.prepare("SELECT * FROM greensms_outbox WHERE status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?) ORDER BY id LIMIT 1")
       .get(now - 60_000) as (GreenSmsOutboxRow & { provider_request_id: string }) | undefined
     if (accepted) {
-      sql.prepare('UPDATE greensms_outbox SET status_checked_at=?,updated_at=? WHERE id=?')
-        .run(now, now, accepted.id)
+      // Claim the polling slot atomically. Multiple Amvera instances may run the
+      // worker at once; only one may query a provider status for this message.
+      const pollClaim = sql.prepare(
+        "UPDATE greensms_outbox SET status_checked_at=?,updated_at=? WHERE id=? AND status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?)",
+      ).run(now, now, accepted.id, now - 60_000)
+      if (pollClaim.changes) {
       try {
         const token = decryptPlatformSecret(accepted.secret_snapshot)
         const channel = accepted.channel || 'sms'
@@ -272,7 +276,10 @@ export async function processGreenSmsQueue(now = Date.now()) {
           .run(mapped, detail, Date.now(), accepted.id)
         return 'polled' as const
       } catch {
+        // status_checked_at is the retry gate: a transient status API failure
+        // is retried after the normal polling interval, not on every worker tick.
         return 'poll_retry' as const
+      }
       }
     }
 
