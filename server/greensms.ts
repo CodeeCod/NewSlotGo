@@ -432,8 +432,16 @@ export async function processGreenSmsQueue(now = Date.now()) {
       .run(now, row.id, now)
     if (!claimed.changes) return 'busy' as const
     try {
-      const token = decryptPlatformSecret(row.secret_snapshot)
       const channel = row.channel || 'sms'
+      // Consent can be revoked after this job was queued or claimed by a worker.
+      // Re-check immediately before contacting the provider; never dispatch a
+      // Viber/WhatsApp message on a stale consent snapshot.
+      if (channel !== 'sms' && !hasChannelConsent(row.account, row.recipient, channel)) {
+        sql.prepare("UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE id=? AND status='sending'")
+          .run('Отправка отменена: согласие получателя отозвано до передачи провайдеру.', Date.now(), row.id)
+        return 'cancelled' as const
+      }
+      const token = decryptPlatformSecret(row.secret_snapshot)
       let requestId = ''
       let providerCostResult: Record<string, unknown> | null = null
       if (channel === 'sms') {
