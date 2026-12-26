@@ -386,9 +386,9 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await greenSmsHeading.waitFor();
     const accountInfo = current.getByTestId('greensms-admin-account-info');
     await accountInfo.getByText('Тариф и доступные услуги').waitFor();
-    await accountInfo.getByText('business', { exact: true }).waitFor();
+    await accountInfo.locator('pre').filter({ hasText: 'business' }).waitFor();
     await accountInfo.getByText('Состояние API GreenSMS').waitFor();
-    await accountInfo.getByText('ok', { exact: true }).waitFor();
+    await accountInfo.locator('pre').filter({ hasText: 'ok' }).waitFor();
     const balanceSummary = current.locator('#greensms-overview');
     await balanceSummary.waitFor({ state: 'attached' });
     assert.equal(await balanceSummary.count(), 1, 'the balance summary must be directly below the GreenSMS heading');
