@@ -157,13 +157,13 @@ if (!greenSmsOutboxColumns.some(column => column.name === 'channel_options')) {
   sql.exec("ALTER TABLE greensms_outbox ADD COLUMN channel_options TEXT NOT NULL DEFAULT '{}'")
 }
 
-sql.exec('CREATE TABLE IF NOT EXISTS greensms_cost_settings(
+sql.exec(`CREATE TABLE IF NOT EXISTS greensms_cost_settings(
   account INTEGER PRIMARY KEY,
   monthly_limit_minor INTEGER,
-  currency TEXT NOT NULL DEFAULT ''RUB'',
+  currency TEXT NOT NULL DEFAULT 'RUB',
   warning_percent INTEGER NOT NULL DEFAULT 80,
   updated_at INTEGER NOT NULL
-)')
+)`)
 const costColumns = sql.prepare('PRAGMA table_info(greensms_outbox)').all() as { name: string }[]
 if (!costColumns.some(column => column.name === 'provider_cost_minor')) sql.exec('ALTER TABLE greensms_outbox ADD COLUMN provider_cost_minor INTEGER')
 if (!costColumns.some(column => column.name === 'provider_cost_currency')) sql.exec('ALTER TABLE greensms_outbox ADD COLUMN provider_cost_currency TEXT')
@@ -314,6 +314,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
       const token = decryptPlatformSecret(row.secret_snapshot)
       const channel = row.channel || 'sms'
       let requestId = ''
+      let providerCostResult: Record<string, unknown> | null = null
       if (channel === 'sms') {
         const params: Record<string, string> = {
           to: row.recipient, txt: row.message,
@@ -321,6 +322,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
         }
         if (row.sender) params.from = row.sender
         const result = await greenSmsRequest(token, '/sms/send', params, 'POST')
+        providerCostResult = result
         requestId = typeof result.request_id === 'string' ? result.request_id : ''
       } else {
         const options = JSON.parse(row.channel_options || '{}') as { recipientConsentConfirmed?: boolean; cascade?: 'sms' | 'voice' }
@@ -337,7 +339,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
           .run('GreenSMS принял запрос без request_id; автоматическая повторная отправка запрещена.', Date.now(), row.id)
         return 'unknown' as const
       }
-      recordProviderCost(row.id, result as Record<string, unknown>)
+      if (providerCostResult) recordProviderCost(row.id, providerCostResult)
         sql.prepare("UPDATE greensms_outbox SET status='accepted',provider_request_id=?,error=NULL,updated_at=? WHERE id=?")
         .run(requestId, Date.now(), row.id)
       return 'accepted' as const
