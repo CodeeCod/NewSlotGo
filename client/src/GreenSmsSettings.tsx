@@ -467,6 +467,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
     <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy}/>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
+    <GreenSmsAdvancedAnalytics token={token}/> 
     <GreenSmsReliability token={token}/>
     <section className="greenSmsAnalytics">
       <h3>Расходы GreenSMS</h3>
