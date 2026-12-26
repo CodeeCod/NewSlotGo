@@ -556,16 +556,9 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   })
   app.get('/api/private/greensms/cost-settings', (_req, res) => {
     const account = Number(res.locals.id)
-    const row = sql.prepare('SELECT monthly_limit_minor,currency,warning_percent FROM greensms_cost_settings WHERE account=?').get(account) as any
-    const currency = row?.currency || 'RUB'
-    const monthStart = new Date()
-    monthStart.setUTCDate(1); monthStart.setUTCHours(0,0,0,0)
-    const spent = sql.prepare("SELECT COALESCE(SUM(provider_cost_minor),0) AS amount FROM greensms_outbox WHERE account=? AND provider_cost_currency=? AND provider_cost_minor IS NOT NULL AND created_at>=?")
-      .get(account, currency, monthStart.getTime()) as { amount: number }
-    const monthlyLimitMinor = row?.monthly_limit_minor ?? null
-    const monthSpentMinor = Number(spent?.amount || 0)
-    const usagePercent = monthlyLimitMinor && monthlyLimitMinor > 0 ? Math.round(monthSpentMinor / monthlyLimitMinor * 1000) / 10 : null
-    res.json({ monthlyLimitMinor, currency, warningPercent: row?.warning_percent ?? 80, monthSpentMinor, usagePercent, warningReached: usagePercent !== null && usagePercent >= (row?.warning_percent ?? 80), limitExceeded: usagePercent !== null && usagePercent >= 100 })
+    const status = getGreenSmsBudgetStatus(account)
+    const blockedMessages = sql.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE account=? AND status='budget_blocked'").get(account) as { count: number }
+    res.json({ ...status, budgetBlockedMessages: Number(blockedMessages?.count || 0) })
   })
   app.post('/api/private/greensms/cost-settings', (req, res) => {
     const parsed = z.object({ monthlyLimitMinor: z.number().int().min(0).max(100_000_000_000).nullable(), currency: z.string().regex(/^[A-Z]{3}$/), warningPercent: z.number().int().min(1).max(100) }).strict().safeParse(req.body)
