@@ -39,8 +39,9 @@ before(async () => {
       SLOTGO_DB: join(directory, 'frontend.sqlite'),
       ALLOW_REGISTRATION: 'true',
       SITE_NAME: 'SlotGo',
-      SUPERADMIN_LOGIN: '',
-      SUPERADMIN_PASSWORD: '',
+      SUPERADMIN_LOGIN: 'browser.admin@example.test',
+      SUPERADMIN_PASSWORD: 'Browser-admin-password-2026',
+      SUPERADMIN_URL: '/control.html',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -318,6 +319,87 @@ test('public help is comfortable on a phone-sized viewport and uses the landing 
     await current.getByRole('tab', { name: 'Кабинет сотрудника' }).click();
     await current.getByRole('heading', { name: 'Руководство сотрудника' }).waitFor();
     assert.equal(await current.getByRole('tab', { name: 'Кабинет сотрудника' }).isVisible(), true);
+    assert.deepEqual(diagnostics, []);
+  } finally {
+    await context.close();
+  }
+});
+
+
+test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp test form', async () => {
+  const context = await browser.newContext();
+  const current = await context.newPage();
+  const diagnostics: string[] = [];
+  let submitted: Record<string, unknown> | undefined;
+  current.on('pageerror', (error) => diagnostics.push('pageerror: ' + error.message));
+  current.on('console', (message) => { if (message.type() === 'error') diagnostics.push('console: ' + message.text()); });
+  await current.route('**/api/admin/greensms/channels', async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ viberEnabled: true, whatsappEnabled: true }) });
+    } else {
+      await route.continue();
+    }
+  });
+  await current.route('**/api/admin/greensms/test-channel-send', async (route) => {
+    submitted = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: 9876, recipient: '+79990001122', requestId: 'browser-mocked-provider-request' }),
+    });
+  });
+  try {
+    await current.goto(baseUrl + '/control.html', { waitUntil: 'networkidle' });
+    await current.getByRole('heading', { name: 'Суперадминистратор' }).waitFor();
+    await current.getByLabel('Логин или почта администратора').fill('browser.admin@example.test');
+    await current.getByLabel('Пароль').fill('Browser-admin-password-2026');
+    await current.getByRole('button', { name: 'Войти в панель' }).click();
+    await current.getByRole('heading', { name: 'Организации' }).waitFor();
+    await current.getByRole('button', { name: 'GreenSMS', exact: true }).click();
+
+    const form = current.getByTestId('greensms-admin-channel-test');
+    await form.getByRole('heading', { name: 'Тестовая отправка Viber и WhatsApp' }).waitFor();
+    const channel = form.getByTestId('greensms-admin-channel');
+    const recipient = form.getByTestId('greensms-admin-recipient');
+    const sender = form.getByTestId('greensms-admin-sender');
+    const message = form.getByTestId('greensms-admin-message');
+    const consent = form.getByTestId('greensms-admin-consent');
+    const send = form.getByTestId('greensms-admin-send');
+    await channel.waitFor();
+    await recipient.waitFor();
+    await sender.waitFor();
+    await form.getByTestId('greensms-admin-cascade').waitFor();
+    await message.waitFor();
+    await consent.waitFor();
+    assert.equal(await send.isDisabled(), true, 'sending must require explicit consent confirmation');
+
+    await channel.selectOption('viber');
+    await recipient.fill('+79990001122');
+    await sender.fill('SlotGo Viber');
+    await form.getByTestId('greensms-admin-cascade').selectOption('sms');
+    await message.fill('Viber browser regression test');
+    assert.equal(await send.isDisabled(), true, 'the Viber send button must remain disabled before consent');
+    await consent.check();
+    assert.equal(await send.isEnabled(), true);
+    await send.click();
+    await current.getByRole('status').filter({ hasText: /Тестовое VIBER принято GreenSMS/i }).waitFor();
+    assert.deepEqual(submitted, {
+      phone: '+79990001122',
+      channel: 'viber',
+      sender: 'SlotGo Viber',
+      message: 'Viber browser regression test',
+      cascade: 'sms',
+      consentConfirmed: true,
+    });
+
+    await channel.selectOption('whatsapp');
+    await sender.fill('invalid-sender');
+    await message.fill('@template: 123e4567-e89b-12d3-a456-426614174000 { }');
+    assert.equal(await consent.isChecked(), false, 'consent confirmation must reset after a test send');
+    await consent.check();
+    assert.equal(await send.isDisabled(), true, 'WhatsApp must reject an invalid Business API sender in the UI');
+    await sender.fill('79990001122');
+    assert.equal(await send.isEnabled(), true, 'a valid WhatsApp sender and consent should enable the test action');
     assert.deepEqual(diagnostics, []);
   } finally {
     await context.close();
