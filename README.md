@@ -550,3 +550,7 @@ Outbox использует уникальность `(account,event_type,event_
 Добавлен серверный адаптер HLR POST /hlr/send и GET /hlr/status с валидацией международного номера и UUID запроса. HLR-проверка потенциально платная: автоматические повторы не выполняются, неоднозначный ответ требует ручной сверки. Пользовательский интерфейс, журнал запросов и бюджетный учёт будут подключены отдельным следующим этапом после подтверждения схемы ответа и стоимости провайдера.
 
 - GreenSMS: сведения аккаунта отображаются в человекочитаемом виде; баланс и состояние API вынесены в карточки, тарифы операторов — в таблицу с поиском.
+
+### GreenSMS — HLR lookup
+
+The superadmin GreenSMS console supports paid HLR number checks through `POST /hlr/send` and retrieves accepted request results through `GET /hlr/status`. Requests are stored in a separate history with masked phone numbers, encrypted original numbers, provider request IDs, current statuses, raw provider response fields, and confirmed cost when the provider explicitly returns both amount and ISO currency. Unconfirmed prices are not estimated. HLR can be disabled independently in the GreenSMS service availability settings; disabling it blocks new checks and status polling without deleting history or recorded expenses.
