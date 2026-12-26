@@ -466,7 +466,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   })
 
   const whatsappTemplateSchema = z.string().trim().min(1).max(10000).regex(
-    /^@template:\\s*[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\s*\\{[\\s\\S]*\\}$/i,
+    /^@template:\s*[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\s*\{[\s\S]*\}$/i,
     'Укажите одобренный шаблон WhatsApp в формате @template.',
   )
   const channelSettingsSchema = z.object({
