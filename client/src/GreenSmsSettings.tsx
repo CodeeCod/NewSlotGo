@@ -354,6 +354,14 @@ function GreenSmsFinancialAnalytics({ token }: { token: string }) {
       {data.providerStatement.groups.length ? <div className="tableWrap"><table><thead><tr><th>Источник</th><th>Направление</th><th>Валюта</th><th>Операций</th><th>Сумма</th><th>Сопоставлено по request ID</th></tr></thead><tbody>
         {data.providerStatement.groups.map((row: any) => <tr key={row.source + row.direction + row.currency}><td>{row.source}</td><td>{row.direction === 'debit' ? 'Списание' : 'Зачисление / возврат'}</td><td>{row.currency}</td><td>{row.operations}</td><td>{money(row.amountMinor,row.currency)}</td><td>{row.matched}</td></tr>)}
       </tbody></table></div> : <p>Детализация не импортирована за выбранный период.</p>}
+      <h4>Детализация GreenSMS по дням</h4>
+      {data.providerStatement.daily.length ? <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Источник</th><th>Направление</th><th>Валюта</th><th>Операций</th><th>Сумма</th></tr></thead><tbody>
+        {data.providerStatement.daily.slice(-60).map((row: any) => <tr key={row.period + row.source + row.direction + row.currency}><td>{new Date(row.period + 'T00:00:00Z').toLocaleDateString('ru-RU')}</td><td>{row.source}</td><td>{row.direction === 'debit' ? 'Списание' : 'Зачисление / возврат'}</td><td>{row.currency}</td><td>{row.operations}</td><td>{money(row.amountMinor,row.currency)}</td></tr>)}
+      </tbody></table></div> : <p>Нет импортированных операций за выбранный период.</p>}
+      <h4>Детализация GreenSMS по месяцам</h4>
+      {data.providerStatement.monthly.length ? <div className="tableWrap"><table><thead><tr><th>Месяц</th><th>Источник</th><th>Направление</th><th>Валюта</th><th>Операций</th><th>Сумма</th></tr></thead><tbody>
+        {data.providerStatement.monthly.map((row: any) => <tr key={row.period + row.source + row.direction + row.currency}><td>{row.period}</td><td>{row.source}</td><td>{row.direction === 'debit' ? 'Списание' : 'Зачисление / возврат'}</td><td>{row.currency}</td><td>{row.operations}</td><td>{money(row.amountMinor,row.currency)}</td></tr>)}
+      </tbody></table></div> : <p>Нет импортированных операций за выбранный период.</p>}
       <p><small>{data.providerStatement.note} {data.notes.averages} Успешные и неуспешные операции классифицируются по финальному статусу; остальные остаются отдельной категорией.</small></p>
     </> : <p>Нет данных для отображения.</p>}
   </section>
