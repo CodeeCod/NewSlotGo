@@ -203,6 +203,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal((db.prepare("SELECT status FROM greensms_outbox WHERE event_key LIKE 'appointment-103-%'").get() as any).status, 'cancelled')
 
 
+    db.prepare("UPDATE greensms_organization_settings SET mode='organization',secret=? WHERE account=7")
+      .run(secrets.encryptPlatformSecret('organization-secret'))
     db.prepare(`INSERT INTO greensms_channel_settings(account,preferred_channel,viber_sender,viber_cascade,whatsapp_sender,whatsapp_templates,updated_at)
       VALUES(7,'viber','SlotGo Viber','voice','', '{}',?)`).run(Date.now())
     assert.equal(green.queueGreenSms(7, 'created', 'booking-viber-no-consent', '79990000000', 'Напоминание Viber'), false)
