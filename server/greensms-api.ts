@@ -79,6 +79,15 @@ const GREEN_SMS_REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-
  * ambiguous timeout automatically, because the provider may already have
  * accepted and charged the lookup.
  */
+export function readGreenSmsHlrCost(result: Record<string, unknown>) {
+  const rawAmount = result.cost ?? result.price
+  const currency = typeof result.currency === 'string' ? result.currency.trim().toUpperCase() : ''
+  if ((typeof rawAmount !== 'number' && typeof rawAmount !== 'string') || !currency || !/^[A-Z]{3}$/.test(currency)) return null
+  const amount = Number(rawAmount)
+  if (!Number.isFinite(amount) || amount < 0 || amount > 1_000_000_000) return null
+  return { amountMinor: Math.round(amount * 100), currency }
+}
+
 export async function sendGreenSmsHlrCheck(token: string, phoneInput: string) {
   const phone = phoneInput.replace(/\D/g, '')
   if (!GREEN_SMS_PHONE_PATTERN.test(phone)) {
