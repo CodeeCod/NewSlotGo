@@ -39,6 +39,7 @@ GreenSMS аналитика учитывает только стоимость, 
 - [Руководство сотрудника](docs/USER-GUIDE-EMPLOYEE.md)
 - [Настройка почты SMTP и Haskimail API](docs/HASKIMAIL.md)
 - [Интеграция GreenSMS](docs/GREENSMS.md)
+- [Матрица покрытия GreenSMS API](docs/GREENSMS-API-COVERAGE.md)
 - [Подключение Яндекс Вебмастера](docs/YANDEX-WEBMASTER.md)
 - [Интерактивная справка](https://slotgo.ru/help) — доступна без авторизации.
 
