@@ -314,32 +314,32 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <button className="primary wide" disabled={busy} onClick={() => action('save')}>{busy ? 'Выполняется…' : 'Сохранить настройки'}</button>
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
       <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/>
-      <section className="greenSmsTest" aria-labelledby="admin-greensms-channel-test">
+      <section className="greenSmsTest" aria-labelledby="admin-greensms-channel-test" data-testid="greensms-admin-channel-test">
         <h3 id="admin-greensms-channel-test">Тестовая отправка Viber и WhatsApp</h3>
         <p>Сообщение отправляется реально и оплачивается с общего аккаунта GreenSMS SlotGo. Оно попадёт в общую историю и статистику расходов как платформенный тест. Перед отправкой убедитесь, что получатель заранее дал согласие.</p>
         <label>Канал тестирования
-          <select value={testChannel} onChange={e => setTestChannel(e.target.value as 'viber' | 'whatsapp')}>
+          <select data-testid="greensms-admin-channel" value={testChannel} onChange={e => setTestChannel(e.target.value as 'viber' | 'whatsapp')}>
             <option value="viber" disabled={!channelAvailability.viberEnabled}>Viber{channelAvailability.viberEnabled ? '' : ' — сначала включите канал ниже'}</option>
             <option value="whatsapp" disabled={!channelAvailability.whatsappEnabled}>WhatsApp{channelAvailability.whatsappEnabled ? '' : ' — сначала включите канал ниже'}</option>
           </select>
         </label>
         <label>Номер получателя
-          <input type="tel" inputMode="tel" autoComplete="tel" value={testPhone} onChange={e => setTestPhone(e.target.value)} placeholder="+7 999 000-00-00" maxLength={30}/>
+          <input data-testid="greensms-admin-recipient" type="tel" inputMode="tel" autoComplete="tel" value={testPhone} onChange={e => setTestPhone(e.target.value)} placeholder="+7 999 000-00-00" maxLength={30}/>
         </label>
         <label>{testChannel === 'whatsapp' ? 'Номер WhatsApp Business API' : 'Имя отправителя Viber'}
-          <input value={testChannelSender} onChange={e => setTestChannelSender(e.target.value)} maxLength={80} placeholder={testChannel === 'whatsapp' ? '79990000000' : 'Согласованное имя отправителя Viber'}/>
+          <input data-testid="greensms-admin-sender" value={testChannelSender} onChange={e => setTestChannelSender(e.target.value)} maxLength={80} placeholder={testChannel === 'whatsapp' ? '79990000000' : 'Согласованное имя отправителя Viber'}/>
         </label>
         {testChannel === 'viber' && <label>Резервный канал при недоставке
-          <select value={testChannelCascade} onChange={e => setTestChannelCascade(e.target.value as '' | 'sms' | 'voice')}>
+          <select data-testid="greensms-admin-cascade" value={testChannelCascade} onChange={e => setTestChannelCascade(e.target.value as '' | 'sms' | 'voice')}>
             <option value="">Не использовать</option><option value="sms">SMS</option><option value="voice">Голосовой вызов</option>
           </select>
         </label>}
         <label>{testChannel === 'whatsapp' ? 'Одобренный шаблон WhatsApp' : 'Текст сообщения Viber'}
-          <textarea rows={4} maxLength={testChannel === 'viber' ? 1000 : 10000} value={testChannelMessage} onChange={e => setTestChannelMessage(e.target.value)} placeholder={testChannel === 'whatsapp' ? '@template: UUID { [[variable1]]; [[variable2]] }' : 'Тестовое сообщение SlotGo'}/>
+          <textarea data-testid="greensms-admin-message" rows={4} maxLength={testChannel === 'viber' ? 1000 : 10000} value={testChannelMessage} onChange={e => setTestChannelMessage(e.target.value)} placeholder={testChannel === 'whatsapp' ? '@template: UUID { [[variable1]]; [[variable2]] }' : 'Тестовое сообщение SlotGo'}/>
         </label>
         {testChannel === 'whatsapp' && <p>Вставьте точный текст шаблона, предварительно одобренного в GreenSMS, включая префикс @template и UUID.</p>}
-        <label><input type="checkbox" checked={testConsentConfirmed} onChange={e => setTestConsentConfirmed(e.target.checked)}/> Подтверждаю, что получатель заранее согласился получать сообщения по выбранному каналу.</label>
-        <button type="button" className="primary wide" disabled={busy || !testPhone.trim() || !testChannelMessage.trim() || !testConsentConfirmed || (testChannel === 'whatsapp' && !/^\d{11,14}$/.test(testChannelSender.replace(/\D/g, ''))) || (testChannel === 'viber' && !channelAvailability.viberEnabled) || (testChannel === 'whatsapp' && !channelAvailability.whatsappEnabled)} onClick={testChannelSend}>
+        <label><input data-testid="greensms-admin-consent" type="checkbox" checked={testConsentConfirmed} onChange={e => setTestConsentConfirmed(e.target.checked)}/> Подтверждаю, что получатель заранее согласился получать сообщения по выбранному каналу.</label>
+        <button data-testid="greensms-admin-send" type="button" className="primary wide" disabled={busy || !testPhone.trim() || !testChannelMessage.trim() || !testConsentConfirmed || (testChannel === 'whatsapp' && !/^\d{11,14}$/.test(testChannelSender.replace(/\D/g, ''))) || (testChannel === 'viber' && !channelAvailability.viberEnabled) || (testChannel === 'whatsapp' && !channelAvailability.whatsappEnabled)} onClick={testChannelSend}>
           {busy ? 'Отправка…' : 'Отправить тестовое ' + testChannel.toUpperCase()}
         </button>
       </section>
