@@ -340,7 +340,7 @@ function GreenSmsHlrPanel({ token, enabled }: { token: string; enabled: boolean 
           <td>{row.status === 'accepted' ? 'Принят, ожидает результата' : row.status === 'pending' ? 'Результат ещё готовится' : row.status === 'completed' ? 'Завершён' : row.status === 'unknown' ? 'Требует сверки' : row.status === 'failed' ? 'Ошибка' : row.status}</td>
           <td>{detailKeys.length ? <details><summary>Показать {detailKeys.length} полей</summary><dl>{detailKeys.map(key => <div key={key}><dt>{labels[key] || key}</dt><dd>{typeof result[key] === 'object' ? JSON.stringify(result[key]) : String(result[key] ?? '—')}</dd></div>)}</dl></details> : row.error || 'Ожидает результата'}</td>
           <td>{row.provider_cost_minor === null ? 'Не подтверждена' : (row.provider_cost_minor / 100).toFixed(2) + ' ' + row.provider_cost_currency}</td>
-          <td>{row.provider_request_id && ['accepted','pending','unknown'].includes(row.status) ? <button type="button" className="border" disabled={busy || !enabled} onClick={() => refreshStatus(row)}>Обновить статус</button> : '—'}</td>
+          <td>{row.provider_request_id && ['accepted','pending','unknown'].includes(row.status) ? <button type="button" className="border" disabled={busy} onClick={() => refreshStatus(row)}>Обновить статус</button> : '—'}</td>
         </tr>
       })}
     </tbody></table></div> : <p>HLR-запросов пока нет.</p>}
