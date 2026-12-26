@@ -507,6 +507,13 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
       green.sendGreenSmsChannelTest('organization-secret', 'viber', 'SlotGo Viber', '79990000008', 'Платный тест Viber', 8, 'organization'),
       (error: Error & { httpStatus?: number }) => error.httpStatus === 409 && /месячного лимита/.test(error.message),
     )
+    await assert.rejects(
+      green.sendGreenSmsChannelTest(
+        'organization-secret', 'whatsapp', '79991112233', '79990000008',
+        '@template: 2265f0d8-1481-4fb5-a236-55aa63cd4ac1 { [[client]]; [[date]] }', 8, 'organization',
+      ),
+      (error: Error & { httpStatus?: number }) => error.httpStatus === 409 && /месячного лимита/.test(error.message),
+    )
     assert.equal(blockedTestFetchCount, 0)
     assert.equal((db.prepare("SELECT COUNT(*) AS count FROM greensms_outbox WHERE account=8 AND event_type='test'").get() as any).count, testRowsBeforeBudgetBlock)
     assert.equal(await green.processGreenSmsQueue(Date.now() + 2000), 'budget_blocked')
