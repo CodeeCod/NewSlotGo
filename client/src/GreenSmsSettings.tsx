@@ -275,7 +275,6 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
       <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/>
       <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
-    <GreenSmsAdvancedAnalytics token={token}/>
       <GreenSmsAdvancedAnalytics token={token} admin/>
       <GreenSmsReliability token={token} admin/>
       <section className="greenSmsAnalytics">
