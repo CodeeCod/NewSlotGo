@@ -89,7 +89,7 @@ export async function greenSmsRequest(
 }
 
 export async function checkGreenSmsAccount(token: string) {
-  const result = await greenSmsRequest(token, '/account/balance')
+  const result = await greenSmsRequest(token, '/account/balance', {}, 'GET')
   return {
     balance: typeof result.balance === 'number' || typeof result.balance === 'string'
       ? String(result.balance)
