@@ -91,6 +91,7 @@ function GreenSmsAccountOverview({ token, admin = false }: { token: string; admi
   const [data, setData] = useState<any>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [tariffSearch, setTariffSearch] = useState('')
   async function refresh() {
     setBusy(true); setError('')
     try { setData(await request((admin ? 'admin' : 'private') + '/greensms/account-info', token)) }
@@ -98,26 +99,71 @@ function GreenSmsAccountOverview({ token, admin = false }: { token: string; admi
     finally { setBusy(false) }
   }
   useEffect(() => { void refresh() }, [token, admin])
-  const sections = [
-    ['balance', 'Баланс аккаунта'],
-    ['tariff', 'Тариф и доступные услуги'],
-    ['serviceStatus', 'Состояние API GreenSMS'],
+  const balance = data?.balance?.data || {}
+  const tariffData = data?.tariff?.data || {}
+  const tariffRows: any[] = Array.isArray(tariffData.tariff) ? tariffData.tariff : Array.isArray(tariffData) ? tariffData : []
+  const filteredTariffRows = tariffRows.filter(row => [
+    row.country_name, row.country_code, row.operator_name, row.mcc, row.mnc,
+  ].some(value => String(value ?? '').toLocaleLowerCase('ru').includes(tariffSearch.trim().toLocaleLowerCase('ru'))))
+  const priceColumns = [
+    ['price_sms', 'SMS'], ['price_sms_template', 'SMS по шаблону'],
+    ['price_call', 'Звонок'], ['price_call_receive', 'Входящий звонок'],
+    ['price_voice', 'Голос'], ['price_simpush', 'SIMPush'], ['price_telegram', 'Telegram'],
   ] as const
+  const formatPrice = (value: unknown) => value === null || value === undefined || value === '' ? '—' : String(value)
+  const serviceStatus = data?.serviceStatus?.data || {}
+  const statusValue = serviceStatus.status ?? serviceStatus.general_status ?? serviceStatus.result
   return <section className="greenSmsAnalytics" aria-live="polite" data-testid={admin ? 'greensms-admin-account-info' : 'greensms-owner-account-info'}>
     <h3>Сведения аккаунта GreenSMS</h3>
-    <p>Дополнительно запрашиваются account.tariff и general.status. Ошибка одного метода не скрывает результаты остальных.</p>
+    <p>Баланс, тарифы операторов и доступность API загружаются независимо друг от друга.</p>
     <button type="button" className="border" disabled={busy} onClick={refresh}>{busy ? 'Проверка…' : 'Обновить сведения аккаунта'}</button>
     {error && <p role="alert">{error}</p>}
-    {data && sections.map(([key, label]) => <div key={key}>
-      <h4>{label}</h4>
-      {data[key]?.ok
-        ? <pre className="greenSmsApiResponse">{JSON.stringify(data[key].data, null, 2)}</pre>
-        : <p role="status">{data[key]?.error || 'Нет данных от GreenSMS.'}</p>}
-    </div>)}
+    {data && <>
+      <div className="greenSmsAccountDetails">
+        <section className="greenSmsAccountCard" data-testid="greensms-account-balance">
+          <span>Баланс аккаунта</span>
+          {data.balance?.ok
+            ? <strong>{balance.balance ?? '—'}{balance.currency ? ' ' + balance.currency : ''}</strong>
+            : <p role="status">{data.balance?.error || 'Баланс недоступен.'}</p>}
+        </section>
+        <section className="greenSmsAccountCard" data-testid="greensms-account-api-status">
+          <span>Состояние API GreenSMS</span>
+          {data.serviceStatus?.ok
+            ? <strong className={String(statusValue ?? '').toLowerCase() === 'ok' ? 'isAvailable' : ''}>{statusValue === undefined ? 'Ответ получен' : String(statusValue)}</strong>
+            : <p role="status">{data.serviceStatus?.error || 'Статус API недоступен.'}</p>}
+        </section>
+      </div>
+      <div className="greenSmsTariffSection" data-testid="greensms-account-tariff">
+        <div className="settingsHeading">
+          <div><h4>Тариф и доступные услуги</h4><p>{tariffRows.length ? 'Тарифы по странам и мобильным операторам.' : 'Сведения о тарифе и услугах аккаунта.'}</p></div>
+          {tariffRows.length > 0 && <strong>{filteredTariffRows.length.toLocaleString('ru-RU')} из {tariffRows.length.toLocaleString('ru-RU')}</strong>}
+        </div>
+        {!data.tariff?.ok
+          ? <p role="status">{data.tariff?.error || 'Тарифы недоступны.'}</p>
+          : tariffRows.length > 0 ? <>
+            <label className="greenSmsTariffSearch">Поиск по стране, оператору или MCC/MNC
+              <input type="search" value={tariffSearch} onChange={event => setTariffSearch(event.target.value)} placeholder="Например, Belarus или MTS" aria-label="Поиск по стране, оператору или MCC/MNC"/>
+            </label>
+            <div className="tableWrap greenSmsTariffTableWrap">
+              <table className="greenSmsTariffTable" data-testid="greensms-tariff-table">
+                <thead><tr><th>Страна</th><th>Код</th><th>Оператор</th><th>MCC</th><th>MNC</th>{priceColumns.map(([key,label]) => <th key={key}>{label}</th>)}</tr></thead>
+                <tbody>{filteredTariffRows.map((row,index) => <tr key={String(row.country_code)+'-'+String(row.mcc)+'-'+String(row.mnc)+'-'+index}>
+                  <td>{row.country_name || '—'}</td><td>{row.country_code || '—'}</td><td>{row.operator_name || '—'}</td><td>{row.mcc ?? '—'}</td><td>{row.mnc ?? '—'}</td>
+                  {priceColumns.map(([key]) => <td key={key}>{formatPrice(row[key])}</td>)}
+                </tr>)}</tbody>
+              </table>
+              {filteredTariffRows.length === 0 && <p role="status">По вашему запросу тарифы не найдены.</p>}
+            </div>
+          </> : <div className="greenSmsTariffSummary">
+            {tariffData.tariff !== undefined && typeof tariffData.tariff !== 'object' && <p><b>Тариф:</b> {String(tariffData.tariff)}</p>}
+            {Array.isArray(tariffData.services) && <p><b>Услуги:</b> {tariffData.services.map(String).join(', ') || 'Не указаны'}</p>}
+            {!Array.isArray(tariffData.services) && tariffData.tariff === undefined && <p>Ответ по тарифам получен, но список услуг пуст.</p>}
+          </div>}
+      </div>
+    </>}
     {data?.checkedAt && <small>Проверено: {new Date(data.checkedAt).toLocaleString('ru-RU')}</small>}
   </section>
 }
-
 function GreenSmsAnalytics({ data, days, onDaysChange }: {
   data: any
   days: 7 | 30 | 90

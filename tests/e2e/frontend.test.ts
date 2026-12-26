@@ -338,7 +338,11 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       checkedAt: '2026-12-26T18:00:00.000Z',
       balance: { ok: true, data: { balance: '125.50', currency: 'RUB' } },
-      tariff: { ok: true, data: { tariff: 'business', services: ['sms', 'viber'] } },
+      tariff: { ok: true, data: { tariff: [
+        { country_name: 'Belarus', country_code: 'BY', operator_name: 'MTS', mcc: 257, mnc: 2, price_sms: '25.00', price_sms_template: '5.00', price_call: '1.50', price_call_receive: '0.75', price_voice: '3.0', price_simpush: '2.5', price_telegram: '1.6' },
+        { country_name: 'Belarus', country_code: 'BY', operator_name: 'A1', mcc: 257, mnc: 1, price_sms: '25.00', price_sms_template: '5.00', price_call: '1.50', price_call_receive: '0.75', price_voice: '3.0', price_simpush: '2.5', price_telegram: '1.6' },
+        { country_name: 'Armenia', country_code: 'AM', operator_name: 'Ucom', mcc: 283, mnc: 10, price_sms: '25.00', price_sms_template: '25.00', price_call: '1.50', price_call_receive: '0.75', price_voice: '3.0', price_simpush: '2.5', price_telegram: '1.6' },
+      ] } },
       serviceStatus: { ok: true, data: { status: 'ok' } },
     }) });
   });
@@ -386,9 +390,16 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await greenSmsHeading.waitFor();
     const accountInfo = current.getByTestId('greensms-admin-account-info');
     await accountInfo.getByText('Тариф и доступные услуги').waitFor();
-    await accountInfo.locator('pre').filter({ hasText: 'business' }).waitFor();
-    await accountInfo.getByText('Состояние API GreenSMS').waitFor();
-    await accountInfo.locator('pre').filter({ hasText: 'ok' }).waitFor();
+    await accountInfo.getByTestId('greensms-account-balance').getByText('125.50 RUB').waitFor();
+    const tariffTable = accountInfo.getByTestId('greensms-tariff-table');
+    await tariffTable.getByText('MTS', { exact: true }).waitFor();
+    await tariffTable.getByText('25.00', { exact: true }).first().waitFor();
+    assert.equal(await tariffTable.locator('tbody tr').count(), 3);
+    await accountInfo.getByRole('searchbox', { name: 'Поиск по стране, оператору или MCC/MNC' }).fill('MTS');
+    assert.equal(await tariffTable.locator('tbody tr').count(), 1, 'tariff search must filter operator rows');
+    await tariffTable.getByText('MTS', { exact: true }).waitFor();
+    await accountInfo.getByTestId('greensms-account-api-status').getByText('ok', { exact: true }).waitFor();
+    assert.equal(await accountInfo.locator('pre.greenSmsApiResponse').count(), 0, 'raw provider JSON must not be shown');
     const balanceSummary = current.locator('#greensms-overview');
     await balanceSummary.waitFor({ state: 'attached' });
     assert.equal(await balanceSummary.count(), 1, 'the balance summary must be directly below the GreenSMS heading');
