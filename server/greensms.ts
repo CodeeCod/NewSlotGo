@@ -403,7 +403,9 @@ export async function processGreenSmsQueue(now = Date.now()) {
         const detail = mapped === 'undelivered' || mapped === 'failed'
           ? (typeof status.status === 'string' ? status.status.slice(0, 180) : null)
           : null
-        sql.prepare('UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=?')
+        // A webhook may finalize this message while the status request is in flight.
+        // Never let a stale polling response overwrite that terminal callback state.
+        sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='accepted'")
           .run(mapped, detail, Date.now(), accepted.id)
         return 'polled' as const
       } catch {
