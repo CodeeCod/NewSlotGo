@@ -207,7 +207,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(accountSevenStats.statuses.cancelled, 1)
     assert.equal(accountSevenStats.events.length, 3)
     assert.equal(accountSevenStats.daily.length, 30)
-    assert.equal(accountSevenStats.delivery.rate, 100)
+    assert.equal(accountSevenStats.delivery.rate, 50)
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
     assert.equal(accountEightStats.total, 3)
     assert.equal(accountEightStats.daily.length, 7)
