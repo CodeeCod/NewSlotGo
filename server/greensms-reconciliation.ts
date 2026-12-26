@@ -89,12 +89,12 @@ export function parseGreenSmsStatementCsv(input: string): GreenSmsStatementOpera
   const rows = parseCsvRows(input)
   if (rows.length < 2) throw new Error('В CSV нет строк операций.')
   const normalizeHeader = (value: string) => value
-    .replace(/^\\uFEFF/, '')
+    .replace(/^\uFEFF/, '')
     .normalize('NFKC')
     .trim()
     .toLocaleLowerCase('ru-RU')
     .replace(/[ё]/g, 'е')
-    .replace(/[\\s_№#().:/\\-]+/g, '')
+    .replace(/[\s_№#().:/-]+/g, '')
   const headers = rows[0].map(normalizeHeader)
   const find = (...names: string[]) => {
     const aliases = new Set(names.map(normalizeHeader))
@@ -107,7 +107,19 @@ export function parseGreenSmsStatementCsv(input: string): GreenSmsStatementOpera
   const currencyIndex = find('currency', 'валюта')
   const requestIndex = find('request_id', 'message_id', 'uuid', 'id сообщения')
   const descriptionIndex = find('description', 'comment', 'описание', 'комментарий')
-  const normalizedHeaders = headers
+  const findHeader = find
+  const smsHeaderAliases = ['телефон', 'номер телефона', 'номер', 'номер получателя', 'phone', 'recipient']
+  const statusHeaderAliases = ['статус', 'статус отправки', 'status']
+  const senderHeaderAliases = ['отправитель', 'имя отправителя', 'sender']
+  const smsCountHeaderAliases = ['sms', 'количество sms', 'sms count']
+  const priceHeaderAliases = ['цена', 'стоимость', 'сумма', 'price', 'amount']
+  const greensmsSmsExport = [
+    smsHeaderAliases.some(name => headers.includes(normalizeHeader(name))),
+    statusHeaderAliases.some(name => headers.includes(normalizeHeader(name))),
+    senderHeaderAliases.some(name => headers.includes(normalizeHeader(name))),
+    smsCountHeaderAliases.some(name => headers.includes(normalizeHeader(name))),
+    priceHeaderAliases.some(name => headers.includes(normalizeHeader(name))),
+  ].every(Boolean)
   if (greensmsSmsExport) {
     // GreenSMS keeps a stable 11-column order. Prefer named headers, but retain
     // positional fallbacks for provider exports whose localized captions vary.
