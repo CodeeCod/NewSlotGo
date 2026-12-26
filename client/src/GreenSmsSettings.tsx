@@ -100,7 +100,7 @@ function GreenSmsAnalytics({ data, days, onDaysChange }: {
     </tbody></table></div> : <p>За этот период сообщений нет.</p>}
     <h4>По каналам</h4>
     {data.channels?.length ? <div className="tableWrap"><table><thead><tr><th>Канал</th><th>Всего</th><th>Доставлено</th><th>Ошибки</th></tr></thead><tbody>
-      {data.channels.map((row: any) => <tr key={row.channel}><td>{row.channel === 'sms' ? 'SMS' : row.channel === 'viber' ? 'Viber' : row.channel === 'whatsapp' ? 'WhatsApp' : row.channel === 'vk' ? 'ВКонтакте' : row.channel}</td><td>{row.total}</td><td>{row.delivered}</td><td>{row.failed}</td></tr>)}
+      {data.channels.map((row: any) => <tr key={row.channel}><td>{row.channel === 'sms' ? 'SMS' : row.channel === 'viber' ? 'Viber' : row.channel === 'whatsapp' ? 'WhatsApp' : row.channel}</td><td>{row.total}</td><td>{row.delivered}</td><td>{row.failed}</td></tr>)}
     </tbody></table></div> : <p>За этот период сообщений нет.</p>}
     <h4>Динамика по дням</h4>
     <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Всего</th><th>Доставлено</th><th>Ошибки</th></tr></thead><tbody>
@@ -117,7 +117,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [apiToken, setApiToken] = useState('')
   const [sender, setSender] = useState('')
   const [enabled, setEnabled] = useState(false)
-  const [channelAvailability, setChannelAvailability] = useState({ viberEnabled: false, whatsappEnabled: false, vkEnabled: false })
+  const [channelAvailability, setChannelAvailability] = useState({ viberEnabled: false, whatsappEnabled: false })
   const [testPhone, setTestPhone] = useState('')
   const [testMessage, setTestMessage] = useState('Проверка связи SlotGo. Это тестовое SMS.')
   const [busy, setBusy] = useState(false)
@@ -149,7 +149,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
     setBusy(true); setError(''); setNotice('')
     try {
       const result = await request('admin/greensms/channels', token, channelAvailability)
-      setChannelAvailability({ viberEnabled: result.viberEnabled, whatsappEnabled: result.whatsappEnabled, vkEnabled: result.vkEnabled })
+      setChannelAvailability({ viberEnabled: result.viberEnabled, whatsappEnabled: result.whatsappEnabled })
       setNotice('Доступность каналов общего аккаунта обновлена.')
     } catch (e: any) { setError(e.message || 'Не удалось сохранить доступность каналов.') }
     finally { setBusy(false) }
@@ -168,15 +168,14 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/>
       <GreenSmsAnalytics data={analytics} days={days} onDaysChange={setDays}/>
       <h3>Последние сообщения</h3>
-      {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel === 'vk' ? 'ВКонтакте' : row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
+      {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type}</td><td>{row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     </div>
     <div>
       <h2>Каналы общего аккаунта</h2>
-      <p>Разрешите организациям использовать Viber, WhatsApp и VK при оплате из общего аккаунта SlotGo. У организации должны быть настроены соответствующие отправители, согласия клиентов и одобренные шаблоны там, где они требуются.</p>
+      <p>Разрешите организациям использовать Viber и WhatsApp при оплате из общего аккаунта SlotGo. У организации должны быть настроены соответствующие отправители, согласия клиентов и одобренные шаблоны там, где они требуются.</p>
       <label><input type="checkbox" checked={channelAvailability.viberEnabled} onChange={e => setChannelAvailability(old => ({ ...old, viberEnabled: e.target.checked }))}/> Разрешить Viber для общего аккаунта</label>
       <label><input type="checkbox" checked={channelAvailability.whatsappEnabled} onChange={e => setChannelAvailability(old => ({ ...old, whatsappEnabled: e.target.checked }))}/> Разрешить WhatsApp для общего аккаунта</label>
-      <label><input type="checkbox" checked={channelAvailability.vkEnabled} onChange={e => setChannelAvailability(old => ({ ...old, vkEnabled: e.target.checked }))}/> Разрешить VK для общего аккаунта</label>
       <button type="button" className="border wide" disabled={busy} onClick={saveChannelAvailability}>Сохранить доступность каналов</button>
       <h2>Гибридная модель</h2>
       <p>Организации могут использовать общий аккаунт SlotGo или подключить собственный GreenSMS. Отключение общего аккаунта не переводит организации на чужой источник оплаты.</p>
@@ -194,7 +193,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
   const [mode, setMode] = useState<'platform' | 'organization' | 'disabled'>('platform')
   const [sender, setSender] = useState('')
   const [events, setEvents] = useState<GreenSmsEvents>(DEFAULT_EVENTS)
-  const [channels, setChannels] = useState<any>({ preferredChannel: 'sms', viberSender: '', viberCascade: '', whatsappSender: '', vkSender: '', whatsappTemplates: {} })
+  const [channels, setChannels] = useState<any>({ preferredChannel: 'sms', viberSender: '', viberCascade: '', whatsappSender: '', whatsappTemplates: {} })
   const [consentPhone, setConsentPhone] = useState('')
   const [consentConfirmed, setConsentConfirmed] = useState(false)
   const [testPhone, setTestPhone] = useState('')
@@ -238,12 +237,12 @@ export function GreenSmsSettings({ token }: { token: string }) {
     setBusy(true); setError(''); setNotice('')
     try {
       const whatsappTemplates = Object.fromEntries(Object.entries(channels.whatsappTemplates || {}).filter(([, value]) => typeof value === 'string' && value.trim()))
-      const result = await request('private/greensms/channels', token, { preferredChannel: channels.preferredChannel, viberSender: channels.viberSender, viberCascade: channels.viberCascade, whatsappSender: channels.whatsappSender, vkSender: channels.vkSender, whatsappTemplates })
+      const result = await request('private/greensms/channels', token, { preferredChannel: channels.preferredChannel, viberSender: channels.viberSender, viberCascade: channels.viberCascade, whatsappSender: channels.whatsappSender, whatsappTemplates })
       setChannels(result); setNotice('Настройки каналов GreenSMS сохранены.'); await load()
     } catch (e: any) { setError(e.message || 'Не удалось сохранить каналы GreenSMS.') }
     finally { setBusy(false) }
   }
-  async function saveChannelConsent(channel: 'viber' | 'whatsapp' | 'vk', consented: boolean) {
+  async function saveChannelConsent(channel: 'viber' | 'whatsapp', consented: boolean) {
     setBusy(true); setError(''); setNotice('')
     try {
       const result = await request('private/greensms/consent', token, { phone: consentPhone, channel, consented })
@@ -277,7 +276,6 @@ export function GreenSmsSettings({ token }: { token: string }) {
         <option value="sms">SMS</option>
         <option value="viber" disabled={mode === 'platform' && !channels.platformViberEnabled}>Viber{mode === 'platform' && !channels.viberEnabled ? ' (недоступен для общего аккаунта)' : ''}</option>
         <option value="whatsapp" disabled={mode === 'platform' && !channels.platformWhatsappEnabled}>WhatsApp{mode === 'platform' && !channels.platformWhatsappEnabled ? ' (недоступен для общего аккаунта)' : ''}</option>
-        <option value="vk" disabled={mode === 'platform' && !channels.platformVkEnabled}>ВКонтакте{mode === 'platform' && !channels.platformVkEnabled ? ' (недоступен для общего аккаунта)' : ''}</option>
       </select></label>
       {channels.preferredChannel === 'viber' && <>
         <label>Согласованное имя отправителя Viber<input value={channels.viberSender || ''} maxLength={80} onChange={e => setChannels((old: any) => ({ ...old, viberSender: e.target.value }))} placeholder="Имя из настроек GreenSMS"/></label>
@@ -301,15 +299,6 @@ export function GreenSmsSettings({ token }: { token: string }) {
         <p>Зарегистрировано согласий: {channels.whatsappConsentedRecipients || 0}</p>
         <p>Для каждого события укажите точный текст одобренного в GreenSMS шаблона с префиксом @template. Не используйте произвольные или ещё не одобренные шаблоны.</p>
         {EVENT_LABELS.map(event => <label key={event.key}>{event.label}<textarea rows={3} value={channels.whatsappTemplates?.[event.key] || ''} onChange={e => setChannels((old: any) => ({ ...old, whatsappTemplates: { ...(old.whatsappTemplates || {}), [event.key]: e.target.value } }))} placeholder="@template: UUID { [[variable1]]; [[variable2]] }"/></label>)}
-      </>}
-      {channels.preferredChannel === 'vk' && <>
-        <label>Имя публичной страницы VK, согласованное с GreenSMS<input value={channels.vkSender || ''} maxLength={80} onChange={e => setChannels((old: any) => ({ ...old, vkSender: e.target.value }))} placeholder="Имя страницы VK"/></label>
-        <p>GreenSMS отправляет сервисные сообщения от публичной страницы бизнеса пользователям VK по номеру телефона. Используйте только тексты, предварительно согласованные с GreenSMS. Максимум 2048 символов. Клиент должен заранее согласиться на такие сообщения. Важно: GreenSMS указывает, что недоставленные сообщения VK могут быть перенаправлены провайдером через SMS, Viber или Одноклассники.</p>
-        <label>Телефон клиента<input type="tel" value={consentPhone} onChange={e => setConsentPhone(e.target.value)} placeholder="+7 999 000-00-00"/></label>
-        <label><input type="checkbox" checked={consentConfirmed} onChange={e => setConsentConfirmed(e.target.checked)}/> Клиент действительно дал согласие получать сообщения ВКонтакте.</label>
-        <button type="button" className="border" disabled={busy || !consentPhone.trim() || !consentConfirmed} onClick={() => saveChannelConsent('vk', true)}>Подтвердить согласие VK</button>
-        <button type="button" className="border" disabled={busy || !consentPhone.trim()} onClick={() => saveChannelConsent('vk', false)}>Отозвать согласие VK</button>
-        <p>Зарегистрировано согласий: {channels.vkConsentedRecipients || 0}</p>
       </>}
       <button type="button" className="primary" disabled={busy} onClick={saveChannels}>{busy ? 'Сохранение…' : 'Сохранить настройки каналов'}</button>
     </section>}
