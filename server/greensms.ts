@@ -142,7 +142,7 @@ if (!greenSmsOutboxColumns.some(column => column.name === 'status_checked_at')) 
   sql.exec('ALTER TABLE greensms_outbox ADD COLUMN status_checked_at INTEGER')
 }
 if (!greenSmsOutboxColumns.some(column => column.name === 'channel')) {
-  sql.exec("ALTER TABLE greensms_outbox ADD COLUMN channel TEXT NOT NULL DEFAULT 'sms'")
+  sql.exec("ALTER TABLE greensms_outbox ADD COLUMN channel TEXT NOT NULL DEFAULT 'sms' CHECK(channel IN ('sms','viber','whatsapp'))")
 }
 if (!greenSmsOutboxColumns.some(column => column.name === 'channel_options')) {
   sql.exec("ALTER TABLE greensms_outbox ADD COLUMN channel_options TEXT NOT NULL DEFAULT '{}'")
