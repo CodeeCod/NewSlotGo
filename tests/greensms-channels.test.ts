@@ -20,7 +20,7 @@ test('GreenSMS Viber uses the documented endpoint and requires consent', async (
     const result = await sendGreenSmsChannelMessage({
       channel: 'viber', token: 'token', recipient: '+7 999 000-00-00',
       message: 'Напоминаем о записи', sender: 'SlotGo',
-      recipientConsentConfirmed: true, cascadeToSms: true,
+      recipientConsentConfirmed: true, cascade: 'sms',
     })
     assert.equal(result.requestId, requestId)
     assert.match(captured, /\/viber\/send\?/)
