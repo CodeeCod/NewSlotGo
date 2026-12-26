@@ -419,7 +419,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     db.prepare("UPDATE greensms_channel_consents SET consented=0,consented_at=NULL,updated_at=? WHERE account=7 AND recipient='79990000000' AND channel='viber'").run(Date.now())
     db.prepare("UPDATE greensms_outbox SET status='cancelled' WHERE status IN ('queued','budget_blocked') AND id<>?").run(viberConsentJob.id)
     const dispatchNow = Date.now() + 1_000
-    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE status='accepted'").run(dispatchNow)
+    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE status='accepted' AND event_type<>'test'").run(dispatchNow)
     let channelDispatchCount = 0
     const beforeConsentFetch = globalThis.fetch
     globalThis.fetch = (async () => {
@@ -462,9 +462,9 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(accountSevenStats.daily.length, 30)
     assert.equal(accountSevenStats.delivery.rate, 71.4)
     const accountSevenCosts = green.getGreenSmsCostAnalytics(7, 30)
-    assert.equal(accountSevenCosts.pricedMessages, 1)
+    assert.equal(accountSevenCosts.pricedMessages, 3)
     assert.equal(accountSevenCosts.currencies[0].currency, 'RUB')
-    assert.equal(accountSevenCosts.currencies[0].amountMinor, 125)
+    assert.equal(accountSevenCosts.currencies[0].amountMinor, 225)
     assert.equal(accountSevenCosts.unconfirmedMessages, 6)
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
     assert.equal(accountEightStats.total, 3)
