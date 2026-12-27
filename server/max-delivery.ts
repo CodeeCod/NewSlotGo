@@ -103,7 +103,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     const inserted=db.prepare('INSERT OR IGNORE INTO max_webhook_events(bot_id,event_key,update_type,payload,received_at) VALUES(?,?,?,?,?)')
       .run(bot.id,eventKey,update.update_type.slice(0,64),raw,Date.now()).changes>0
     if (!inserted) return { ok:true as const,duplicate:true }
-    const userId=update.user?.user_id??update.user_id, chatId=update.chat_id??update.message?.recipient?.chat_id
+    const userId=update.user?.user_id??update.message?.sender?.user_id??update.user_id, chatId=update.chat_id??update.message?.recipient?.chat_id
     if ((update.update_type==='bot_stopped'||update.update_type==='dialog_removed')&&userId!==undefined)
       db.prepare('DELETE FROM max_user_links WHERE bot_id=? AND user_id=?').run(bot.id,String(userId))
     if (update.update_type==='bot_started'&&typeof update.payload==='string'&&userId!==undefined&&chatId!==undefined) {
