@@ -7,6 +7,7 @@ import { publicSite } from './config'
 import { assigned } from '../shared/model'
 import { working } from '../shared/team'
 import { hasOption } from './plans'
+import { getMessageTemplate } from './message-templates'
 
 type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
 type TelegramUpdate = {
