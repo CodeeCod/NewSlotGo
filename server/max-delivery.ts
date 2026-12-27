@@ -161,9 +161,10 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     return { ok:true as const,duplicate:false }
   }
   function issueLink(account:number,role:'client'|'staff'|'owner',phone='',staffId=0) {
-    const bot=(db.prepare("SELECT id,username FROM max_bots WHERE scope='organization' AND account=? AND enabled=1").get(account)||
-      db.prepare("SELECT id,username FROM max_bots WHERE scope='platform' AND account=0 AND enabled=1").get()) as any
-    if(!bot)return {ok:false as const,error:'Нет активного бота MAX.'}
+    if(!moduleEnabled())return {ok:false as const,error:'Модуль MAX отключён суперадминистратором.'}
+    const bot=(db.prepare("SELECT id,username,webhook_key FROM max_bots WHERE scope='organization' AND account=? AND enabled=1 AND webhook_key<>''").get(account)||
+      db.prepare("SELECT id,username,webhook_key FROM max_bots WHERE scope='platform' AND account=0 AND enabled=1 AND webhook_key<>''").get()) as any
+    if(!bot)return {ok:false as const,error:'Нет активного бота MAX с настроенным Webhook. Проверьте SITE_URL и подключение бота.'}
     if(role==='client'&&!normalizePhone(phone))return {ok:false as const,error:'Для клиента требуется корректный телефон.'}
     if(role==='staff'&&(!Number.isSafeInteger(staffId)||staffId<=0))return {ok:false as const,error:'Укажите сотрудника.'}
     const token=randomBytes(24).toString('hex'),now=Date.now()
