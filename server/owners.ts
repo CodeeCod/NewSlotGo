@@ -209,6 +209,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }).immediate()
  if('message'in result){res.status(result.status).send(result.message);return}
  if(result.status===201){
+  queueMaxAppointment(id,{...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0,phone:normalizePhone(u.phone)||u.phone},'created')
   notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
   const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
   const serviceName=catalog(id,biz)[u.service]?.name||'услуга'
