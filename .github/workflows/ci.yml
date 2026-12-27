@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, GreenSMS, 'feature/**', 'fix/**']
   pull_request:
-    branches: [main, GreenSMS]
+    branches: [main, GreenSMS, dev]
   workflow_dispatch:
 
 permissions:

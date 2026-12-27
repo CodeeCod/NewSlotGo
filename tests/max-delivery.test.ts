@@ -1,0 +1,90 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import Database from 'better-sqlite3'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { encryptPlatformSecret } from '../server/secret-storage'
+
+test('MAX webhook requires its secret, deduplicates updates and links a recipient only after explicit consent', async () => {
+  const directory=await mkdtemp(join(tmpdir(),'slotgo-max-delivery-'))
+  const previous=process.env.SLOTGO_KEY_FILE
+  process.env.SLOTGO_KEY_FILE=join(directory,'key')
+  const db=new Database(':memory:')
+  try {
+    const {createMaxService}=await import('../server/max')
+    const {createMaxDelivery}=await import('../server/max-delivery')
+    const bots=createMaxService(db)
+    db.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,company TEXT)')
+    db.prepare('INSERT INTO owners(id,company) VALUES(7,?)').run('Test company')
+    bots.saveBot('organization',7,'org-token','Org bot')
+    let sends=0
+    const delivery=createMaxDelivery(db,async (url,init)=>{
+      sends++
+      assert.ok(String(url).startsWith('https://platform-api2.max.ru'))
+      assert.ok(String(url).includes('/messages?user_id=55'))
+      assert.equal((init?.headers as any).Authorization,'org-token')
+      return new Response(JSON.stringify({success:true}),{status:200})
+    })
+    db.prepare("UPDATE max_bots SET username='org_bot',webhook_key='hook-key',webhook_secret_encrypted=? WHERE scope='organization' AND account=7")
+      .run(encryptPlatformSecret('webhook-secret'))
+    const link=delivery.issueLink(7,'client','+79990000000')
+    assert.equal(link.ok,true)
+    if(!link.ok)throw new Error(link.error)
+    const payload=new URL(link.url).searchParams.get('start')!
+    const started={update_type:'bot_started',timestamp:1,chat_id:55,user:{user_id:55,first_name:'Test'},payload}
+    assert.deepEqual(delivery.receive('hook-key','wrong-secret',started),{ok:false,status:401})
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',started),{ok:true,duplicate:false})
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',started),{ok:true,duplicate:true})
+    const stolen={...started,timestamp:3,chat_id:66,user:{user_id:66,first_name:'Other'}}
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',stolen),{ok:true,duplicate:false})
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM max_user_links').get() as any).n,0)
+    await delivery.drain()
+    const otherConsent={update_type:'message_created',timestamp:4,chat_id:66,user:{user_id:66},message:{body:{text:'ДА'}}}
+    delivery.receive('hook-key','webhook-secret',otherConsent)
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM max_user_links').get() as any).n,0)
+    const consent={update_type:'message_created',timestamp:2,chat_id:55,user:{user_id:55},message:{body:{text:'ДА'}}}
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',consent),{ok:true,duplicate:false})
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_user_links WHERE account=7 AND role='client'").get() as any).n,1)
+    delivery.queueAppointment(7,{id:99,phone:'+79990000000',staff:2,service:0,day:'2027-01-02',start:600},'created')
+    await delivery.drain()
+    assert.equal(sends,3)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_notification_outbox WHERE status='sent'").get() as any).n,3)
+    db.close()
+  } finally {
+    if(previous===undefined)delete process.env.SLOTGO_KEY_FILE
+    else process.env.SLOTGO_KEY_FILE=previous
+    await rm(directory,{recursive:true,force:true})
+  }
+})
+
+test('MAX reminders are queued when the worker resumes after the nominal reminder window', async () => {
+  const directory=await mkdtemp(join(tmpdir(),'slotgo-max-reminder-'))
+  const previousKey=process.env.SLOTGO_KEY_FILE
+  const originalNow=Date.now
+  process.env.SLOTGO_KEY_FILE=join(directory,'key')
+  const db=new Database(':memory:')
+  try {
+    const {createMaxService}=await import('../server/max')
+    const {createMaxDelivery}=await import('../server/max-delivery')
+    const bots=createMaxService(db)
+    const bot=bots.saveBot('organization',7,'org-token','Org bot')
+    const delivery=createMaxDelivery(db)
+    db.exec('CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER,details TEXT)')
+    const visit={id:99,phone:'+79990000000',staff:2,service:0,day:'2099-01-02',start:600}
+    db.prepare('INSERT INTO appointments(id,account,details) VALUES(?,?,?)').run(99,7,JSON.stringify(visit))
+    db.prepare("INSERT INTO max_user_links(bot_id,account,role,ref,user_id,chat_id,consent_at,created_at,updated_at) VALUES(?,7,'owner','owner','55','55',1,1,1)").run(bot.id)
+    const target=Date.UTC(2099,0,2,7,0)
+    Date.now=()=>target-22*60*60_000
+    delivery.scheduleReminders()
+    const queued=db.prepare("SELECT event FROM max_notification_outbox WHERE account=7").all() as {event:string}[]
+    assert.deepEqual(queued.map(row=>row.event),['reminder_24h'])
+  } finally {
+    Date.now=originalNow
+    if(previousKey===undefined)delete process.env.SLOTGO_KEY_FILE
+    else process.env.SLOTGO_KEY_FILE=previousKey
+    db.close()
+    await rm(directory,{recursive:true,force:true})
+  }
+})
+

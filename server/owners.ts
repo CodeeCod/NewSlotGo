@@ -8,6 +8,8 @@ import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Se
 import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
+import {registerMaxOwnerRoutes} from './max'
+import {queueMaxAppointment} from './max-delivery'
 import {ownerMessageTemplateRoutes} from './message-templates'
 import {notify,enqueueNotification,sendVerificationMail} from './mail'
 import {telegramRoutes} from './telegram'
@@ -207,6 +209,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }).immediate()
  if('message'in result){res.status(result.status).send(result.message);return}
  if(result.status===201){
+  queueMaxAppointment(id,{...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0,phone:normalizePhone(u.phone)||u.phone},'created')
   notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
   const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
   const serviceName=catalog(id,biz)[u.service]?.name||'услуга'
@@ -330,6 +333,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.originalUrl} · HTTP ${res.statusCode}`)})
  next()
  })
+ registerMaxOwnerRoutes(app,audit)
  ownerMessageTemplateRoutes(app,audit)
  const telegram=telegramRoutes(app,sql,audit)
  app.get('/api/private/telegram-notifications',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getSettings(res.locals.id))})
@@ -619,6 +623,7 @@ app.post('/api/private/password',async(req,res)=>{
   return {status:200 as const,visit:u,event}
  }).immediate()
  if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
+ queueMaxAppointment(id,result.visit,result.event)
  if(result.event==='created')notifyNewAppointment(id,result.visit.staff,result.visit.id,result.visit.day,result.visit.start)
  if(result.event==='changed'||result.event==='cancelled')cancelPendingGreenSmsReminders(id,result.visit.id)
  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
