@@ -14,6 +14,15 @@ type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
 type Audit = (event: string, detail?: string) => void
 
+const GREEN_SMS_DISABLED_MESSAGE = 'Модуль GreenSMS полностью отключён суперадминистратором SlotGo.'
+export function isGreenSmsModuleEnabled() {
+  const row = sql.prepare('SELECT enabled FROM greensms_module_settings WHERE id=1').get() as { enabled: number } | undefined
+  return row ? !!row.enabled : true
+}
+function assertGreenSmsModuleEnabled() {
+  if (!isGreenSmsModuleEnabled()) throw Object.assign(new Error(GREEN_SMS_DISABLED_MESSAGE), { httpStatus: 503 })
+}
+
 class GreenSmsBudgetExceededError extends Error {
   readonly httpStatus = 409
   constructor() {
@@ -72,6 +81,7 @@ export async function sendGreenSmsTest(
   account: number,
   accountScope: 'platform' | 'organization',
 ) {
+  assertGreenSmsModuleEnabled()
   const phone = phoneInput.replace(/\D/g, '')
   const message = messageInput.trim()
   if (!/^\d{11,14}$/.test(phone)) throw new Error('Укажите корректный номер телефона в международном формате.')
@@ -130,6 +140,7 @@ export async function sendGreenSmsChannelTest(
   accountScope: 'platform' | 'organization',
   cascade: '' | 'sms' | 'voice' = '',
 ) {
+  assertGreenSmsModuleEnabled()
   const phone = phoneInput.replace(/\D/g, '')
   const message = messageInput.trim()
   const senderPhone = sender.replace(/\D/g, '')
@@ -192,6 +203,13 @@ const organizationSchema = z.object({
 }).strict()
 
 sql.exec(`
+  CREATE TABLE IF NOT EXISTS greensms_module_settings(
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    updated_by TEXT NOT NULL DEFAULT 'system'
+  );
+  INSERT OR IGNORE INTO greensms_module_settings(id,enabled,updated_at,updated_by) VALUES(1,1,0,'system');
   CREATE TABLE IF NOT EXISTS greensms_platform_settings(
     id INTEGER PRIMARY KEY CHECK(id=1),
     enabled INTEGER NOT NULL DEFAULT 0,
@@ -351,7 +369,7 @@ export function queueGreenSms(
   templateValues: Record<string,string|number|null|undefined> = {},
 ) {
   try {
-    if (!hasOption(account, 'sms') || !eventEnabled(account, eventType)) return false
+    if (!isGreenSmsModuleEnabled() || !hasOption(account, 'sms') || !eventEnabled(account, eventType)) return false
     const resolved = resolveGreenSmsAccount(account)
     if (!resolved.available) return false
     const phone = recipient.replace(/\D/g, '')
@@ -538,6 +556,7 @@ export function getGreenSmsReliability(account: number | null, now = Date.now())
 
 let workerBusy = false
 export async function processGreenSmsQueue(now = Date.now()) {
+  if (!isGreenSmsModuleEnabled()) return 'disabled' as const
   if (workerBusy) return 'busy' as const
   workerBusy = true
   try {
@@ -593,6 +612,11 @@ export async function processGreenSmsQueue(now = Date.now()) {
     const claimed = sql.prepare("UPDATE greensms_outbox SET status='sending',error=NULL,updated_at=? WHERE id=? AND status IN ('queued','budget_blocked') AND next_attempt<=?")
       .run(now, row.id, now)
     if (!claimed.changes) return 'busy' as const
+    if (!isGreenSmsModuleEnabled()) {
+      sql.prepare("UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE id=? AND status='sending'")
+        .run(GREEN_SMS_DISABLED_MESSAGE, Date.now(), row.id)
+      return 'cancelled' as const
+    }
     try {
       const channel = row.channel || 'sms'
       // Consent can be revoked after this job was queued or claimed by a worker.
@@ -877,10 +901,32 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
 }
 
 export function registerGreenSmsRoutes(app: Express, audit: Audit) {
+  app.get('/api/admin/greensms/module', (_req, res) => {
+    const row = sql.prepare('SELECT enabled,updated_at AS updatedAt,updated_by AS updatedBy FROM greensms_module_settings WHERE id=1').get() as any
+    res.json({ enabled: isGreenSmsModuleEnabled(), updatedAt: row?.updatedAt || 0, updatedBy: row?.updatedBy || 'system' })
+  })
+  app.post('/api/admin/greensms/module', (req, res) => {
+    const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).json({ error: 'Укажите состояние модуля GreenSMS.' }); return }
+    const now = Date.now()
+    sql.transaction(() => {
+      sql.prepare(`INSERT INTO greensms_module_settings(id,enabled,updated_at,updated_by) VALUES(1,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at,updated_by=excluded.updated_by`)
+        .run(+parsed.data.enabled, now, 'superadmin')
+      if (!parsed.data.enabled) {
+        sql.prepare("UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE status IN ('queued','budget_blocked')")
+          .run('Отправка отменена: модуль GreenSMS полностью отключён суперадминистратором.', now)
+      }
+    })()
+    audit(parsed.data.enabled ? 'Включён модуль GreenSMS' : 'Полностью отключён модуль GreenSMS', parsed.data.enabled ? 'Провайдерские операции разрешены.' : 'Ожидающие отправки отменены; настройки и история сохранены.')
+    res.json({ ok: true, enabled: parsed.data.enabled, updatedAt: now })
+  })
   // GreenSMS callbacks are unauthenticated: its documented callback example
   // does not specify a verifiable signature/header. Only known request IDs and
   // monotonic terminal status transitions can affect the outbox.
   app.post('/api/greensms/webhook', (req, res) => {
+    // Passive status callbacks remain accepted while disabled so existing history can be reconciled;
+    // callbacks never enqueue or initiate paid provider operations.
     const result = processGreenSmsWebhook(req.body)
     if (!result.accepted) { res.status(400).json({ ok: false, reason: result.reason }); return }
     res.status(200).json({ success: true })
@@ -890,8 +936,10 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     readPlatform: () => { const value = readPlatform(); return value ? { enabled: value.enabled, secret: value.secret } : null },
     callPasswordEnabled: () => readPlatformChannels().callPasswordEnabled,
     incomingCallEnabled: () => readPlatformChannels().incomingCallEnabled,
+    moduleEnabled: isGreenSmsModuleEnabled,
   })
   app.get('/api/admin/greensms/account-info', async (_req, res) => {
+    if (!isGreenSmsModuleEnabled()) { res.status(503).json({ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const saved = readPlatform()
     if (!saved?.secret) { res.status(409).json({ error: 'Сначала сохраните API Token общего аккаунта GreenSMS.' }); return }
     try {
@@ -909,6 +957,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     res.json(getGreenSmsReliability(null))
   })
   app.get('/api/private/greensms/account-info', async (_req, res) => {
+    if (!isGreenSmsModuleEnabled()) { res.status(503).json({ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const account = Number(res.locals.id)
     if (!hasOption(account, 'sms')) { res.status(403).json({ error: 'GreenSMS не входит в ваш тариф.' }); return }
     const resolved = resolveGreenSmsAccount(account)
@@ -1033,6 +1082,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     res.json({ enabled: readPlatformChannels().hlrEnabled, rows: rows.map(row => ({ ...row, result: (() => { try { return row.result_json ? JSON.parse(row.result_json) : null } catch { return null } })() })) })
   })
   app.post('/api/admin/greensms/hlr/check', async (req, res) => {
+    if (!isGreenSmsModuleEnabled()) { res.status(503).json({ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const parsed = z.object({ phone: z.string().trim().min(1).max(30) }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).json({ error: 'Укажите номер телефона в международном формате.' }); return }
     if (!readPlatformChannels().hlrEnabled) { res.status(403).json({ error: 'HLR отключён в настройках сервисов GreenSMS.' }); return }
@@ -1060,6 +1110,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     }
   })
   app.post('/api/admin/greensms/hlr/:id/status', async (req, res) => {
+    if (!isGreenSmsModuleEnabled()) { res.status(503).json({ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const id = Number(req.params.id)
     if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: 'Некорректный ID HLR-запроса.' }); return }
     const row = sql.prepare('SELECT id,phone_secret,provider_request_id FROM greensms_hlr_requests WHERE id=?').get(id) as any
@@ -1111,7 +1162,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     }
     try {
       const effectiveToken = token || (parsed.data.enabled && previous?.secret ? decryptPlatformSecret(previous.secret) : '')
-      if (parsed.data.enabled || token) await checkGreenSmsAccount(effectiveToken)
+      if ((parsed.data.enabled || token) && isGreenSmsModuleEnabled()) await checkGreenSmsAccount(effectiveToken)
       const secret = token ? encryptPlatformSecret(token) : previous?.secret || ''
       sql.prepare(`INSERT INTO greensms_platform_settings(id,enabled,sender,secret,updated_at)
         VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -1125,6 +1176,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   })
 
   app.post('/api/admin/greensms/test-send', async (req, res) => {
+    if (!isGreenSmsModuleEnabled()) { res.status(503).json({ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const parsed = z.object({ token: z.string().max(2048).optional(), phone: z.string().min(1).max(30), message: z.string().min(1).max(400) }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).send('Проверьте номер и текст тестового SMS.'); return }
     const saved = readPlatform()
@@ -1138,6 +1190,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   })
 
   app.post('/api/admin/greensms/test-channel-send', async (req, res) => {
+    if (!isGreenSmsModuleEnabled()) { res.status(503).json({ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const parsed = z.object({
       phone: z.string().min(1).max(30), channel: z.enum(['viber', 'whatsapp']),
       sender: z.string().trim().max(80).default(''), message: z.string().trim().min(1).max(10000),
@@ -1161,6 +1214,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   })
 
   app.post('/api/admin/greensms/test', async (req, res) => {
+    if (!isGreenSmsModuleEnabled()) { res.status(503).json({ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const parsed = z.object({ token: z.string().max(2048).optional() }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).send('Некорректный API Token.'); return }
     const saved = readPlatform()
@@ -1279,10 +1333,11 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const platform = readPlatform()
     res.json({
       mode: setting.mode,
+      moduleEnabled: isGreenSmsModuleEnabled(),
       sender: setting.sender,
       tokenSaved: !!setting.secret,
       planAvailable: hasOption(account, 'sms'),
-      platformAvailable: !!platform?.enabled && !!platform.secret,
+      platformAvailable: isGreenSmsModuleEnabled() && !!platform?.enabled && !!platform.secret,
       events: readGreenSmsEvents(account),
     })
   })
@@ -1309,7 +1364,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       }
     }
     try {
-      if (parsed.data.mode === 'organization') {
+      if (parsed.data.mode === 'organization' && isGreenSmsModuleEnabled()) {
         const effectiveToken = token || (previous.secret ? decryptPlatformSecret(previous.secret) : '')
         await checkGreenSmsAccount(effectiveToken)
       }
@@ -1337,6 +1392,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   })
 
   app.post('/api/private/greensms/test-send', async (req, res) => {
+    if (!isGreenSmsModuleEnabled()) { res.status(503).json({ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const parsed = z.object({ phone: z.string().min(1).max(30), message: z.string().min(1).max(400) }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).send('Проверьте номер и текст тестового SMS.'); return }
     const account = Number(res.locals.id)
@@ -1353,6 +1409,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
 
 
   app.post('/api/private/greensms/test-channel-send', async (req, res) => {
+    if (!isGreenSmsModuleEnabled()) { res.status(503).json({ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const parsed = z.object({
       phone: z.string().min(1).max(30),
       channel: z.enum(['viber', 'whatsapp']),
@@ -1393,6 +1450,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   })
 
   app.post('/api/private/greensms/test', async (req, res) => {
+    if (!isGreenSmsModuleEnabled()) { res.status(503).json({ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const account = Number(res.locals.id)
     if (!hasOption(account, 'sms')) { res.status(403).send('SMS через GreenSMS не входит в ваш тариф.'); return }
     const setting = readOrganization(account)

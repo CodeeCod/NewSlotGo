@@ -47,17 +47,17 @@ function EventSelector({ value, onChange }: { value: GreenSmsEvents; onChange: (
   </fieldset>
 }
 
-function TestSmsForm({ phone, setPhone, message, setMessage, onSend, busy }: {
+function TestSmsForm({ phone, setPhone, message, setMessage, onSend, busy, disabled = false }: {
   phone: string; setPhone: (value: string) => void
   message: string; setMessage: (value: string) => void
-  onSend: () => void; busy: boolean
+  onSend: () => void; busy: boolean; disabled?: boolean
 }) {
   return <div className="greenSmsTest">
     <h3><Send/> Тестовое SMS</h3>
     <p>Будет отправлено реальное платное SMS на указанный номер.</p>
     <label>Номер получателя<input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+7 999 000-00-00" maxLength={30}/></label>
     <label>Текст сообщения<input value={message} onChange={e => setMessage(e.target.value)} maxLength={400}/></label>
-    <button type="button" className="border wide" disabled={busy || !phone.trim() || !message.trim()} onClick={onSend}>{busy ? 'Отправка…' : 'Отправить тестовое SMS'}</button>
+    <button type="button" className="border wide" disabled={disabled || busy || !phone.trim() || !message.trim()} onClick={onSend}>{busy ? 'Отправка…' : 'Отправить тестовое SMS'}</button>
   </div>
 }
 
@@ -425,7 +425,7 @@ function GreenSmsHlrPanel({ token, enabled, tab }: { token: string; enabled: boo
           <td>{row.status === 'accepted' ? 'Принят, ожидает результата' : row.status === 'pending' ? 'Результат ещё готовится' : row.status === 'completed' ? 'Завершён' : row.status === 'unknown' ? 'Требует сверки' : row.status === 'failed' ? 'Ошибка' : row.status}</td>
           <td>{detailKeys.length ? <details><summary>Показать {detailKeys.length} полей</summary><dl>{detailKeys.map(key => <div key={key}><dt>{labels[key] || key}</dt><dd>{typeof result[key] === 'object' ? JSON.stringify(result[key]) : String(result[key] ?? '—')}</dd></div>)}</dl></details> : row.error || 'Ожидает результата'}</td>
           <td>{row.provider_cost_minor === null ? 'Не подтверждена' : (row.provider_cost_minor / 100).toFixed(2) + ' ' + row.provider_cost_currency}</td>
-          <td>{row.provider_request_id && ['accepted','pending','unknown'].includes(row.status) ? <button type="button" className="border" disabled={busy} onClick={() => refreshStatus(row)}>Обновить статус</button> : '—'}</td>
+          <td>{row.provider_request_id && ['accepted','pending','unknown'].includes(row.status) ? <button type="button" className="border" disabled={!enabled || busy} onClick={() => refreshStatus(row)}>Обновить статус</button> : '—'}</td>
         </tr>
       })}
     </tbody></table></div> : <p>HLR-запросов пока нет.</p>}
@@ -434,8 +434,8 @@ function GreenSmsHlrPanel({ token, enabled, tab }: { token: string; enabled: boo
 }
 
 
-function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mode, tab }: {
-  token: string; callPasswordEnabled: boolean; incomingCallEnabled: boolean; mode: 'password' | 'incoming'; tab: GreenSmsServiceTab
+function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mode, tab, moduleEnabled = true }: {
+  token: string; callPasswordEnabled: boolean; incomingCallEnabled: boolean; mode: 'password' | 'incoming'; tab: GreenSmsServiceTab; moduleEnabled?: boolean
 }) {
   const [phone, setPhone] = useState('')
   const [language, setLanguage] = useState<'ru' | 'en'>('ru')
@@ -479,6 +479,7 @@ function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mo
   return <section className="greenSmsSection" id="greensms-calls" data-testid="greensms-call-panel">
     <h3>{mode === 'password' ? 'Call Password' : 'Входящие звонки'}</h3>
     <p>Call Password подтверждает номер входящим звонком: код — последние четыре цифры номера звонящего. В режиме входящего звонка GreenSMS возвращает номер, на который должен позвонить абонент.</p>
+    {!moduleEnabled && <p role="alert">Модуль GreenSMS отключён суперадминистратором. Запросы к провайдеру недоступны.</p>}
     <div hidden={tab !== 'operations'}>
     <label>Номер абонента<input data-testid="greensms-call-phone" type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+7 999 000-00-00" maxLength={30}/></label>
     <div className="greenSmsCallActions">
@@ -486,13 +487,13 @@ function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mo
         <h4>Call Password</h4>
         {!callPasswordEnabled && <p role="status">Сервис отключён в настройках доступности GreenSMS.</p>}
         <label>Язык голосового сообщения<select value={language} onChange={e => setLanguage(e.target.value as 'ru' | 'en')}><option value="ru">Русский</option><option value="en">English</option></select></label>
-        <button type="button" className="primary" data-testid="greensms-call-password" disabled={!callPasswordEnabled || busy || !phone.trim()} onClick={() => submit('password')}>Позвонить и получить код</button>
+        <button type="button" className="primary" data-testid="greensms-call-password" disabled={!moduleEnabled || !callPasswordEnabled || busy || !phone.trim()} onClick={() => submit('password')}>Позвонить и получить код</button>
       </div>}
       {mode === 'incoming' && <div>
         <h4>Приём входящего звонка</h4>
         {!incomingCallEnabled && <p role="status">Сервис отключён в настройках доступности GreenSMS.</p>}
         <label><input type="checkbox" checked={tollFree} onChange={e => setTollFree(e.target.checked)}/> Запросить бесплатный для абонента номер (если доступно)</label>
-        <button type="button" className="border" data-testid="greensms-call-incoming" disabled={!incomingCallEnabled || busy || !phone.trim()} onClick={() => submit('incoming')}>Получить номер для звонка</button>
+        <button type="button" className="border" data-testid="greensms-call-incoming" disabled={!moduleEnabled || !incomingCallEnabled || busy || !phone.trim()} onClick={() => submit('incoming')}>Получить номер для звонка</button>
       </div>}
     </div>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
@@ -508,7 +509,7 @@ function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mo
         <td>{row.provider_number || '—'}</td>
         <td>{statusLabel[row.status] || row.status}{row.error ? <details><summary>Ошибка</summary>{row.error}</details> : null}</td>
         <td>{row.provider_cost_minor === null ? 'Не подтверждена' : (row.provider_cost_minor / 100).toFixed(2) + ' ' + row.provider_cost_currency}</td>
-        <td>{row.provider_request_id && ['accepted','pending','unknown'].includes(row.status) ? <button type="button" className="border" disabled={busy} onClick={() => refreshStatus(row)}>Обновить статус</button> : '—'}</td>
+        <td>{row.provider_request_id && ['accepted','pending','unknown'].includes(row.status) ? <button type="button" className="border" disabled={!moduleEnabled || busy} onClick={() => refreshStatus(row)}>Обновить статус</button> : '—'}</td>
       </tr>)}
     </tbody></table></div> : <p>{mode === 'password' ? 'Запросов Call Password пока нет.' : 'Запросов входящих звонков пока нет.'}</p>}
     </div>
@@ -529,6 +530,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [apiToken, setApiToken] = useState('')
   const [sender, setSender] = useState('')
   const [enabled, setEnabled] = useState(false)
+  const [moduleEnabled, setModuleEnabled] = useState(true)
+  const [moduleBusy, setModuleBusy] = useState(false)
   const [channelAvailability, setChannelAvailability] = useState({ viberEnabled: false, whatsappEnabled: false, hlrEnabled: false, callPasswordEnabled: false, incomingCallEnabled: false })
   const [testPhone, setTestPhone] = useState('')
   const [testMessage, setTestMessage] = useState('Проверка связи SlotGo. Это тестовое SMS.')
@@ -550,10 +553,22 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const isServicePage = ['sms', 'viber', 'whatsapp', 'calls', 'incoming', 'hlr'].includes(activeSection)
   const currentServiceTab = isServicePage ? serviceTabs[activeSection as GreenSmsServiceKey] : 'overview'
   async function load() {
-    const [value, history, stats, channels, costs, reconcile] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token), request('admin/greensms/reconciliation', token)])
+    const [value, history, stats, channels, costs, reconcile, module] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token), request('admin/greensms/reconciliation', token), request('admin/greensms/module', token)])
+    setModuleEnabled(module.enabled !== false)
     setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setReconciliation(reconcile); if (reconcile.latestBalance) { setBalance(reconcile.latestBalance.balance); setBalanceCheckedAt(reconcile.latestBalance.checked_at) }; setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability({ viberEnabled: !!channels.viberEnabled, whatsappEnabled: !!channels.whatsappEnabled, hlrEnabled: !!channels.hlrEnabled, callPasswordEnabled: !!channels.callPasswordEnabled, incomingCallEnabled: !!channels.incomingCallEnabled })
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token, days])
+  async function saveModuleEnabled(nextEnabled: boolean) {
+    if (nextEnabled === moduleEnabled) return
+    if (!nextEnabled && !window.confirm('Полностью отключить GreenSMS? Все ожидающие отправки будут отменены. Настройки и история сохранятся.')) return
+    setModuleBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request('admin/greensms/module', token, { enabled: nextEnabled })
+      setModuleEnabled(!!result.enabled)
+      setNotice(nextEnabled ? 'Модуль GreenSMS включён.' : 'GreenSMS полностью отключён. Ожидающие отправки отменены; настройки и история сохранены.')
+    } catch (e: any) { setError(e.message || 'Не удалось изменить состояние модуля GreenSMS.') }
+    finally { setModuleBusy(false) }
+  }
   async function action(kind: 'save' | 'test' | 'testSend') {
     setBusy(true); setError(''); setNotice('')
     try {
@@ -648,13 +663,14 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   }
   if (!config) return <div className="mailSettings"><p>{error || 'Загрузка GreenSMS…'}</p></div>
   return <div className="mailSettings greenSmsAdminLayout">
+    {!moduleEnabled && <div className="greenSmsSection" role="alert"><strong>GreenSMS полностью отключён.</strong><p>Новые платные операции и фоновые отправки заблокированы. История и аналитика доступны только для просмотра.</p></div>}
     <div className="greenSmsAdminMain">
       <header className="greenSmsAdminHeader"><div><h2><Plug/>GreenSMS</h2><p>Управление SMS, Viber, WhatsApp, звонками и проверкой номеров.</p></div><span className={enabled ? 'greenSmsStatus isOn' : 'greenSmsStatus'}>{enabled ? 'Интеграция включена' : 'Интеграция отключена'}</span></header>
       <section className="greenSmsBalance" id="greensms-overview" aria-label="Баланс GreenSMS" hidden={activeSection !== 'overview'}>
         <div><small>Баланс общего аккаунта</small><strong>{balance === null ? 'Не проверен' : String(balance)}</strong><span>{balanceCheckedAt ? 'Проверен ' + new Date(balanceCheckedAt).toLocaleString('ru-RU') : 'Проверьте подключение, чтобы получить актуальный баланс'}</span></div>
-        <button type="button" className="border" disabled={busy} onClick={() => action('test')}>Проверить баланс</button>
+        <button type="button" className="border" disabled={busy || !moduleEnabled} onClick={() => action('test')}>Проверить баланс</button>
       </section>
-      <div hidden={activeSection !== 'overview'}><GreenSmsAccountOverview token={token} admin/></div>
+      <div hidden={activeSection !== 'overview' || !moduleEnabled}><GreenSmsAccountOverview token={token} admin/></div>
       <nav className="greenSmsSectionNav" aria-label="Главная навигация GreenSMS" data-testid="greensms-main-navigation">
         <button type="button" data-section="overview" aria-pressed={activeSection === 'overview'} onClick={() => { setActiveSection('overview'); document.getElementById('greensms-overview')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Обзор</button>
         <button type="button" data-section="send" aria-pressed={['sms','viber','whatsapp','calls','incoming','hlr'].includes(activeSection)} onClick={() => setActiveSection('sms')}>Сервисы</button>
@@ -733,11 +749,11 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/> Разрешить использование общего аккаунта</label>
       <label>API Token GreenSMS<input type="password" autoComplete="new-password" value={apiToken} onChange={e => setApiToken(e.target.value)} placeholder={config.tokenSaved ? 'Токен сохранён — пустое поле оставит его без изменений' : 'Вставьте API Token'}/></label>
       <label>Имя отправителя SMS<input value={sender} maxLength={11} onChange={e => setSender(e.target.value)} placeholder="SlotGo"/></label>
-      <button className="border wide" disabled={busy} onClick={() => action('test')}>Проверить подключение и баланс</button>
+      <button className="border wide" disabled={busy || !moduleEnabled} onClick={() => action('test')}>Проверить подключение и баланс</button>
       <button className="primary wide" disabled={busy} onClick={() => action('save')}>{busy ? 'Выполняется…' : 'Сохранить настройки'}</button>
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
       </div>
-      <section id="greensms-send" className="greenSmsSection"><div hidden={activeSection !== 'sms' || currentServiceTab !== 'operations'}><h3>SMS · Операции</h3><TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy}/></div>
+      <section id="greensms-send" className="greenSmsSection"><div hidden={activeSection !== 'sms' || currentServiceTab !== 'operations'}><h3>SMS · Операции</h3><TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={() => action('testSend')} busy={busy} disabled={!moduleEnabled}/></div>
       <div hidden={!(activeSection === 'viber' || activeSection === 'whatsapp') || currentServiceTab !== 'operations'}><section className="greenSmsTest" aria-labelledby="admin-greensms-channel-test" data-testid="greensms-admin-channel-test">
         <h3 id="admin-greensms-channel-test">{activeSection === 'viber' ? 'Отправка Viber' : 'Отправка WhatsApp'}</h3>
         <p>Сообщение отправляется реально и оплачивается с общего аккаунта GreenSMS SlotGo. Оно попадёт в общую историю и статистику расходов как платформенный тест. Перед отправкой убедитесь, что получатель заранее дал согласие.</p>
@@ -757,7 +773,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         </label>
         {testChannel === 'whatsapp' && <p>Вставьте точный текст шаблона, предварительно одобренного в GreenSMS, включая префикс @template и UUID.</p>}
         <label><input data-testid="greensms-admin-consent" type="checkbox" checked={testConsentConfirmed} onChange={e => setTestConsentConfirmed(e.target.checked)}/> Подтверждаю, что получатель заранее согласился получать сообщения по выбранному каналу.</label>
-        <button data-testid="greensms-admin-send" type="button" className="primary wide" disabled={busy || !testPhone.trim() || !testChannelMessage.trim() || !testConsentConfirmed || (testChannel === 'whatsapp' && !/^\d{11,14}$/.test(testChannelSender.replace(/\D/g, ''))) || (testChannel === 'viber' && !channelAvailability.viberEnabled) || (testChannel === 'whatsapp' && !channelAvailability.whatsappEnabled)} onClick={testChannelSend}>
+        <button data-testid="greensms-admin-send" type="button" className="primary wide" disabled={busy || !moduleEnabled || !testPhone.trim() || !testChannelMessage.trim() || !testConsentConfirmed || (testChannel === 'whatsapp' && !/^\d{11,14}$/.test(testChannelSender.replace(/\D/g, ''))) || (testChannel === 'viber' && !channelAvailability.viberEnabled) || (testChannel === 'whatsapp' && !channelAvailability.whatsappEnabled)} onClick={testChannelSend}>
           {busy ? 'Отправка…' : 'Отправить тестовое ' + testChannel.toUpperCase()}
         </button>
       </section></div>
@@ -847,9 +863,9 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         </tbody></table></div> : null}
       </section>
       </section>
-      <div hidden={activeSection !== 'calls' || !['operations','history'].includes(currentServiceTab)}><GreenSmsCallPanel token={token} callPasswordEnabled={channelAvailability.callPasswordEnabled} incomingCallEnabled={channelAvailability.incomingCallEnabled} mode="password" tab={currentServiceTab}/></div>
-      <div hidden={activeSection !== 'incoming' || !['operations','history'].includes(currentServiceTab)}><GreenSmsCallPanel token={token} callPasswordEnabled={channelAvailability.callPasswordEnabled} incomingCallEnabled={channelAvailability.incomingCallEnabled} mode="incoming" tab={currentServiceTab}/></div>
-      <div hidden={activeSection !== 'hlr' || !['operations','history'].includes(currentServiceTab)}><GreenSmsHlrPanel token={token} enabled={channelAvailability.hlrEnabled} tab={currentServiceTab}/></div>
+      <div hidden={activeSection !== 'calls' || !['operations','history'].includes(currentServiceTab)}><GreenSmsCallPanel token={token} callPasswordEnabled={channelAvailability.callPasswordEnabled} incomingCallEnabled={channelAvailability.incomingCallEnabled} mode="password" tab={currentServiceTab} moduleEnabled={moduleEnabled}/></div>
+      <div hidden={activeSection !== 'incoming' || !['operations','history'].includes(currentServiceTab)}><GreenSmsCallPanel token={token} callPasswordEnabled={channelAvailability.callPasswordEnabled} incomingCallEnabled={channelAvailability.incomingCallEnabled} mode="incoming" tab={currentServiceTab} moduleEnabled={moduleEnabled}/></div>
+      <div hidden={activeSection !== 'hlr' || !['operations','history'].includes(currentServiceTab)}><GreenSmsHlrPanel token={token} enabled={channelAvailability.hlrEnabled && moduleEnabled} tab={currentServiceTab}/></div>
       <section className="greenSmsSection" hidden={!isServicePage || !['sms','viber','whatsapp'].includes(activeSection) || currentServiceTab !== 'history'} data-testid="greensms-service-message-history"><h3>История {activeSection === 'sms' ? 'SMS' : activeSection === 'viber' ? 'Viber' : 'WhatsApp'}</h3>
       {messages.filter(row => (row.channel || 'sms') === activeSection).length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{messages.filter(row => (row.channel || 'sms') === activeSection).map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.account === 0 ? 'Платформенный тест' : row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type === 'test' ? 'Тестовое сообщение' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td><td>{row.status === 'unknown' ? <button type="button" className="border" disabled={busy} onClick={() => resolveUnknownMessage(row)}>Сверить результат</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
       </section>
@@ -860,6 +876,12 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
     </div>
     <div id="greensms-settings" className="greenSmsAdminSettings" hidden={activeSection !== 'settings'}>
       <h2>Настройки и доступность сервисов</h2>
+      <section className="greenSmsSection" data-testid="greensms-global-toggle">
+        <h3>Глобальное управление модулем</h3>
+        <p>Полное отключение блокирует все платные запросы GreenSMS, автоматические отправки, проверки статусов через API, HLR и звонки для всех организаций, включая собственные аккаунты. Настройки, API-ключи, история и финансовая аналитика сохраняются.</p>
+        <label><input type="checkbox" data-testid="greensms-module-enabled" checked={moduleEnabled} disabled={moduleBusy} onChange={event => void saveModuleEnabled(event.target.checked)}/> Модуль GreenSMS включён</label>
+        {!moduleEnabled && <p role="alert">GreenSMS полностью отключён. Новые отправки не выполняются; ожидавшие отправки отменены. Входящие callback только обновляют статусы уже созданных операций.</p>}
+      </section>
       <section className="greenSmsSection"><h3>Настройки сервисов</h3>
       <p>Доступность каждого канала теперь настраивается отдельно: откройте нужный сервис в горизонтальном меню и перейдите во вкладку «Настройки». Отключение сервиса блокирует новые запросы, но не удаляет историю и подтверждённые расходы.</p>
       </section><section className="greenSmsSection"><h3>Гибридная модель</h3>
@@ -973,7 +995,8 @@ export function GreenSmsSettings({ token }: { token: string }) {
   if (!settings) return <article className="settingsCard"><h2>GreenSMS</h2><p>{error || 'Загрузка настроек…'}</p></article>
   return <article className="settingsCard">
     <div className="settingsHeading"><Plug/><div><h2>SMS через GreenSMS</h2><p>Выберите аккаунт для будущих сообщений. SlotGo не переключает плательщика автоматически.</p></div></div>
-    {settings.planAvailable && mode !== 'disabled' && <GreenSmsAccountOverview token={token}/>}
+    {settings.moduleEnabled === false && <div className="greenSmsSection" role="alert"><strong>Модуль GreenSMS отключён суперадминистратором.</strong><p>Все отправки и запросы к провайдеру временно заблокированы. Настройки организации и история сохраняются.</p></div>}
+    {settings.moduleEnabled !== false && settings.planAvailable && mode !== 'disabled' && <GreenSmsAccountOverview token={token}/>}
     <form onSubmit={save}>
       <label>Источник отправки<select value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
         <option value="platform" disabled={!settings.planAvailable}>Общий аккаунт SlotGo {settings.platformAvailable ? '(доступен)' : '(пока недоступен)'}</option>
@@ -987,7 +1010,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
       {mode === 'platform' && <p>{settings.platformAvailable ? 'Общий аккаунт оплачивает SlotGo. Доступность SMS определяется опцией вашего тарифа.' : 'Общий аккаунт пока не включён администратором SlotGo.'}</p>}
       <EventSelector value={events} onChange={setEvents}/>
       <button className="primary" disabled={busy || (mode !== 'disabled' && !settings.planAvailable) || (mode === 'platform' && !settings.platformAvailable)}>{busy ? 'Сохранение…' : 'Сохранить настройки'}</button>
-      <button type="button" className="border" disabled={busy || mode === 'disabled' || !settings.planAvailable || (mode === 'platform' && !settings.platformAvailable)} onClick={testBalance}>Проверить подключение и баланс</button>
+      <button type="button" className="border" disabled={busy || settings.moduleEnabled === false || mode === 'disabled' || !settings.planAvailable || (mode === 'platform' && !settings.platformAvailable)} onClick={testBalance}>Проверить подключение и баланс</button>
     </form>
     {settings.planAvailable && <section className="greenSmsChannels">
       <h3>Каналы уведомлений</h3>
@@ -1039,7 +1062,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
       </>
       <button type="button" className="primary" disabled={busy} onClick={saveChannels}>{busy ? 'Сохранение…' : 'Сохранить настройки каналов'}</button>
     </section>}
-    <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy}/>
+    <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy} disabled={settings.moduleEnabled === false}/>
 
     {settings.planAvailable && <section className="greenSmsTest">
       <h3>Тестовая отправка Viber и WhatsApp</h3>
@@ -1056,7 +1079,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
           </select></label>}
       {testChannel === 'whatsapp' && <p>{channels.whatsappTemplates?.[testEvent] || 'Для выбранного события нет сохранённого одобренного шаблона. Сначала добавьте его в настройках WhatsApp ниже.'}</p>}
       <label><input type="checkbox" checked={testConsentConfirmed} onChange={e => setTestConsentConfirmed(e.target.checked)}/> Подтверждаю, что получатель заранее согласился получать сообщения по этому каналу.</label>
-      <button type="button" className="primary wide" disabled={busy || !testPhone.trim() || !testConsentConfirmed || (testChannel === 'viber' && !testChannelMessage.trim()) || (testChannel === 'whatsapp' && !channels.whatsappTemplates?.[testEvent])} onClick={testChannelSend}>{busy ? 'Отправка…' : 'Отправить тестовое ' + (testChannel === 'viber' ? 'Viber' : 'WhatsApp')}</button>
+      <button type="button" className="primary wide" disabled={busy || settings.moduleEnabled === false || !testPhone.trim() || !testConsentConfirmed || (testChannel === 'viber' && !testChannelMessage.trim()) || (testChannel === 'whatsapp' && !channels.whatsappTemplates?.[testEvent])} onClick={testChannelSend}>{busy ? 'Отправка…' : 'Отправить тестовое ' + (testChannel === 'viber' ? 'Viber' : 'WhatsApp')}</button>
     </section>}
 
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
