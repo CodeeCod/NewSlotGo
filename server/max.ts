@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { sql } from './storage'
-import { registerMaxDeliveryRoutes, registerMaxLinkRoute, ensureMaxWebhook } from './max-delivery'
+import { registerMaxDeliveryRoutes, registerMaxLinkRoute, ensureMaxWebhook, removeMaxWebhook } from './max-delivery'
 
 const API_BASE = 'https://platform-api2.max.ru'
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>
@@ -163,7 +163,7 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).json({ error: 'Укажите состояние модуля MAX.' }); return }
     const result = service.saveModule(parsed.data.enabled)
-    const webhookResults = parsed.data.enabled ? await Promise.all([ensureMaxWebhook('platform',0), ...service.listOrganizationBots().filter(bot=>bot.enabled).map(bot=>ensureMaxWebhook('organization',bot.account))]) : []
+    const webhookResults = parsed.data.enabled ? await Promise.all([ensureMaxWebhook('platform',0), ...service.listOrganizationBots().filter(bot=>bot.enabled).map(bot=>ensureMaxWebhook('organization',bot.account))]) : await Promise.all([removeMaxWebhook('platform',0), ...service.listOrganizationBots().map(bot=>removeMaxWebhook('organization',bot.account))])
     audit(parsed.data.enabled ? 'Включён модуль MAX' : 'Полностью отключён модуль MAX',
       parsed.data.enabled ? 'Новые операции MAX разрешены.' : 'Новые отправки MAX заблокированы; токены и история настроек сохранены.')
     res.json({ ok: true, ...result, webhookResults })
@@ -206,15 +206,17 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     const parsed = z.object({ account: z.number().int().positive(), enabled: z.boolean() }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).json({ error: 'Укажите организацию и состояние подключения.' }); return }
     const changed = service.setBotEnabled('organization', parsed.data.account, parsed.data.enabled)
-    const webhook = changed && parsed.data.enabled ? await ensureMaxWebhook('organization', parsed.data.account) : null
+    const webhook = changed ? (parsed.data.enabled ? await ensureMaxWebhook('organization', parsed.data.account) : await removeMaxWebhook('organization', parsed.data.account)) : null
     if (changed) audit(parsed.data.enabled ? 'Включён собственный бот MAX организации' : 'Отключён собственный бот MAX организации',
       'Организация № ' + parsed.data.account)
     res.json({ ok: true, changed, webhook })
   })
 
-  app.post('/api/admin/max/organization-bots/remove', (req, res) => {
+  app.post('/api/admin/max/organization-bots/remove', async (req, res) => {
     const parsed = z.object({ account: z.number().int().positive() }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).json({ error: 'Укажите организацию.' }); return }
+    const unsubscribed = await removeMaxWebhook('organization', parsed.data.account)
+    if (!unsubscribed.ok) { res.status(502).json({ error: unsubscribed.error }); return }
     const removed = service.removeBot('organization', parsed.data.account)
     if (removed) audit('Удалён собственный бот MAX организации', 'Организация № ' + parsed.data.account)
     res.json({ ok: true, removed })
@@ -272,8 +274,10 @@ export function registerMaxOwnerRoutes(app: Express, audit: Audit) {
     res.json({ ok: true, bot: service.getBot('organization', account), moduleEnabled: service.moduleEnabled(), webhook })
   })
 
-  app.post('/api/private/max/remove', (_req, res) => {
+  app.post('/api/private/max/remove', async (_req, res) => {
     const account = Number(res.locals.id)
+    const unsubscribed = await removeMaxWebhook('organization', account)
+    if (!unsubscribed.ok) { res.status(502).json({ error: unsubscribed.error }); return }
     const removed = service.removeBot('organization', account)
     if (removed) audit('Удалён собственный MAX-бот', 'Организация № ' + account)
     res.json({ ok: true, removed })
