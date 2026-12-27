@@ -161,4 +161,5 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  ceoRoutes(app,audit)
  pushAdminRoutes(app,audit)
  diagnosticsRoutes(app)
+ adminMessageTemplateRoutes(app,audit)
 }
