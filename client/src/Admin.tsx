@@ -17,7 +17,8 @@ const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send,Plug,Smart
 import {Brand} from './Site'
 import {DiagnosticsPanel} from './Diagnostics'
 import {GreenSmsAdminPanel} from './GreenSmsSettings'
-import {MessageTemplatesAdmin} from './MessageTemplates'\nimport {MaxAdminSettings} from './MaxAdminSettings'
+import {MessageTemplatesAdmin} from './MessageTemplates'
+import {MaxAdminSettings} from './MaxAdminSettings'
 const brand=<Brand/>
 const msg=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
 const count=(o:Org)=>o.catalog.filter(s=>s.active).length
