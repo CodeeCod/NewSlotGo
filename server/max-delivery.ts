@@ -142,7 +142,10 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     }
     if (update.update_type==='message_created'&&userId!==undefined) {
       const text=String(update.message?.body?.text||update.message?.text||'').trim().toLowerCase()
-      if (text==='стоп' || text==='stop') db.prepare('DELETE FROM max_user_links WHERE bot_id=? AND user_id=?').run(bot.id,String(userId))
+      if (text==='стоп' || text==='stop') {
+        db.prepare('DELETE FROM max_user_links WHERE bot_id=? AND user_id=?').run(bot.id,String(userId))
+        db.prepare('UPDATE max_link_tokens SET used_at=? WHERE bot_id=? AND pending_user_id=? AND used_at IS NULL').run(Date.now(),bot.id,String(userId))
+      }
       const pending=db.prepare('SELECT * FROM max_link_tokens WHERE bot_id=? AND pending_user_id=? AND used_at IS NULL AND expires>? ORDER BY created_at DESC LIMIT 1')
         .get(bot.id,String(userId),Date.now()) as any
       if (pending && (text==='да'||text==='yes')) {
