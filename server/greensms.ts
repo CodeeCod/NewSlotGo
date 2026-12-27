@@ -7,6 +7,7 @@ import { hasOption } from './plans'
 import { checkGreenSmsAccount, getGreenSmsAccountOverview, getGreenSmsHlrStatus, readGreenSmsHlrCost, sendGreenSmsHlrCheck, greenSmsRequest } from './greensms-api'
 import { getGreenSmsReconciliation, importGreenSmsStatement, recordGreenSmsBalanceSnapshot } from './greensms-reconciliation'
 import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChannel } from './greensms-channels'
+import { getMessageTemplate, type MessageEvent } from './message-templates'
 import { getGreenSmsCallCostSummary, registerGreenSmsCallRoutes } from './greensms-call'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
@@ -347,6 +348,7 @@ export function queueGreenSms(
   eventKey: string,
   recipient: string,
   message: string,
+  templateValues: Record<string,string|number|null|undefined> = {},
 ) {
   try {
     if (!hasOption(account, 'sms') || !eventEnabled(account, eventType)) return false
@@ -363,12 +365,13 @@ export function queueGreenSms(
     }
     let channelOptions: Record<string, unknown> = {}
     let sender = resolved.sender
-    let queuedMessage = message.trim().slice(0, 4000)
+    const templateEvent: MessageEvent = eventType === 'created' ? 'booking_created' : eventType === 'changed' ? 'booking_changed' : eventType === 'cancelled' ? 'booking_cancelled' : eventType === 'reminder24h' ? 'reminder_24h' : 'reminder_2h'
+    const selectedTemplate = channel === 'whatsapp' ? null : getMessageTemplate(account,templateEvent,channel === 'viber' ? 'viber' : 'sms',templateValues)
+    let queuedMessage = (selectedTemplate?.body || message.trim()).slice(0, channel === 'viber' ? 1000 : 4000)
     if (channel === 'viber') {
-      if (!hasChannelConsent(account, phone, 'viber') || message.trim().length > 1000) return false
+      if (!hasChannelConsent(account, phone, 'viber') || queuedMessage.length > 1000) return false
       sender = channelSettings.viberSender
       channelOptions = { recipientConsentConfirmed: true, cascade: channelSettings.viberCascade || undefined }
-      queuedMessage = message.trim()
     } else if (channel === 'whatsapp') {
       const template = channelSettings.whatsappTemplates[eventType]
       if (!hasChannelConsent(account, phone, 'whatsapp') || !channelSettings.whatsappSender || !template) return false
@@ -444,7 +447,7 @@ function enqueueDueGreenSmsReminders(now: number) {
   const companies = new Map<number, string>()
   for (const row of rows) {
     try {
-      const details = JSON.parse(row.details) as { phone?: string; day?: string; start?: number }
+      const details = JSON.parse(row.details) as { phone?: string; day?: string; start?: number; name?: string; service?: number; staff?: number }
       if (!details.phone || !details.day || !Number.isFinite(details.start)) continue
       // SlotGo appointment times are stored in the organization's Moscow (UTC+3) time zone.
       const target = Date.parse(details.day + 'T00:00:00+03:00') + Number(details.start) * 60_000
@@ -463,7 +466,17 @@ function enqueueDueGreenSmsReminders(now: number) {
       const message = eventType === 'reminder24h'
         ? company + ': напоминаем о вашей записи завтра, ' + when + '.'
         : company + ': напоминаем, что через 2 часа у вас запись (' + when + ').'
-      queueGreenSms(row.account, eventType, 'appointment-' + row.id + '-' + eventType + '-' + details.day + '-' + details.start, details.phone, message)
+      let serviceName='услуга',staffName='Специалист'
+      try {
+        const catalog=sql.prepare('SELECT items FROM catalogs WHERE account=?').get(row.account) as {items:string}|undefined
+        serviceName=JSON.parse(catalog?.items||'[]')[Number(details.service)]?.name||serviceName
+        const member=sql.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(row.account,Number(details.staff)) as {profile:string}|undefined
+        staffName=JSON.parse(member?.profile||'{}').name||staffName
+      } catch {}
+      queueGreenSms(row.account, eventType, 'appointment-' + row.id + '-' + eventType + '-' + details.day + '-' + details.start, details.phone, message, {
+        client_name:details.name||'',service_name:serviceName,employee_name:staffName,
+        booking_date:details.day,booking_time:when.split(' в ')[1]||'',company_name:company,
+      })
     } catch {
       // A malformed appointment must not stop reminders for other bookings.
     }

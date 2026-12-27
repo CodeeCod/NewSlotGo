@@ -6,6 +6,7 @@ import {encryptPlatformSecret as seal,decryptPlatformSecret as open} from './sec
 import ip from 'ipaddr.js'
 import {z} from 'zod'
 import {sql} from './storage'
+import {getSystemMessageTemplate} from './message-templates'
 import {publicSite} from './config'
 import {createNotificationOutbox} from './notification-outbox'
 import {buildHaskimailRequestDiagnostic} from './haskimail-request'
@@ -278,23 +279,26 @@ let lastTestVerificationMailBody=''
 export function getLastVerificationMailBodyForTests(){return lastTestVerificationMailBody}
 export function getLastVerificationLinkForTests(){return lastTestVerificationLink}
 export async function sendVerificationMail(to:string,link:string){
- const body=['Для завершения регистрации подтвердите адрес электронной почты.','Откройте ссылку:',link,'Ссылка действует 24 часа и может быть использована один раз.','Если вы не создавали аккаунт SlotGo, проигнорируйте это письмо.'].join('\n')
+ const fallback=['Для завершения регистрации подтвердите адрес электронной почты.','Откройте ссылку:',link,'Ссылка действует 24 часа и может быть использована один раз.','Если вы не создавали аккаунт SlotGo, проигнорируйте это письмо.'].join('\n')
+ const template=getSystemMessageTemplate('email_verification','email',{verification_link:link,site_name:publicSite.name})
+ const body=template?.body||fallback,subject=template?.subject||publicSite.name+' · Подтверждение электронной почты'
  if(process.env.NODE_ENV==='test'){lastTestVerificationLink=link;lastTestVerificationMailBody=body;return}
- await sendPlatformMail(to,publicSite.name+' · Подтверждение электронной почты',body,'email_verification')
+ await sendPlatformMail(to,subject,body,'email_verification')
 }
 
 export async function sendRecoveryMail(to:string,link:string){
- await sendPlatformMail(to,publicSite.name+' · Восстановление пароля',
- ['Получен запрос на восстановление пароля.','Чтобы задать новый пароль, откройте ссылку:',link,'Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали восстановление, просто проигнорируйте это письмо.'].join('\n'),'password_recovery')
+ const fallback=['Получен запрос на восстановление пароля.','Чтобы задать новый пароль, откройте ссылку:',link,'Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали восстановление, просто проигнорируйте это письмо.'].join('\n')
+ const template=getSystemMessageTemplate('password_recovery','email',{recovery_link:link,site_name:publicSite.name})
+ await sendPlatformMail(to,template?.subject||publicSite.name+' · Восстановление пароля',template?.body||fallback,'password_recovery')
 }
 
 export async function sendStaffInvitationMail(to:string,company:string,employee:string,code:string){
- await sendPlatformMail(to,publicSite.name+' · Приглашение в команду',[
-  'Здравствуйте, '+employee+'!','',
+ const fallback=['Здравствуйте, '+employee+'!','',
   'Организация «'+company+'» приглашает вас в команду.',
   'Код для первого входа: '+code,'',
   'Чтобы активировать доступ: откройте '+publicSite.name+', выберите «Я сотрудник» и укажите свою почту, придумайте пароль и введите код приглашения.',
   'Код действует 24 часа и может быть использован один раз.','',
-  'Если вы не ожидали приглашение, проигнорируйте это письмо.'
- ].join('\n'),'staff_invitation')
+  'Если вы не ожидали приглашение, проигнорируйте это письмо.'].join('\n')
+ const template=getSystemMessageTemplate('staff_invitation','email',{employee_name:employee,company_name:company,invite_code:code,site_name:publicSite.name})
+ await sendPlatformMail(to,template?.subject||publicSite.name+' · Приглашение в команду',template?.body||fallback,'staff_invitation')
 }

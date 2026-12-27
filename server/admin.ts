@@ -10,6 +10,7 @@ import {mailRoutes} from './mail'
 import {ceoRoutes} from './ceo'
 import {pushAdminRoutes} from './push'
 import {diagnosticsRoutes} from './diagnostics'
+import {adminMessageTemplateRoutes} from './message-templates'
 import {configuredAdmin,sessionMs,publicSite,isAdminEntry} from './config'
 import type {Service} from '../shared/model'
 import type {Employee} from '../shared/team'
@@ -160,4 +161,5 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  ceoRoutes(app,audit)
  pushAdminRoutes(app,audit)
  diagnosticsRoutes(app)
+ adminMessageTemplateRoutes(app,audit)
 }

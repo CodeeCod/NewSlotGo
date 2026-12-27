@@ -8,6 +8,7 @@ import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Se
 import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
+import {ownerMessageTemplateRoutes} from './message-templates'
 import {notify,enqueueNotification,sendVerificationMail} from './mail'
 import {telegramRoutes} from './telegram'
 import {publicSite,avatarDir} from './config'
@@ -210,7 +211,11 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
   const serviceName=catalog(id,biz)[u.service]?.name||'услуга'
   queueGreenSms(id,'created','public-booking-'+result.response.id+'-created',u.phone,
-   company+': запись создана на '+u.day+' в '+time(u.start)+'. Услуга: '+serviceName+'.')
+   company+': запись создана на '+u.day+' в '+time(u.start)+'. Услуга: '+serviceName+'.',{
+    client_name:u.name,service_name:serviceName,employee_name:team(id).find(e=>e.id===u.staff)?.name||'',
+    booking_date:u.day,booking_time:time(u.start),company_name:company,
+    branch_name:branches(id).find(b=>b.id===bookingData.branch)?.name||'',
+   })
  }
  const appointment={...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0}
  const telegramLink=telegram.issueLink(id,u.phone,result.response.id)
@@ -325,6 +330,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.originalUrl} · HTTP ${res.statusCode}`)})
  next()
  })
+ ownerMessageTemplateRoutes(app,audit)
  const telegram=telegramRoutes(app,sql,audit)
  app.get('/api/private/telegram-notifications',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getSettings(res.locals.id))})
  app.post('/api/private/telegram-notifications',(req,res)=>{
@@ -618,7 +624,11 @@ app.post('/api/private/password',async(req,res)=>{
  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
  const serviceName=catalog(id,biz)[result.visit.service]?.name||'услуга'
  queueGreenSms(id,result.event,'owner-visit-'+result.visit.id+'-'+result.event+'-'+result.visit.day+'-'+result.visit.start,
-  result.visit.phone,company+': '+(result.event==='created'?'запись создана':result.event==='cancelled'?'запись отменена':'запись изменена')+' на '+result.visit.day+' в '+time(result.visit.start)+'. Услуга: '+serviceName+'.')
+  result.visit.phone,company+': '+(result.event==='created'?'запись создана':result.event==='cancelled'?'запись отменена':'запись изменена')+' на '+result.visit.day+' в '+time(result.visit.start)+'. Услуга: '+serviceName+'.',{
+   client_name:result.visit.name,service_name:serviceName,employee_name:team(id).find(e=>e.id===result.visit.staff)?.name||'',
+   booking_date:result.visit.day,booking_time:time(result.visit.start),company_name:company,
+   branch_name:branches(id).find(b=>b.id===result.visit.branch)?.name||'',
+  })
  telegram.notifyAppointment(id,result.visit,result.event)
  telegram.notifyTeamAppointment(id,result.visit,result.event)
  void telegram.drain()

@@ -552,3 +552,10 @@ HLR предоставляет платную проверку номера, о�
 Each supported GreenSMS service has its own workspace with independent **Overview**, **Operations**, **History**, and **Settings** tabs. Tab selection is retained separately for SMS, Viber, WhatsApp, Call Password, incoming calls, and HLR. SMS/Viber/WhatsApp history is filtered by channel; Call Password, incoming-call, and HLR history remains within the corresponding service. Shared Journal remains available for the full message history. Service settings expose only the relevant availability switch; shared API credentials and webhook configuration remain in global GreenSMS Settings. Switching tabs does not issue provider requests or trigger paid operations.
 
 GreenSMS service tabs (Overview, Operations, History, Settings) remain in one horizontal row on desktop and mobile. On narrow screens the tab strip scrolls horizontally rather than stacking into a vertical list.
+
+
+## Шаблоны сообщений
+
+В SlotGo есть единый редактор системных шаблонов суперадминистратора и шаблонов отдельных организаций. Шаблоны разделяются по событию, каналу доставки и языку; доступны предпросмотр, включение/отключение и история предыдущих версий шаблона. Поддерживаются переменные вида `{{client_name}}`, `{{service_name}}`, `{{employee_name}}`, `{{booking_date}}`, `{{booking_time}}`, `{{company_name}}`, `{{branch_name}}`, `{{branch_address}}`, `{{verification_link}}`, `{{recovery_link}}` и `{{invite_code}}`.
+
+Системные шаблоны управляются в панели суперадминистратора → «Шаблоны сообщений». Владельцы организаций управляют своими переопределениями в настройках организации. Если собственного шаблона для события и канала нет, используется системный шаблон или штатный текст уведомления. Для WhatsApp сохраняется отдельная модель одобренных шаблонов провайдера: обычный текст редактора не подменяет одобренный шаблон WhatsApp.
