@@ -159,13 +159,14 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
       organizationBots: service.listOrganizationBots(), apiBase: API_BASE })
   })
 
-  app.post('/api/admin/max/module', (req, res) => {
+  app.post('/api/admin/max/module', async (req, res) => {
     const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).json({ error: 'Укажите состояние модуля MAX.' }); return }
     const result = service.saveModule(parsed.data.enabled)
+    const webhookResults = parsed.data.enabled ? [await ensureMaxWebhook('platform',0), ...service.listOrganizationBots().filter(bot=>bot.enabled).map(bot=>bot.account).map(async account=>ensureMaxWebhook('organization',account))] : []
     audit(parsed.data.enabled ? 'Включён модуль MAX' : 'Полностью отключён модуль MAX',
       parsed.data.enabled ? 'Новые операции MAX разрешены.' : 'Новые отправки MAX заблокированы; токены и история настроек сохранены.')
-    res.json({ ok: true, ...result })
+    res.json({ ok: true, ...result, webhookResults })
   })
 
   app.post('/api/admin/max/platform-bot', async (req, res) => {
@@ -201,13 +202,14 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     res.json({ ok: true, bot: service.getBot('organization', parsed.data.account), webhook })
   })
 
-  app.post('/api/admin/max/organization-bots/status', (req, res) => {
+  app.post('/api/admin/max/organization-bots/status', async (req, res) => {
     const parsed = z.object({ account: z.number().int().positive(), enabled: z.boolean() }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).json({ error: 'Укажите организацию и состояние подключения.' }); return }
     const changed = service.setBotEnabled('organization', parsed.data.account, parsed.data.enabled)
+    const webhook = changed && parsed.data.enabled ? await ensureMaxWebhook('organization', parsed.data.account) : null
     if (changed) audit(parsed.data.enabled ? 'Включён собственный бот MAX организации' : 'Отключён собственный бот MAX организации',
       'Организация № ' + parsed.data.account)
-    res.json({ ok: true, changed })
+    res.json({ ok: true, changed, webhook })
   })
 
   app.post('/api/admin/max/organization-bots/remove', (req, res) => {
