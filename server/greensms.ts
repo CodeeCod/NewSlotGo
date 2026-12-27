@@ -447,7 +447,7 @@ function enqueueDueGreenSmsReminders(now: number) {
   const companies = new Map<number, string>()
   for (const row of rows) {
     try {
-      const details = JSON.parse(row.details) as { phone?: string; day?: string; start?: number }
+      const details = JSON.parse(row.details) as { phone?: string; day?: string; start?: number; name?: string; service?: number; staff?: number }
       if (!details.phone || !details.day || !Number.isFinite(details.start)) continue
       // SlotGo appointment times are stored in the organization's Moscow (UTC+3) time zone.
       const target = Date.parse(details.day + 'T00:00:00+03:00') + Number(details.start) * 60_000
@@ -466,7 +466,17 @@ function enqueueDueGreenSmsReminders(now: number) {
       const message = eventType === 'reminder24h'
         ? company + ': напоминаем о вашей записи завтра, ' + when + '.'
         : company + ': напоминаем, что через 2 часа у вас запись (' + when + ').'
-      queueGreenSms(row.account, eventType, 'appointment-' + row.id + '-' + eventType + '-' + details.day + '-' + details.start, details.phone, message)
+      let serviceName='услуга',staffName='Специалист'
+      try {
+        const catalog=sql.prepare('SELECT items FROM catalogs WHERE account=?').get(row.account) as {items:string}|undefined
+        serviceName=JSON.parse(catalog?.items||'[]')[Number(details.service)]?.name||serviceName
+        const member=sql.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(row.account,Number(details.staff)) as {profile:string}|undefined
+        staffName=JSON.parse(member?.profile||'{}').name||staffName
+      } catch {}
+      queueGreenSms(row.account, eventType, 'appointment-' + row.id + '-' + eventType + '-' + details.day + '-' + details.start, details.phone, message, {
+        client_name:details.name||'',service_name:serviceName,employee_name:staffName,
+        booking_date:details.day,booking_time:when.split(' в ')[1]||'',company_name:company,
+      })
     } catch {
       // A malformed appointment must not stop reminders for other bookings.
     }
