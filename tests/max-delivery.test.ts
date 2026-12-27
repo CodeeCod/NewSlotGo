@@ -1,0 +1,51 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import Database from 'better-sqlite3'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { encryptPlatformSecret } from '../server/secret-storage'
+
+test('MAX webhook requires its secret, deduplicates updates and links a recipient only after explicit consent', async () => {
+  const directory=await mkdtemp(join(tmpdir(),'slotgo-max-delivery-'))
+  const previous=process.env.SLOTGO_KEY_FILE
+  process.env.SLOTGO_KEY_FILE=join(directory,'key')
+  const db=new Database(':memory:')
+  try {
+    const {createMaxService}=await import('../server/max')
+    const {createMaxDelivery}=await import('../server/max-delivery')
+    const bots=createMaxService(db)
+    bots.saveBot('organization',7,'org-token','Org bot')
+    db.prepare("UPDATE max_bots SET username='org_bot',webhook_key='hook-key',webhook_secret_encrypted=? WHERE scope='organization' AND account=7")
+      .run(encryptPlatformSecret('webhook-secret'))
+    let sends=0
+    const delivery=createMaxDelivery(db,async (url,init)=>{
+      sends++
+      assert.match(String(url),/platform-api2\.max\.ru\/messages\?user_id=55/)
+      assert.equal((init?.headers as any).Authorization,'org-token')
+      return new Response(JSON.stringify({success:true}),{status:200})
+    })
+    const link=delivery.issueLink(7,'client','+79990000000')
+    assert.equal(link.ok,true)
+    if(!link.ok)throw new Error(link.error)
+    const payload=new URL(link.url).searchParams.get('start')!
+    const started={update_type:'bot_started',timestamp:1,chat_id:55,user:{user_id:55,first_name:'Test'},payload}
+    assert.deepEqual(delivery.receive('hook-key','wrong-secret',started),{ok:false,status:401})
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',started),{ok:true,duplicate:false})
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',started),{ok:true,duplicate:true})
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM max_user_links').get() as any).n,0)
+    await delivery.drain()
+    const consent={update_type:'message_created',timestamp:2,chat_id:55,user:{user_id:55},message:{body:{text:'ДА'}}}
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',consent),{ok:true,duplicate:false})
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM max_user_links WHERE account=7 AND role=\'client\' AND ref=\'+79990000000\'').get() as any).n,1)
+    delivery.queueAppointment(7,{id:99,phone:'+79990000000',staff:2,service:0,day:'2027-01-02',start:600},'created')
+    await delivery.drain()
+    assert.equal(sends,3)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_notification_outbox WHERE status='sent'").get() as any).n,3)
+    db.close()
+  } finally {
+    if(previous===undefined)delete process.env.SLOTGO_KEY_FILE
+    else process.env.SLOTGO_KEY_FILE=previous
+    await rm(directory,{recursive:true,force:true})
+  }
+})
