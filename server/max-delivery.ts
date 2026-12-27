@@ -42,6 +42,19 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     db.prepare("INSERT OR IGNORE INTO max_notification_outbox(bot_id,account,event,recipient_user_id,payload,dedupe_key,next_attempt,created_at) VALUES(?,?,?,?,?,?,?,?)")
       .run(botId, account, event, userId, JSON.stringify({ text }), dedupe, now, now)
   }
+  async function unsubscribe(scope:Scope,account:number) {
+    const bot=db.prepare('SELECT id,token_encrypted,webhook_key FROM max_bots WHERE scope=? AND account=?').get(scope,account) as any
+    if(!bot?.webhook_key)return {ok:true as const}
+    const origin=publicUrl()
+    if(!origin.startsWith('https://'))return {ok:false as const,error:'Не задан публичный HTTPS URL.'}
+    try {
+      const url=origin+'/api/max/webhook/'+bot.webhook_key
+      const response=await fetcher(API+'/subscriptions?url='+encodeURIComponent(url),{
+        method:'DELETE',headers:{Authorization:decryptPlatformSecret(bot.token_encrypted)},signal:AbortSignal.timeout(10000)})
+      if(!response.ok&&response.status!==404)return {ok:false as const,error:'MAX не подтвердил отключение Webhook.'}
+      return {ok:true as const}
+    } catch { return {ok:false as const,error:'Не удалось отключить Webhook в MAX.'} }
+  }
   async function subscribe(scope: Scope, account: number) {
     const bot = db.prepare('SELECT id,token_encrypted,webhook_key,webhook_secret_encrypted FROM max_bots WHERE scope=? AND account=? AND enabled=1').get(scope, account) as any
     if (!bot) return { ok: false as const, error: 'Бот MAX не подключён или отключён.' }
@@ -105,10 +118,11 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
   }
   function receive(key: string, secret: string, update: any) {
     const bot=db.prepare("SELECT id,account FROM max_bots WHERE webhook_key=? AND enabled=1").get(key) as any
-    if (!bot || !moduleEnabled()) return { ok:false as const,status:401 }
+    if (!bot) return { ok:false as const,status:401 }
     const credentials=db.prepare('SELECT webhook_secret_encrypted FROM max_bots WHERE id=?').get(bot.id) as any
     let expected='';try{expected=decryptPlatformSecret(credentials?.webhook_secret_encrypted||'')}catch{}
     if (!expected || !equalSecret(expected,secret)) return { ok:false as const,status:401 }
+    if (!moduleEnabled()) return { ok:true as const,duplicate:false }
     if (!update || typeof update.update_type!=='string') return { ok:false as const,status:400 }
     const raw=JSON.stringify(update), eventKey=digest(raw)
     const inserted=db.prepare('INSERT OR IGNORE INTO max_webhook_events(bot_id,event_key,update_type,payload,received_at) VALUES(?,?,?,?,?)')
@@ -208,11 +222,12 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       }
     }
   }
-  return { subscribe, receive, drain, issueLink, queueAppointment, scheduleReminders }
+  return { subscribe, unsubscribe, receive, drain, issueLink, queueAppointment, scheduleReminders }
 }
 let delivery: ReturnType<typeof createMaxDelivery> | null = null
 function getDelivery() { return delivery || (delivery = createMaxDelivery()) }
 export async function ensureMaxWebhook(scope:Scope,account:number) { return getDelivery().subscribe(scope,account) }
+export async function removeMaxWebhook(scope:Scope,account:number) { return getDelivery().unsubscribe(scope,account) }
 export function queueMaxAppointment(account:number,visit:any,event:'created'|'changed'|'cancelled') {
   const service=getDelivery()
   service.queueAppointment(account,visit,event)
