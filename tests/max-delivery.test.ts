@@ -15,6 +15,8 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     const {createMaxService}=await import('../server/max')
     const {createMaxDelivery}=await import('../server/max-delivery')
     const bots=createMaxService(db)
+    db.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,company TEXT)')
+    db.prepare('INSERT INTO owners(id,company) VALUES(7,?)').run('Test company')
     bots.saveBot('organization',7,'org-token','Org bot')
     let sends=0
     const delivery=createMaxDelivery(db,async (url,init)=>{
