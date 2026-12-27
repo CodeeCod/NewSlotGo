@@ -95,7 +95,7 @@ export function createMaxService(db: InstanceType<typeof Database>, fetcher: Fet
       try { body = await response.json() } catch {}
       if (!response.ok || body?.error_code || body?.error) {
         const status = Number(response.status)
-        return { ok: false as const, error: status === 401 ? 'MAX отклонил токен. Проверьте токен бота.' :
+        return { ok: false as const, error: status === 401 || body?.error_code === 'TOKEN_INVALID' ? 'MAX отклонил токен. Проверьте токен бота.' :
           status === 429 ? 'MAX временно ограничил запросы. Повторите проверку позже.' :
           'MAX не подтвердил подключение. Проверьте токен и доступность API.' }
       }
