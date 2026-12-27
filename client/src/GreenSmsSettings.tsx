@@ -425,7 +425,7 @@ function GreenSmsHlrPanel({ token, enabled, tab }: { token: string; enabled: boo
           <td>{row.status === 'accepted' ? 'Принят, ожидает результата' : row.status === 'pending' ? 'Результат ещё готовится' : row.status === 'completed' ? 'Завершён' : row.status === 'unknown' ? 'Требует сверки' : row.status === 'failed' ? 'Ошибка' : row.status}</td>
           <td>{detailKeys.length ? <details><summary>Показать {detailKeys.length} полей</summary><dl>{detailKeys.map(key => <div key={key}><dt>{labels[key] || key}</dt><dd>{typeof result[key] === 'object' ? JSON.stringify(result[key]) : String(result[key] ?? '—')}</dd></div>)}</dl></details> : row.error || 'Ожидает результата'}</td>
           <td>{row.provider_cost_minor === null ? 'Не подтверждена' : (row.provider_cost_minor / 100).toFixed(2) + ' ' + row.provider_cost_currency}</td>
-          <td>{row.provider_request_id && ['accepted','pending','unknown'].includes(row.status) ? <button type="button" className="border" disabled={busy} onClick={() => refreshStatus(row)}>Обновить статус</button> : '—'}</td>
+          <td>{row.provider_request_id && ['accepted','pending','unknown'].includes(row.status) ? <button type="button" className="border" disabled={!enabled || busy} onClick={() => refreshStatus(row)}>Обновить статус</button> : '—'}</td>
         </tr>
       })}
     </tbody></table></div> : <p>HLR-запросов пока нет.</p>}
@@ -509,7 +509,7 @@ function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mo
         <td>{row.provider_number || '—'}</td>
         <td>{statusLabel[row.status] || row.status}{row.error ? <details><summary>Ошибка</summary>{row.error}</details> : null}</td>
         <td>{row.provider_cost_minor === null ? 'Не подтверждена' : (row.provider_cost_minor / 100).toFixed(2) + ' ' + row.provider_cost_currency}</td>
-        <td>{row.provider_request_id && ['accepted','pending','unknown'].includes(row.status) ? <button type="button" className="border" disabled={busy} onClick={() => refreshStatus(row)}>Обновить статус</button> : '—'}</td>
+        <td>{row.provider_request_id && ['accepted','pending','unknown'].includes(row.status) ? <button type="button" className="border" disabled={!moduleEnabled || busy} onClick={() => refreshStatus(row)}>Обновить статус</button> : '—'}</td>
       </tr>)}
     </tbody></table></div> : <p>{mode === 'password' ? 'Запросов Call Password пока нет.' : 'Запросов входящих звонков пока нет.'}</p>}
     </div>
@@ -670,7 +670,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         <div><small>Баланс общего аккаунта</small><strong>{balance === null ? 'Не проверен' : String(balance)}</strong><span>{balanceCheckedAt ? 'Проверен ' + new Date(balanceCheckedAt).toLocaleString('ru-RU') : 'Проверьте подключение, чтобы получить актуальный баланс'}</span></div>
         <button type="button" className="border" disabled={busy || !moduleEnabled} onClick={() => action('test')}>Проверить баланс</button>
       </section>
-      <div hidden={activeSection !== 'overview'}><GreenSmsAccountOverview token={token} admin/></div>
+      <div hidden={activeSection !== 'overview' || !moduleEnabled}><GreenSmsAccountOverview token={token} admin/></div>
       <nav className="greenSmsSectionNav" aria-label="Главная навигация GreenSMS" data-testid="greensms-main-navigation">
         <button type="button" data-section="overview" aria-pressed={activeSection === 'overview'} onClick={() => { setActiveSection('overview'); document.getElementById('greensms-overview')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Обзор</button>
         <button type="button" data-section="send" aria-pressed={['sms','viber','whatsapp','calls','incoming','hlr'].includes(activeSection)} onClick={() => setActiveSection('sms')}>Сервисы</button>
