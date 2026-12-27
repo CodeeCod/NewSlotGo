@@ -62,7 +62,7 @@ export function renderMessageTemplate(template: string, values: Record<string,st
   })
 }
 
-export function messageTemplateRoutes(app: Express, audit: (event:string,detail?:string)=>void) {
+export function adminMessageTemplateRoutes(app: Express, audit: (event:string,detail?:string)=>void) {
   app.get('/api/admin/message-templates', (_req,res) => res.json({ rows: list('system',0) }))
   app.post('/api/admin/message-templates', (req,res) => {
     try {
@@ -76,7 +76,10 @@ export function messageTemplateRoutes(app: Express, audit: (event:string,detail?
     if(!Number.isSafeInteger(id)||id<=0||!remove('system',0,id)){res.status(404).json({error:'Шаблон не найден.'});return}
     audit('Удалён системный шаблон сообщения','ID '+id);res.json({ok:true})
   })
-  app.get('/api/private/message-templates', (req,res) => {
+}
+
+export function ownerMessageTemplateRoutes(app: Express, audit: (event:string,detail?:string)=>void) {
+  app.get('/api/private/message-templates', (_req,res) => {
     const account=Number(res.locals.id)
     res.json({rows:list('organization',account),systemRows:list('system',0)})
   })
