@@ -7,6 +7,7 @@ import { hasOption } from './plans'
 import { checkGreenSmsAccount, getGreenSmsAccountOverview, getGreenSmsHlrStatus, readGreenSmsHlrCost, sendGreenSmsHlrCheck, greenSmsRequest } from './greensms-api'
 import { getGreenSmsReconciliation, importGreenSmsStatement, recordGreenSmsBalanceSnapshot } from './greensms-reconciliation'
 import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChannel } from './greensms-channels'
+import { getMessageTemplate, type MessageEvent } from './message-templates'
 import { getGreenSmsCallCostSummary, registerGreenSmsCallRoutes } from './greensms-call'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
@@ -363,12 +364,13 @@ export function queueGreenSms(
     }
     let channelOptions: Record<string, unknown> = {}
     let sender = resolved.sender
-    let queuedMessage = message.trim().slice(0, 4000)
+    const templateEvent: MessageEvent = eventType === 'created' ? 'booking_created' : eventType === 'changed' ? 'booking_changed' : eventType === 'cancelled' ? 'booking_cancelled' : eventType === 'reminder24h' ? 'reminder_24h' : 'reminder_2h'
+    const selectedTemplate = channel === 'whatsapp' ? null : getMessageTemplate(account,templateEvent,channel === 'viber' ? 'viber' : 'sms',templateValues)
+    let queuedMessage = (selectedTemplate?.body || message.trim()).slice(0, channel === 'viber' ? 1000 : 4000)
     if (channel === 'viber') {
-      if (!hasChannelConsent(account, phone, 'viber') || message.trim().length > 1000) return false
+      if (!hasChannelConsent(account, phone, 'viber') || queuedMessage.length > 1000) return false
       sender = channelSettings.viberSender
       channelOptions = { recipientConsentConfirmed: true, cascade: channelSettings.viberCascade || undefined }
-      queuedMessage = message.trim()
     } else if (channel === 'whatsapp') {
       const template = channelSettings.whatsappTemplates[eventType]
       if (!hasChannelConsent(account, phone, 'whatsapp') || !channelSettings.whatsappSender || !template) return false
