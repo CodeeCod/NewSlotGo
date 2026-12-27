@@ -1,0 +1,39 @@
+import { useEffect, useMemo, useState } from 'react'
+import { API_BASE } from './lib/queryClient'
+
+type Template = { id?:number; event:string; channel:string; language:string; name:string; subject:string; body:string; enabled:boolean|number; updatedAt?:number }
+const events = [
+ ['booking_created','Новая запись'],['booking_changed','Изменение записи'],['booking_cancelled','Отмена записи'],
+ ['reminder_24h','Напоминание за 24 часа'],['reminder_2h','Напоминание за 2 часа'],
+ ['email_verification','Подтверждение почты'],['staff_invitation','Приглашение сотрудника'],
+ ['password_recovery','Восстановление пароля'],['custom','Произвольное сообщение'],
+]
+const channels = [['sms','SMS'],['email','Email'],['telegram','Telegram'],['viber','Viber'],['whatsapp','WhatsApp']]
+const variables = ['client_name','service_name','employee_name','booking_date','booking_time','branch_name','branch_address','company_name','booking_link','message']
+const empty:Template = {event:'booking_created',channel:'sms',language:'ru',name:'Подтверждение записи',subject:'',body:'Здравствуйте, {{client_name}}! Ваша запись в {{company_name}} подтверждена на {{booking_date}} в {{booking_time}}.',enabled:true}
+
+export function MessageTemplatesAdmin({token}:{token:string}) {
+ const [rows,setRows]=useState<Template[]>([]),[form,setForm]=useState<Template>(empty),[editing,setEditing]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+ const headers={'Content-Type':'application/json','X-Slot':token}
+ async function load(){const r=await fetch(API_BASE+'/api/admin/message-templates',{headers});if(!r.ok)throw new Error('Не удалось загрузить шаблоны.');const d=await r.json();setRows(d.rows||[])}
+ useEffect(()=>{load().catch(e=>setError(e.message))},[])
+ const preview=useMemo(()=>form.body.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g,(_m,k)=>({client_name:'Анна',service_name:'Стрижка',employee_name:'Мария',booking_date:'28.12.2026',booking_time:'14:30',branch_name:'Центральный',branch_address:'ул. Примерная, 10',company_name:'Салон',booking_link:'https://slotgo.ru/book/example',message:'Текст сообщения'} as Record<string,string>)[k]??'['+k+']')), [form.body])
+ async function save(){setBusy(true);setError('');setNotice('');try{const r=await fetch(API_BASE+'/api/admin/message-templates',{method:'POST',headers,body:JSON.stringify(form)});const d=await r.json();if(!r.ok)throw new Error(d.error||'Не удалось сохранить шаблон.');await load();setEditing(false);setNotice('Шаблон сохранён.')}catch(e:any){setError(e.message)}finally{setBusy(false)}}
+ async function remove(id:number){if(!confirm('Удалить этот системный шаблон?'))return;setBusy(true);try{const r=await fetch(API_BASE+'/api/admin/message-templates/'+id+'/delete',{method:'POST',headers,body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Не удалось удалить шаблон.');await load();setNotice('Шаблон удалён.')}catch(e:any){setError(e.message)}finally{setBusy(false)}}
+ return <section className="greenSmsSection">
+  <div className="greenSmsHeader"><div><h2>Шаблоны сообщений</h2><p>Системные шаблоны SlotGo для SMS, Email, Telegram и дополнительных каналов.</p></div><button className="primary" onClick={()=>{setForm({...empty});setEditing(true);setError('')}}>Создать шаблон</button></div>
+  {error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
+  {editing&&<div className="rateAssign">
+   <h3>{form.id?'Редактирование шаблона':'Новый шаблон'}</h3>
+   <label>Название<input value={form.name} maxLength={100} onChange={e=>setForm({...form,name:e.target.value})}/></label>
+   <div className="formGrid"><label>Событие<select value={form.event} onChange={e=>setForm({...form,event:e.target.value})}>{events.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label>Канал<select value={form.channel} onChange={e=>setForm({...form,channel:e.target.value})}>{channels.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label>Язык<input value={form.language} maxLength={5} onChange={e=>setForm({...form,language:e.target.value})}/></label></div>
+   {form.channel==='email'&&<label>Тема письма<input value={form.subject} maxLength={200} onChange={e=>setForm({...form,subject:e.target.value})}/></label>}
+   <label>Текст сообщения<textarea rows={7} maxLength={4000} value={form.body} onChange={e=>setForm({...form,body:e.target.value})}/></label>
+   <p><b>Переменные:</b> {variables.map(v=><button type="button" className="border" key={v} onClick={()=>setForm({...form,body:form.body+' {{'+v+'}}'})}>{'{{'+v+'}}'}</button>)}</p>
+   <div className="rateAssign"><b>Предварительный просмотр</b><p style={{whiteSpace:'pre-wrap'}}>{preview||'Введите текст шаблона.'}</p></div>
+   <label><input type="checkbox" checked={!!form.enabled} onChange={e=>setForm({...form,enabled:e.target.checked})}/> Шаблон активен</label>
+   <div className="row"><button className="primary" disabled={busy||!form.name.trim()||!form.body.trim()} onClick={save}>Сохранить</button><button className="border" disabled={busy} onClick={()=>setEditing(false)}>Отмена</button></div>
+  </div>}
+  <div className="registry">{rows.map(row=><div key={row.id} className="registryRow"><span><b>{row.name}</b><small>{events.find(x=>x[0]===row.event)?.[1]||row.event} · {channels.find(x=>x[0]===row.channel)?.[1]||row.channel} · {row.language}</small><small>{row.body}</small></span><span>{row.enabled?'Активен':'Отключён'}</span><button className="border" onClick={()=>{setForm({...row,enabled:!!row.enabled});setEditing(true)}}>Изменить</button><button className="border" disabled={busy} onClick={()=>row.id&&remove(row.id)}>Удалить</button></div>)}{!rows.length&&!editing&&<p>Системных шаблонов пока нет. Создайте первый шаблон.</p>}</div>
+ </section>
+}
