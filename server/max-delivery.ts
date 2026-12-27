@@ -28,6 +28,7 @@ function ensureTables(db: InstanceType<typeof Database>) {
     CREATE TABLE IF NOT EXISTS max_notification_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT,bot_id INTEGER NOT NULL,account INTEGER NOT NULL,event TEXT NOT NULL,recipient_user_id TEXT NOT NULL,payload TEXT NOT NULL,dedupe_key TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'pending',attempts INTEGER NOT NULL DEFAULT 0,next_attempt INTEGER NOT NULL DEFAULT 0,locked_at INTEGER NOT NULL DEFAULT 0,last_error TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL,sent_at INTEGER);
     CREATE INDEX IF NOT EXISTS max_notification_outbox_due ON max_notification_outbox(status,next_attempt,id);
     CREATE TABLE IF NOT EXISTS max_notification_settings(account INTEGER NOT NULL,role TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(account,role));
+    CREATE TABLE IF NOT EXISTS max_reminder_dispatch(account INTEGER NOT NULL,appointment_id INTEGER NOT NULL,reminder_type TEXT NOT NULL,target_at INTEGER NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(account,appointment_id,reminder_type,target_at));
     CREATE TABLE IF NOT EXISTS max_delivery_logs(id INTEGER PRIMARY KEY AUTOINCREMENT,outbox_id INTEGER NOT NULL,account INTEGER NOT NULL,event TEXT NOT NULL,status TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS max_delivery_logs_created ON max_delivery_logs(created_at DESC);
   `)
@@ -146,6 +147,10 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     return {ok:true as const,url:'https://max.ru/'+encodeURIComponent(username)+'?start='+token,expiresAt:now+30*60_000}
   }
   function queueAppointment(account:number,visit:any,event:'created'|'changed'|'cancelled') {
+    if(event!=='created') {
+      db.prepare('UPDATE max_notification_outbox SET status=\'cancelled\' WHERE account=? AND event IN (\'reminder_24h\',\'reminder_2h\') AND dedupe_key LIKE ? AND status IN (\'pending\',\'retry\')').run(account,'reminder:'+account+':'+visit.id+':%')
+      db.prepare('DELETE FROM max_reminder_dispatch WHERE account=? AND appointment_id=?').run(account,visit.id)
+    }
     if(!moduleEnabled())return 0
     const settings=db.prepare('SELECT role,enabled FROM max_notification_settings WHERE account=?').all(account) as any[]
     const disabled=new Set(settings.filter(s=>!s.enabled).map(s=>s.role))
@@ -164,7 +169,36 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     }
     return count
   }
-  return { subscribe, receive, drain, issueLink, queueAppointment }
+  function scheduleReminders() {
+    if(!moduleEnabled())return
+    const now=Date.now()
+    const rows=db.prepare('SELECT id,account,details FROM appointments').all() as Array<{id:number;account:number;details:string}>
+    for(const row of rows) {
+      let visit:any;try{visit=JSON.parse(row.details)}catch{continue}
+      if(!visit?.day||!Number.isFinite(visit.start)||!visit.phone)continue
+      const parts=String(visit.day).split('-').map(Number)
+      if(parts.length!==3||parts.some(n=>!Number.isFinite(n)))continue
+      const target=Date.UTC(parts[0],parts[1]-1,parts[2],Math.floor(visit.start/60)-3,visit.start%60)
+      const delta=target-now
+      for(const [type,lead] of [['reminder_24h',24*60*60_000],['reminder_2h',2*60*60_000]] as const) {
+        if(delta>lead||delta<lead-60*60_000)continue
+        const claimed=db.prepare('INSERT OR IGNORE INTO max_reminder_dispatch(account,appointment_id,reminder_type,target_at,created_at) VALUES(?,?,?,?,?)')
+          .run(row.account,row.id,type,target,now).changes
+        if(!claimed)continue
+        const recipients=[{role:'client',ref:String(visit.phone)},{role:'staff',ref:String(visit.staff)},{role:'owner',ref:'owner'}]
+        const settings=db.prepare('SELECT role,enabled FROM max_notification_settings WHERE account=?').all(row.account) as any[]
+        const disabled=new Set(settings.filter(s=>!s.enabled).map(s=>s.role))
+        const dateText=String(visit.day)+' в '+String(Math.floor(visit.start/60)).padStart(2,'0')+':'+String(visit.start%60).padStart(2,'0')
+        const text='Напоминание SlotGo: ваша запись '+dateText+'.'
+        for(const recipient of recipients) {
+          if(disabled.has(recipient.role))continue
+          const link=db.prepare('SELECT bot_id,user_id FROM max_user_links WHERE account=? AND role=? AND ref=? ORDER BY updated_at DESC LIMIT 1').get(row.account,recipient.role,recipient.ref) as any
+          if(link)enqueue(link.bot_id,row.account,type,link.user_id,text,'reminder:'+row.account+':'+row.id+':'+type+':'+target+':'+recipient.role)
+        }
+      }
+    }
+  }
+  return { subscribe, receive, drain, issueLink, queueAppointment, scheduleReminders }
 }
 let delivery: ReturnType<typeof createMaxDelivery> | null = null
 function getDelivery() { return delivery || (delivery = createMaxDelivery()) }
@@ -182,7 +216,8 @@ export function registerMaxDeliveryRoutes(app:Express) {
     void service.drain()
     res.status(200).json({success:true})
   })
-  const worker=setInterval(()=>{void service.drain()},15000);worker.unref?.()
+  const worker=setInterval(()=>{service.scheduleReminders();void service.drain()},30000);worker.unref?.()
+  service.scheduleReminders()
 }
 export function registerMaxLinkRoute(app:Express) {
   app.post('/api/private/max/link',(req,res)=>{
