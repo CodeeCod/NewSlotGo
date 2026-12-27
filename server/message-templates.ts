@@ -75,7 +75,7 @@ function history(scope: 'system'|'organization', account: number, id: number) {
 }
 
 export function renderMessageTemplate(template: string, values: Record<string,string|number|null|undefined>) {
-  return template.replace(/\\{\\{\\s*([a-zA-Z][a-zA-Z0-9_]*)\\s*\\}\\}/g, (_match,key:string) => {
+  return template.replace(/\{\{\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\}\}/g, (_match,key:string) => {
     const value = values[key]
     return value === null || value === undefined ? '' : String(value)
   })
