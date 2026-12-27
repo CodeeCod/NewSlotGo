@@ -36,8 +36,13 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     assert.deepEqual(delivery.receive('hook-key','wrong-secret',started),{ok:false,status:401})
     assert.deepEqual(delivery.receive('hook-key','webhook-secret',started),{ok:true,duplicate:false})
     assert.deepEqual(delivery.receive('hook-key','webhook-secret',started),{ok:true,duplicate:true})
+    const stolen={...started,timestamp:3,chat_id:66,user:{user_id:66,first_name:'Other'}}
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',stolen),{ok:true,duplicate:false})
     assert.equal((db.prepare('SELECT COUNT(*) AS n FROM max_user_links').get() as any).n,0)
     await delivery.drain()
+    const otherConsent={update_type:'message_created',timestamp:4,chat_id:66,user:{user_id:66},message:{body:{text:'ДА'}}}
+    delivery.receive('hook-key','webhook-secret',otherConsent)
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM max_user_links').get() as any).n,0)
     const consent={update_type:'message_created',timestamp:2,chat_id:55,user:{user_id:55},message:{body:{text:'ДА'}}}
     assert.deepEqual(delivery.receive('hook-key','webhook-secret',consent),{ok:true,duplicate:false})
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_user_links WHERE account=7 AND role='client'").get() as any).n,1)
