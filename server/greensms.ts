@@ -1337,7 +1337,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       sender: setting.sender,
       tokenSaved: !!setting.secret,
       planAvailable: hasOption(account, 'sms'),
-      platformAvailable: !!platform?.enabled && !!platform.secret,
+      platformAvailable: isGreenSmsModuleEnabled() && !!platform?.enabled && !!platform.secret,
       events: readGreenSmsEvents(account),
     })
   })
