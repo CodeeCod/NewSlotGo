@@ -220,7 +220,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       const target=Date.UTC(parts[0],parts[1]-1,parts[2],Math.floor(visit.start/60)-3,visit.start%60)
       const delta=target-now
       for(const [type,lead] of [['reminder_24h',24*60*60_000],['reminder_2h',2*60*60_000]] as const) {
-        if(delta>lead||delta<lead-60*60_000)continue
+        if(delta>lead||delta<=0)continue
         const claimed=db.prepare('INSERT OR IGNORE INTO max_reminder_dispatch(account,appointment_id,reminder_type,target_at,created_at) VALUES(?,?,?,?,?)')
           .run(row.account,row.id,type,target,now).changes
         if(!claimed)continue
