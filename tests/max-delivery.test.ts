@@ -19,7 +19,8 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     let sends=0
     const delivery=createMaxDelivery(db,async (url,init)=>{
       sends++
-      assert.match(String(url),/platform-api2\\.max\\.ru\\/messages\\?user_id=55/)
+      assert.ok(String(url).startsWith('https://platform-api2.max.ru'))
+      assert.ok(String(url).includes('/messages?user_id=55'))
       assert.equal((init?.headers as any).Authorization,'org-token')
       return new Response(JSON.stringify({success:true}),{status:200})
     })
