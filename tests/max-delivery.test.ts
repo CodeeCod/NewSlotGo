@@ -16,15 +16,15 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     const {createMaxDelivery}=await import('../server/max-delivery')
     const bots=createMaxService(db)
     bots.saveBot('organization',7,'org-token','Org bot')
-    db.prepare("UPDATE max_bots SET username='org_bot',webhook_key='hook-key',webhook_secret_encrypted=? WHERE scope='organization' AND account=7")
-      .run(encryptPlatformSecret('webhook-secret'))
     let sends=0
     const delivery=createMaxDelivery(db,async (url,init)=>{
       sends++
-      assert.match(String(url),/platform-api2\.max\.ru\/messages\?user_id=55/)
+      assert.match(String(url),/platform-api2\\.max\\.ru\\/messages\\?user_id=55/)
       assert.equal((init?.headers as any).Authorization,'org-token')
       return new Response(JSON.stringify({success:true}),{status:200})
     })
+    db.prepare("UPDATE max_bots SET username='org_bot',webhook_key='hook-key',webhook_secret_encrypted=? WHERE scope='organization' AND account=7")
+      .run(encryptPlatformSecret('webhook-secret'))
     const link=delivery.issueLink(7,'client','+79990000000')
     assert.equal(link.ok,true)
     if(!link.ok)throw new Error(link.error)
