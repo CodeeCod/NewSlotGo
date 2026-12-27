@@ -17,7 +17,7 @@ test('MAX service stores encrypted bot credentials and reports only safe metadat
     assert.equal(saved?.configured, true)
     assert.equal(saved?.scope, 'platform')
     assert.equal(JSON.stringify(saved).includes('secret-max-token'), false)
-    const raw = db.prepare('SELECT token_encrypted FROM max_bots WHERE scope=? AND account=0').get() as any
+    const raw = db.prepare('SELECT token_encrypted FROM max_bots WHERE scope=? AND account=0').get('platform') as any
     assert.notEqual(raw.token_encrypted, 'secret-max-token')
     assert.equal(service.readToken('platform', 0), 'secret-max-token')
     assert.equal(service.moduleEnabled(), true)
