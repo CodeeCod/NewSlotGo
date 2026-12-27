@@ -37,3 +37,25 @@ export function MessageTemplatesAdmin({token}:{token:string}) {
   <div className="registry">{rows.map(row=><div key={row.id} className="registryRow"><span><b>{row.name}</b><small>{events.find(x=>x[0]===row.event)?.[1]||row.event} · {channels.find(x=>x[0]===row.channel)?.[1]||row.channel} · {row.language}</small><small>{row.body}</small></span><span>{row.enabled?'Активен':'Отключён'}</span><button className="border" onClick={()=>{setForm({...row,enabled:!!row.enabled});setEditing(true)}}>Изменить</button><button className="border" disabled={busy} onClick={()=>row.id&&remove(row.id)}>Удалить</button></div>)}{!rows.length&&!editing&&<p>Системных шаблонов пока нет. Создайте первый шаблон.</p>}</div>
  </section>
 }
+
+export function MessageTemplatesOwner({token}:{token:string}) {
+ const [rows,setRows]=useState<Template[]>([]),[form,setForm]=useState<Template>(empty),[editing,setEditing]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
+ const headers={'Content-Type':'application/json','X-Slot':token}
+ async function load(){const r=await fetch(API_BASE+'/api/private/message-templates',{headers});if(!r.ok)throw new Error('Не удалось загрузить шаблоны организации.');const d=await r.json();setRows(d.rows||[])}
+ useEffect(()=>{load().catch(e=>setNotice(e.message))},[token])
+ async function save(){setBusy(true);setNotice('');try{const r=await fetch(API_BASE+'/api/private/message-templates',{method:'POST',headers,body:JSON.stringify(form)});const d=await r.json();if(!r.ok)throw new Error(d.error||'Не удалось сохранить шаблон.');await load();setEditing(false);setNotice('Шаблон сохранён.')}catch(e:any){setNotice(e.message)}finally{setBusy(false)}}
+ async function remove(id:number){setBusy(true);try{const r=await fetch(API_BASE+'/api/private/message-templates/'+id+'/delete',{method:'POST',headers,body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Не удалось удалить шаблон.');await load();setNotice('Шаблон удалён.')}catch(e:any){setNotice(e.message)}finally{setBusy(false)}}
+ return <article className="settingsCard"><div className="settingsHeading"><div><h2>Шаблоны сообщений</h2><p>Настройте тексты уведомлений для клиентов и сотрудников. Системные шаблоны SlotGo остаются доступными по умолчанию.</p></div><button type="button" className="border" onClick={()=>{setForm({...empty});setEditing(true)}}>Создать шаблон</button></div>
+ {notice&&<p role="status">{notice}</p>}
+ {editing&&<form onSubmit={e=>{e.preventDefault();save()}}>
+  <label>Название<input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} required maxLength={100}/></label>
+  <div className="formGrid"><label>Событие<select value={form.event} onChange={e=>setForm({...form,event:e.target.value})}>{events.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label>Канал<select value={form.channel} onChange={e=>setForm({...form,channel:e.target.value})}>{channels.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label>Язык<input value={form.language} onChange={e=>setForm({...form,language:e.target.value})} maxLength={5}/></label></div>
+  {form.channel==='email'&&<label>Тема письма<input value={form.subject} onChange={e=>setForm({...form,subject:e.target.value})} maxLength={200}/></label>}
+  <label>Текст<textarea rows={6} value={form.body} onChange={e=>setForm({...form,body:e.target.value})} maxLength={4000} required/></label>
+  <p>Переменные: {variables.map(v=><button type="button" className="border" key={v} onClick={()=>setForm({...form,body:form.body+' {{'+v+'}}'})}>{'{{'+v+'}}'}</button>)}</p>
+  <label><input type="checkbox" checked={!!form.enabled} onChange={e=>setForm({...form,enabled:e.target.checked})}/> Активен</label>
+  <div className="row"><button className="primary" disabled={busy}>Сохранить</button><button type="button" className="border" onClick={()=>setEditing(false)}>Отмена</button></div>
+ </form>}
+ <div className="registry">{rows.map(row=><div key={row.id} className="registryRow"><span><b>{row.name}</b><small>{events.find(x=>x[0]===row.event)?.[1]||row.event} · {channels.find(x=>x[0]===row.channel)?.[1]||row.channel} · {row.language}</small><small>{row.body}</small></span><button type="button" className="border" onClick={()=>{setForm({...row,enabled:!!row.enabled});setEditing(true)}}>Изменить</button><button type="button" className="border" disabled={busy} onClick={()=>row.id&&remove(row.id)}>Удалить</button></div>)}{!rows.length&&<p>Пока используются системные шаблоны.</p>}</div>
+ </article>
+}
