@@ -197,6 +197,15 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     res.json({ ok: true, bot: service.getBot('organization', parsed.data.account) })
   })
 
+  app.post('/api/admin/max/organization-bots/status', (req, res) => {
+    const parsed = z.object({ account: z.number().int().positive(), enabled: z.boolean() }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).json({ error: 'Укажите организацию и состояние подключения.' }); return }
+    const changed = service.setBotEnabled('organization', parsed.data.account, parsed.data.enabled)
+    if (changed) audit(parsed.data.enabled ? 'Включён собственный бот MAX организации' : 'Отключён собственный бот MAX организации',
+      'Организация № ' + parsed.data.account)
+    res.json({ ok: true, changed })
+  })
+
   app.post('/api/admin/max/organization-bots/remove', (req, res) => {
     const parsed = z.object({ account: z.number().int().positive() }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).json({ error: 'Укажите организацию.' }); return }
