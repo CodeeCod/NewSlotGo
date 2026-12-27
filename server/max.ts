@@ -173,6 +173,7 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     const existing = service.getBot('platform', 0)
     if (parsed.data.token) service.saveBot('platform', 0, parsed.data.token, parsed.data.label)
     else if (parsed.data.enabled && !existing) { res.status(400).json({ error: 'Для первого подключения укажите токен бота.' }); return }
+    else if (existing) sql.prepare('UPDATE max_bots SET label=?,updated_at=? WHERE scope=? AND account=?').run(parsed.data.label, Date.now(), 'platform', 0)
     if (service.getBot('platform', 0)) service.setBotEnabled('platform', 0, parsed.data.enabled)
     audit(parsed.data.enabled ? 'Сохранены настройки центрального бота MAX' : 'Отключён центральный бот MAX')
     res.json({ ok: true, platformBot: service.getBot('platform', 0) })
@@ -258,6 +259,8 @@ export function registerMaxOwnerRoutes(app: Express, audit: Audit) {
         .run(checked.botId, checked.username, Date.now(), 'organization', account)
     } else if (!existing) {
       res.status(400).json({ error: 'Для первого подключения укажите токен MAX.' }); return
+    } else {
+      sql.prepare('UPDATE max_bots SET label=?,updated_at=? WHERE scope=? AND account=?').run(parsed.data.label, Date.now(), 'organization', account)
     }
     service.setBotEnabled('organization', account, parsed.data.enabled)
     audit(parsed.data.enabled ? 'Сохранены настройки собственного MAX-бота' : 'Отключён собственный MAX-бот',
