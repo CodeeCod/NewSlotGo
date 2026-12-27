@@ -16,7 +16,7 @@ export function MaxAdminSettings({token}:{token:string}){
  async function setOrganizationBot(account:number,value:boolean){await action(async()=>{const result=await request('admin/max/organization-bots/status',token,{account,enabled:value});if(result.webhook&&!result.webhook.ok)setError(result.webhook.error);await reload()})}
  async function removeOrganizationBot(account:number){if(!window.confirm('Удалить подключение MAX-бота этой организации?'))return;await action(async()=>{await request('admin/max/organization-bots/remove',token,{account});await reload();setNotice('Подключение организации удалено.')})}
  return <section className="maxSettings">
-  <div className="maxIntro"><Bot/><div><h2>Интеграция MAX</h2><p>Независимый канал уведомлений. На этом этапе настраиваются подключения ботов; отправка сообщений и Webhook пока не активны.</p></div></div>
+  <div className="maxIntro"><Bot/><div><h2>Интеграция MAX</h2><p>Независимый канал уведомлений с центральным ботом SlotGo и ботами организаций, привязкой получателей с согласием и доставкой через устойчивую очередь.</p></div></div>
   {error&&<p role="alert" className="maxError"><AlertCircle/> {error}</p>}{notice&&<p role="status" className="maxNotice">{notice}</p>}
   <article className="settingsCard maxCard">
    <div className="settingsHeading"><Power/><div><h2>Глобальное управление модулем</h2><p>Отключение блокирует будущие операции MAX, но не удаляет сохранённые токены и подключения.</p></div></div>
