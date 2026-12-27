@@ -8,6 +8,7 @@ import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Se
 import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
+import {ownerMessageTemplateRoutes} from './message-templates'
 import {notify,enqueueNotification,sendVerificationMail} from './mail'
 import {telegramRoutes} from './telegram'
 import {publicSite,avatarDir} from './config'
@@ -19,6 +20,7 @@ import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
 import {notifyNewAppointment} from './push'
+import {queueGreenSms,cancelPendingGreenSmsReminders} from './greensms'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
@@ -204,7 +206,17 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   return {status:201 as const,response,replayed:false}
  }).immediate()
  if('message'in result){res.status(result.status).send(result.message);return}
- if(result.status===201)notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
+ if(result.status===201){
+  notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
+  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
+  const serviceName=catalog(id,biz)[u.service]?.name||'услуга'
+  queueGreenSms(id,'created','public-booking-'+result.response.id+'-created',u.phone,
+   company+': запись создана на '+u.day+' в '+time(u.start)+'. Услуга: '+serviceName+'.',{
+    client_name:u.name,service_name:serviceName,employee_name:team(id).find(e=>e.id===u.staff)?.name||'',
+    booking_date:u.day,booking_time:time(u.start),company_name:company,
+    branch_name:branches(id).find(b=>b.id===bookingData.branch)?.name||'',
+   })
+ }
  const appointment={...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0}
  const telegramLink=telegram.issueLink(id,u.phone,result.response.id)
  if(result.status===201){telegram.notifyAppointment(id,appointment,'created');telegram.notifyTeamAppointment(id,appointment,'created');void telegram.drain()}
@@ -318,6 +330,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.originalUrl} · HTTP ${res.statusCode}`)})
  next()
  })
+ ownerMessageTemplateRoutes(app,audit)
  const telegram=telegramRoutes(app,sql,audit)
  app.get('/api/private/telegram-notifications',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getSettings(res.locals.id))})
  app.post('/api/private/telegram-notifications',(req,res)=>{
@@ -607,6 +620,15 @@ app.post('/api/private/password',async(req,res)=>{
  }).immediate()
  if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
  if(result.event==='created')notifyNewAppointment(id,result.visit.staff,result.visit.id,result.visit.day,result.visit.start)
+ if(result.event==='changed'||result.event==='cancelled')cancelPendingGreenSmsReminders(id,result.visit.id)
+ const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
+ const serviceName=catalog(id,biz)[result.visit.service]?.name||'услуга'
+ queueGreenSms(id,result.event,'owner-visit-'+result.visit.id+'-'+result.event+'-'+result.visit.day+'-'+result.visit.start,
+  result.visit.phone,company+': '+(result.event==='created'?'запись создана':result.event==='cancelled'?'запись отменена':'запись изменена')+' на '+result.visit.day+' в '+time(result.visit.start)+'. Услуга: '+serviceName+'.',{
+   client_name:result.visit.name,service_name:serviceName,employee_name:team(id).find(e=>e.id===result.visit.staff)?.name||'',
+   booking_date:result.visit.day,booking_time:time(result.visit.start),company_name:company,
+   branch_name:branches(id).find(b=>b.id===result.visit.branch)?.name||'',
+  })
  telegram.notifyAppointment(id,result.visit,result.event)
  telegram.notifyTeamAppointment(id,result.visit,result.event)
  void telegram.drain()

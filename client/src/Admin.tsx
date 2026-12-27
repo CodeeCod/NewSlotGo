@@ -1,6 +1,6 @@
 import {useState,useEffect} from 'react'
 declare const __SLOTGO_BUILD_VERSION__: string
-import {ArrowLeft,Building2,Users,Tags,Mail,History,LogOut,ShieldCheck,ChevronRight,RefreshCw,X,Send,Plug,Search,Bell,Activity} from 'lucide-react'
+import {ArrowLeft,Building2,Users,Tags,Mail,History,LogOut,ShieldCheck,ChevronRight,RefreshCw,X,Send,Plug,Search,Bell,Activity,Smartphone,FileText} from 'lucide-react'
 import {request} from './Owner'
 import {Services} from './Services'
 import {profiles} from "@shared/model"
@@ -12,10 +12,12 @@ import {Layers,Crown} from 'lucide-react'
 import {CeoPanel} from './Ceo'
 import {Rates} from './Rates'
 import type {Pricing} from '@shared/plans'
-const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram','Haskimail API','Диагностика']
-const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send,Plug,Activity]
+const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram','Haskimail API','GreenSMS','Шаблоны сообщений','Диагностика']
+const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send,Plug,Smartphone,FileText,Activity]
 import {Brand} from './Site'
 import {DiagnosticsPanel} from './Diagnostics'
+import {GreenSmsAdminPanel} from './GreenSmsSettings'
+import {MessageTemplatesAdmin} from './MessageTemplates'
 const brand=<Brand/>
 const msg=(e:any)=>e.status&&e.status<500?e.message:'Не удалось выполнить запрос. Повторите попытку.'
 const count=(o:Org)=>o.catalog.filter(s=>s.active).length
@@ -28,7 +30,7 @@ function LegalDetailsView({details}:{details:Record<string,string>|null}){
 
 export function Admin({entry,initialReady,back}:{entry:string,initialReady:boolean,back:()=>void}){
  const [token,session]=useState(()=>{try{return sessionStorage.getItem('slotgo_admin_token')||''}catch{return ''}}),[ready,state]=useState(initialReady),[code,apply]=useState(''),[loading,wait]=useState(false),[error,fail]=useState('')
- const [tab,T]=useState(0),[data,set]=useState<Omit<Data,'orgs'>&{pricing:Pricing,orgs:(Org&{plan:string})[]}>(),[search,Q]=useState(''),[id,select]=useState(0),[modal,M]=useState(''),[employee,person]=useState<Employee>(),[filter,H]=useState('all')
+ const [tab,T]=useState(0),[data,set]=useState<Omit<Data,'orgs'>&{pricing:Pricing,orgs:(Org&{plan:string})[]}>(),[search,Q]=useState(''),[id,select]=useState(0),[modal,M]=useState(''),[employee,person]=useState<Employee>(),[filter,H]=useState('all'),[billingDetails,setBillingDetails]=useState<any>(null)
  function clear(){T(0);session('');try{sessionStorage.removeItem('slotgo_admin_token')}catch{};set(undefined);select(0);Q('');M('');person(undefined);H('all')}
  async function run(fn:()=>Promise<void>){
  wait(true);fail('')
@@ -37,6 +39,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  const api=(path:string,body?:unknown,t=token)=>request('admin/'+path,t,body)
  async function reload(t=token){set(await api('data',undefined,t))}
  useEffect(()=>{if(!token)return;let active=true;reload(token).catch((e:any)=>{if(!active)return;if(e.status===401){try{sessionStorage.removeItem('slotgo_admin_token')}catch{};session('');state(true)}else fail(msg(e))});return()=>{active=false}},[])
+ useEffect(()=>{if(modal!=='Организация'||!id){setBillingDetails(null);return}let active=true;request('admin/billing/'+id,token).then(value=>{if(active)setBillingDetails(value)}).catch(()=>{if(active)setBillingDetails({error:true,ledger:[]})});return()=>{active=false}},[modal,id,token])
  const alert=error&&<p role="alert">{error}</p>
  if(!data)return <div className="owner auth rootAuth"><header>{brand}<button onClick={back}><ArrowLeft/>Назад</button></header><article>
  <ShieldCheck className="adminMark"/><h1>Суперадминистратор</h1>
@@ -95,13 +98,15 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  {tab===7&&<PushAdminPanel token={token}/>}
  {tab===8&&<TelegramAdminPanel token={token}/>}
  {tab===9&&<HaskimailAdminPanel token={token}/>}
- {tab===10&&<DiagnosticsPanel token={token}/>}
+ {tab===10&&<GreenSmsAdminPanel token={token}/>}
+  {tab===11&&<MessageTemplatesAdmin token={token}/>}
+ {tab===12&&<DiagnosticsPanel token={token}/>}
  {tab===4&&<div className="registry log">{data.log.map(l=><div key={l.id}><small>{new Date(l.stamp).toLocaleString('ru',{timeZone:'Europe/Moscow'})} МСК</small><b>{l.event}</b><span>{l.detail}</span></div>)}</div>}
  </main></div>
  {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>
  {modal==='Организация'&&<LegalDetailsView details={o.legalDetails} />}
  {['Владелец','Организация'].includes(modal)?<>
- {modal==='Организация'&&<><div className="rateAssign"><b>Виртуальный баланс</b><h3>{(o.billing.balanceKop/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</h3>{o.billing.debtKop>0&&<p role="alert">Задолженность: {(o.billing.debtKop/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</p>}<form onSubmit={e=>{e.preventDefault();const amount=Number(new FormData(e.currentTarget).get('amount'));run(async()=>{await api('billing/topup',{account:o.id,amount});await reload();M('')})}}><label>Пополнить баланс, ₽<input name="amount" type="number" min="0.01" max="10000000" step="0.01" required placeholder="Например, 1500.00"/></label><button className="primary wide" disabled={loading}>Пополнить вручную</button></form><small>Сначала погашается задолженность, остаток зачисляется на баланс.</small></div><form className="rateAssign" onSubmit={e=>{
+ {modal==='Организация'&&<><div className="rateAssign"><b>Виртуальный баланс</b><h3>{(o.billing.balanceKop/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</h3>{o.billing.debtKop>0&&<p role="alert">Задолженность: {(o.billing.debtKop/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</p>}<form onSubmit={e=>{e.preventDefault();const amount=Number(new FormData(e.currentTarget).get('amount'));run(async()=>{await api('billing/topup',{account:o.id,amount});await reload();M('')})}}><label>Пополнить баланс, ₽<input name="amount" type="number" min="0.01" max="10000000" step="0.01" required placeholder="Например, 1500.00"/></label><button className="primary wide" disabled={loading}>Пополнить вручную</button></form><small>Сначала погашается задолженность, остаток зачисляется на баланс.</small></div><div className="rateAssign"><b>История начислений и платежей</b>{billingDetails?.ledger?.length?<div className="billingLedger">{billingDetails.ledger.slice(0,20).map((row:any)=><p key={row.id}><span>{new Date(row.createdAt).toLocaleString('ru-RU')} · {row.description}{row.actor?' · '+row.actor:''}</span><b className={row.amountKop<0?'billingDebit':'billingCredit'}>{row.amountKop>0?'+':''}{(row.amountKop/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})} ₽</b></p>)}</div>:<small>{billingDetails?.error?'Не удалось загрузить историю операций.':billingDetails?'Операций пока нет.':'Загрузка истории операций…'}</small>}</div><form className="rateAssign" onSubmit={e=>{
  e.preventDefault();const plan=new FormData(e.currentTarget).get('plan')
  run(async()=>{await api('subscription',{account:o.id,plan});await reload();M('')})
  }}><label>Тариф организации<select name="plan" defaultValue={o.plan}>{data.pricing.plans.filter(p=>p.status==='active'||p.id===o.plan).map(p=><option key={p.id} disabled={p.status!=='active'} value={p.id}>{p.name} · {p.price} ₽/мес.</option>)}</select></label>

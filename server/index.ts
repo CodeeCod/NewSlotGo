@@ -71,7 +71,6 @@ app.use('/api/book', rateLimit({ windowMs: 60_000, max: 30 }))
 
 ;(async () => {
   await registerRoutes(httpServer, app)
-
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500
     console.error('Internal Server Error:', err)

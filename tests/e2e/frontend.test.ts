@@ -39,8 +39,9 @@ before(async () => {
       SLOTGO_DB: join(directory, 'frontend.sqlite'),
       ALLOW_REGISTRATION: 'true',
       SITE_NAME: 'SlotGo',
-      SUPERADMIN_LOGIN: '',
-      SUPERADMIN_PASSWORD: '',
+      SUPERADMIN_LOGIN: 'browser.admin@example.test',
+      SUPERADMIN_PASSWORD: 'Browser-admin-password-2026',
+      SUPERADMIN_URL: '/control.html',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -318,6 +319,351 @@ test('public help is comfortable on a phone-sized viewport and uses the landing 
     await current.getByRole('tab', { name: 'Кабинет сотрудника' }).click();
     await current.getByRole('heading', { name: 'Руководство сотрудника' }).waitFor();
     assert.equal(await current.getByRole('tab', { name: 'Кабинет сотрудника' }).isVisible(), true);
+    assert.deepEqual(diagnostics, []);
+  } finally {
+    await context.close();
+  }
+});
+
+
+test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp test form', async () => {
+  const context = await browser.newContext();
+  const current = await context.newPage();
+  const diagnostics: string[] = [];
+  let submitted: Record<string, unknown> | undefined;
+  let submittedHlr: Record<string, unknown> | undefined;
+  let submittedCallPassword: Record<string, unknown> | undefined;
+  let submittedIncomingCall: Record<string, unknown> | undefined;
+  let callRows: any[] = [];
+  let hlrRows: any[] = [];
+  let importedCsv: string | undefined;
+  let accountInfoRequests = 0;
+  await current.route('**/api/admin/greensms/financial-analytics/export?days=*', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      filename: 'greensms-financial-report-2026-12-27.csv', content: '\uFEFFРаздел;Период;Сервис;Валюта\r\nСервисы;За период;SMS;RUB',
+    }) });
+  });
+  await current.route('**/api/admin/greensms/financial-analytics?days=*', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      summary: { operations: 4, successful: 2, failed: 1, pendingOrOther: 1, unconfirmedCostOperations: 1,
+        confirmedCosts: [{ currency: 'RUB', amountMinor: 600, pricedOperations: 2, averageMinor: 300 }] },
+      byService: [
+        { service: 'sms', label: 'SMS', operations: 2, successful: 1, failed: 1, pendingOrOther: 0, pricedOperations: 1, unconfirmedCostOperations: 0, costs: [{ currency: 'RUB', amountMinor: 200, pricedOperations: 1, averageMinor: 200 }] },
+        { service: 'hlr', label: 'HLR', operations: 2, successful: 1, failed: 0, pendingOrOther: 1, pricedOperations: 1, unconfirmedCostOperations: 1, costs: [{ currency: 'RUB', amountMinor: 400, pricedOperations: 1, averageMinor: 400 }] },
+      ],
+      daily: [{ period: '2026-12-26', service: 'sms', currency: 'RUB', operations: 1, amountMinor: 200 }],
+      monthly: [{ period: '2026-12', service: 'sms', currency: 'RUB', operations: 1, amountMinor: 200 }],
+      providerStatement: { importedOperations: 1, groups: [{ source: 'SMS → Детализация', direction: 'debit', currency: 'RUB', operations: 1, amountMinor: 400, matched: 0 }], daily: [], monthly: [], note: 'Детализация показывается отдельно.' },
+      notes: { averages: 'Средняя стоимость рассчитывается отдельно по валюте.' },
+    }) });
+  });
+  current.on('pageerror', (error) => diagnostics.push('pageerror: ' + error.message));
+  current.on('console', (message) => { if (message.type() === 'error') diagnostics.push('console: ' + message.text()); });
+  await current.route('**/api/admin/greensms/account-info*', async (route) => {
+    accountInfoRequests++;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      checkedAt: '2026-12-26T18:00:00.000Z',
+      balance: { ok: true, data: { balance: '125.50', currency: 'RUB' } },
+      tariff: { ok: true, data: { tariff: [
+        { country_name: 'Belarus', country_code: 'BY', operator_name: 'MTS', mcc: 257, mnc: 2, price_sms: '25.00', price_sms_template: '5.00', price_call: '1.50', price_call_receive: '0.75', price_voice: '3.0', price_simpush: '2.5', price_telegram: '1.6' },
+        { country_name: 'Belarus', country_code: 'BY', operator_name: 'A1', mcc: 257, mnc: 1, price_sms: '25.00', price_sms_template: '5.00', price_call: '1.50', price_call_receive: '0.75', price_voice: '3.0', price_simpush: '2.5', price_telegram: '1.6' },
+        { country_name: 'Armenia', country_code: 'AM', operator_name: 'Ucom', mcc: 283, mnc: 10, price_sms: '25.00', price_sms_template: '25.00', price_call: '1.50', price_call_receive: '0.75', price_voice: '3.0', price_simpush: '2.5', price_telegram: '1.6' },
+      ] } },
+      serviceStatus: { ok: true, data: { status: 'ok' } },
+    }) });
+  });
+  await current.route('**/api/admin/greensms/channels', async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ viberEnabled: true, whatsappEnabled: true, hlrEnabled: true, callPasswordEnabled: true, incomingCallEnabled: true }) });
+    } else {
+      await route.continue();
+    }
+  });
+  await current.route('**/api/admin/greensms/calls', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: callRows }) });
+  });
+  await current.route('**/api/admin/greensms/calls/password', async (route) => {
+    submittedCallPassword = route.request().postDataJSON();
+    callRows.unshift({
+      id: 2, kind: 'call_password', phone_masked: '79••••••22',
+      provider_request_id: '12345678-1234-4234-8234-123456789012',
+      status: 'accepted', provider_cost_minor: null, provider_cost_currency: null, created_at: Date.now(),
+    });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      ok: true, id: 2, requestId: '12345678-1234-4234-8234-123456789012', phone: '79••••••22', status: 'accepted', cost: null,
+    }) });
+  });
+  await current.route('**/api/admin/greensms/calls/incoming', async (route) => {
+    submittedIncomingCall = route.request().postDataJSON();
+    callRows.unshift({
+      id: 3, kind: 'incoming', phone_masked: '79••••••22', provider_request_id: '12345678-1234-4234-8234-123456789013',
+      provider_number: '74951234567', status: 'accepted', provider_cost_minor: 35, provider_cost_currency: 'RUB', created_at: Date.now(),
+    });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      ok: true, id: 3, requestId: '12345678-1234-4234-8234-123456789013', phone: '79••••••22', number: '74951234567', status: 'accepted', cost: { amountMinor: 35, currency: 'RUB' },
+    }) });
+  });
+  await current.route('**/api/admin/greensms/hlr', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: true, rows: hlrRows }) });
+  });
+  await current.route('**/api/admin/greensms/hlr/check', async (route) => {
+    submittedHlr = route.request().postDataJSON();
+    hlrRows = [{
+      id: 1, phone_masked: '79••••••22', provider_request_id: '12345678-1234-4234-8234-123456789012',
+      status: 'accepted', result: { request_id: '12345678-1234-4234-8234-123456789012' },
+      provider_cost_minor: null, provider_cost_currency: null, created_at: Date.now(),
+    }];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      ok: true, id: 1, requestId: '12345678-1234-4234-8234-123456789012', phone: '79••••••22', status: 'accepted',
+      result: { request_id: '12345678-1234-4234-8234-123456789012' }, cost: null,
+    }) });
+  });
+  await current.route('**/api/admin/greensms/hlr/*/status', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, id: 1, status: 'completed', result: { status: 'active', country: 'RU', network: 'Test carrier', mcc: '250', mnc: '01' }, cost: null }) });
+  });
+  await current.route('**/api/admin/greensms/reconciliation', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      importedOperations: 1, unmatchedDebits: [{
+        operation_id: 'greensms-browser-row', occurred_at: Date.parse('2026-12-26T13:12:57Z'),
+        amount_minor: 1290, description: JSON.stringify({ source: 'greensms_sms_detail', fields: {
+          'Телефон': '79990000001', 'Дата отправки': '2026-12-26 13:12:57', 'Статус': 'Доставлено',
+          'Отправитель': 'GREENSMS', 'Текст': 'Полный текст', 'Страна': 'Россия', 'Оператор': 'Билайн',
+          'Регион': 'Москва', 'Тэг': 'slotgo-test', 'SMS': '1', 'Цена': '12,9',
+        } }),
+      }],
+    }) });
+  });
+  await current.route('**/api/admin/greensms/reconciliation/import', async (route) => {
+    importedCsv = route.request().postDataJSON().csv;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: 1, inserted: 1, duplicates: 0 }) });
+  });
+  await current.route('**/api/admin/greensms/test-channel-send', async (route) => {
+    submitted = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: 9876, recipient: '+79990001122', requestId: 'browser-mocked-provider-request' }),
+    });
+  });
+  try {
+    await current.goto(baseUrl + '/control.html', { waitUntil: 'networkidle' });
+    await current.getByRole('heading', { name: 'Суперадминистратор' }).waitFor();
+    await current.getByLabel('Логин или почта администратора').fill('browser.admin@example.test');
+    await current.getByLabel('Пароль').fill('Browser-admin-password-2026');
+    await current.getByRole('button', { name: 'Войти в панель' }).click();
+    await current.getByRole('heading', { name: 'Организации' }).waitFor();
+    await current.getByRole('button', { name: 'GreenSMS', exact: true }).click();
+
+    const greenSmsHeading = current.locator('h1').filter({ hasText: 'GreenSMS' });
+    await greenSmsHeading.waitFor();
+    const greenSmsIntro = current.locator('.greenSmsAdminHeader');
+    assert.equal((await greenSmsIntro.locator('h2').innerText()).trim(), 'GreenSMS');
+    assert.equal((await greenSmsIntro.locator('p').innerText()).trim(), 'Управление SMS, Viber, WhatsApp, звонками и проверкой номеров.');
+    assert.equal(await greenSmsIntro.getByText(/Центр управления общим аккаунтом SlotGo/).count(), 0, 'the GreenSMS intro must use plain, task-oriented wording');
+    const accountInfo = current.getByTestId('greensms-admin-account-info');
+    try {
+      await accountInfo.getByText('Тариф и доступные услуги').waitFor();
+    } catch (error) {
+      throw new Error('GreenSMS account overview did not render. Body: ' + (await current.locator('body').innerText()) + '\\nBrowser diagnostics: ' + diagnostics.join('\\n'));
+    }
+    try {
+      await accountInfo.getByTestId('greensms-account-balance').getByText('125.50 RUB').waitFor();
+    } catch (error) {
+      throw new Error('GreenSMS mocked balance did not render. Account overview count: ' + await accountInfo.count() + ', visible: ' + await accountInfo.isVisible().catch(() => false) + ', mock requests: ' + accountInfoRequests + '. Body: ' + (await current.locator('body').innerText()) + '\\nBrowser diagnostics: ' + diagnostics.join('\\n'));
+    }
+    const tariffTable = accountInfo.getByTestId('greensms-tariff-table');
+    await tariffTable.getByText('MTS', { exact: true }).waitFor();
+    await tariffTable.getByText('25.00', { exact: true }).first().waitFor();
+    assert.equal(await tariffTable.locator('tbody tr').count(), 3);
+    await accountInfo.getByRole('searchbox', { name: 'Поиск по стране, оператору или MCC/MNC' }).fill('MTS');
+    assert.equal(await tariffTable.locator('tbody tr').count(), 1, 'tariff search must filter operator rows');
+    await tariffTable.getByText('MTS', { exact: true }).waitFor();
+    await accountInfo.getByTestId('greensms-account-api-status').getByText('ok', { exact: true }).waitFor();
+    assert.equal(await accountInfo.locator('pre.greenSmsApiResponse').count(), 0, 'raw provider JSON must not be shown');
+    const balanceSummary = current.locator('#greensms-overview');
+    await balanceSummary.waitFor({ state: 'attached' });
+    assert.equal(await balanceSummary.count(), 1, 'the balance summary must be directly below the GreenSMS heading');
+    const sectionMenu = current.locator('.greenSmsSectionNav');
+    const serviceMenu = current.getByTestId('greensms-service-navigation');
+    assert.deepEqual((await serviceMenu.locator('button').allTextContents()).map(value => value.trim()), ['SMS', 'Viber', 'WhatsApp', 'Voice · скоро', 'Call Password', 'Входящие звонки', 'HLR']);
+    assert.equal(await serviceMenu.getByRole('button', { name: /Voice: раздел будет доступен/i }).isDisabled(), true);
+    const serviceMenuLayout = await serviceMenu.evaluate(element => {
+      const style = getComputedStyle(element);
+      return { display: style.display, flexWrap: style.flexWrap, overflowX: style.overflowX };
+    });
+    assert.equal(serviceMenuLayout.display, 'flex');
+    assert.equal(serviceMenuLayout.flexWrap, 'nowrap');
+    assert.equal(serviceMenuLayout.overflowX, 'auto');
+    assert.deepEqual(await sectionMenu.locator('button').allTextContents(), ['Обзор', 'Сервисы', 'Расходы', 'Журнал', 'Настройки']);
+    const assertCompactSectionMenu = async (label: string) => {
+      const styles = await sectionMenu.evaluate((element) => {
+        const menu = getComputedStyle(element);
+        const firstButton = element.querySelector('button') as HTMLButtonElement;
+        const button = getComputedStyle(firstButton);
+        return { display: menu.display, flexWrap: menu.flexWrap, overflowX: menu.overflowX, buttonWidth: button.width, buttonFlexShrink: button.flexShrink, buttonWhiteSpace: button.whiteSpace };
+      });
+      assert.equal(styles.display, 'flex', label + ': GreenSMS section menu must use the compact horizontal layout');
+      assert.equal(styles.flexWrap, 'nowrap', label + ': GreenSMS section menu must remain on one line');
+      assert.equal(styles.overflowX, 'auto', label + ': GreenSMS section menu must scroll horizontally when needed');
+      assert.equal(styles.buttonFlexShrink, '0', label + ': menu buttons must keep their compact intrinsic width');
+      assert.equal(styles.buttonWhiteSpace, 'nowrap', label + ': menu labels must not wrap');
+    };
+    await current.setViewportSize({ width: 1440, height: 900 });
+    await assertCompactSectionMenu('desktop');
+    await current.setViewportSize({ width: 390, height: 844 });
+    await assertCompactSectionMenu('mobile');
+    await current.setViewportSize({ width: 1440, height: 900 });
+    const adminPath = new URL(current.url()).pathname;
+    for (const section of ['overview', 'send', 'analytics', 'history', 'settings']) {
+      await sectionMenu.locator('button[data-section="' + section + '"]').click();
+      assert.equal(new URL(current.url()).pathname, adminPath, 'GreenSMS section navigation must keep the superadmin route');
+      assert.equal(new URL(current.url()).hash, '', 'GreenSMS section navigation must not modify the URL hash');
+      assert.equal(await sectionMenu.locator('button[data-section="' + section + '"]').getAttribute('aria-pressed'), 'true');
+      await greenSmsHeading.waitFor();
+    }
+    assert.equal(await current.locator('#greensms-analytics').count(), 1);
+    await sectionMenu.locator('button[data-section="analytics"]').click();
+    assert.equal(await current.getByRole('heading', { name: 'Динамика по дням' }).count(), 1, 'analytics must expose the daily trend section');
+    await current.getByTestId('greensms-financial-analytics').getByRole('heading', { name: 'Финансовая аналитика GreenSMS' }).waitFor();
+    await current.getByTestId('greensms-financial-analytics').getByText('6.00 RUB', { exact: true }).waitFor();
+    const downloadPromise = current.waitForEvent('download');
+    await current.getByTestId('greensms-financial-analytics').getByRole('button', { name: 'Экспорт CSV' }).click();
+    const reportDownload = await downloadPromise;
+    assert.equal(reportDownload.suggestedFilename(), 'greensms-financial-report-2026-12-27.csv');
+    assert.equal(await current.locator('#greensms-history').count(), 1);
+    const statementFile = current.getByTestId('greensms-statement-file');
+    await statementFile.setInputFiles({
+      name: 'greensms-detail.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('Телефон;Дата отправки;Статус;Отправитель;Текст;Страна;Оператор;Регион;Тэг;SMS;Цена\\n79990000001;2026-12-26 13:12:57;Доставлено;GREENSMS;Полный текст;Россия;Билайн;Москва;slotgo-test;1;12,9', 'utf8'),
+    });
+    await current.getByText('Выбран файл:').waitFor();
+    await current.getByTestId('greensms-statement-import').click();
+    await current.getByRole('status').filter({ hasText: 'Обработано строк: 1' }).waitFor();
+    assert.match(importedCsv || '', /79990000001/);
+    for (const value of ['79990000001', 'Доставлено', 'GREENSMS', 'Полный текст', 'Россия', 'Билайн', 'Москва', 'slotgo-test', '12,9 RUB']) {
+      await current.getByText(value, { exact: true }).first().waitFor();
+    }
+
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Viber' }).click();
+    const serviceTabs = current.getByTestId('greensms-service-tabs');
+    assert.deepEqual(await serviceTabs.locator('button').allTextContents(), ['Обзор', 'Операции', 'История', 'Настройки']);
+    const assertHorizontalServiceTabs = async (width: number) => {
+      await current.setViewportSize({ width, height: 900 });
+      const layout = await serviceTabs.evaluate(element => {
+        const style = getComputedStyle(element);
+        const button = element.querySelector('button')!;
+        const buttonStyle = getComputedStyle(button);
+        return {
+          display: style.display, flexWrap: style.flexWrap, overflowX: style.overflowX,
+          buttonDisplay: buttonStyle.display, buttonFlex: buttonStyle.flex,
+          buttonWidth: button.getBoundingClientRect().width, navWidth: element.getBoundingClientRect().width,
+        };
+      });
+      assert.equal(layout.display, 'flex', 'service tabs must be a horizontal flex row');
+      assert.equal(layout.flexWrap, 'nowrap', 'service tabs must never wrap into a vertical list');
+      assert.equal(layout.overflowX, 'auto', 'narrow screens must scroll tabs horizontally');
+      assert.ok(['flex', 'inline-flex'].includes(layout.buttonDisplay), 'tab buttons must preserve their horizontal flex layout');
+      assert.match(layout.buttonFlex, /^0 0 auto/, 'tab buttons must keep their natural width');
+      assert.ok(layout.buttonWidth < layout.navWidth, 'tab buttons must not expand to full-width vertical rows');
+    };
+    await assertHorizontalServiceTabs(1280);
+    await assertHorizontalServiceTabs(390);
+    await current.setViewportSize({ width: 1280, height: 900 });
+    assert.equal(await current.getByTestId('greensms-service-overview').isVisible(), true, 'each service opens its own overview first');
+    await serviceTabs.getByRole('button', { name: 'Настройки' }).click();
+    assert.equal(await current.getByTestId('greensms-service-settings').isVisible(), true, 'service settings must be an independent tab');
+    await serviceTabs.getByRole('button', { name: 'Операции' }).click();
+    const form = current.getByTestId('greensms-admin-channel-test');
+    await form.getByRole('heading', { name: 'Отправка Viber' }).waitFor();
+    assert.equal(await form.isVisible(), true, 'the selected Viber workspace must be visible');
+    assert.equal(await current.getByTestId('greensms-hlr-panel').isVisible(), false, 'unselected HLR workspace must stay hidden');
+    const recipient = form.getByTestId('greensms-admin-recipient');
+    const sender = form.getByTestId('greensms-admin-sender');
+    const message = form.getByTestId('greensms-admin-message');
+    const consent = form.getByTestId('greensms-admin-consent');
+    const send = form.getByTestId('greensms-admin-send');
+    await recipient.waitFor();
+    await sender.waitFor();
+    await form.getByTestId('greensms-admin-cascade').waitFor();
+    await message.waitFor();
+    await consent.waitFor();
+    assert.equal(await send.isDisabled(), true, 'sending must require explicit consent confirmation');
+
+    await recipient.fill('+79990001122');
+    await sender.fill('SlotGo Viber');
+    await form.getByTestId('greensms-admin-cascade').selectOption('sms');
+    await message.fill('Viber browser regression test');
+    assert.equal(await send.isDisabled(), true, 'the Viber send button must remain disabled before consent');
+    await consent.check();
+    assert.equal(await send.isEnabled(), true);
+    await send.click();
+    await current.getByRole('status').filter({ hasText: /Тестовое VIBER принято GreenSMS/i }).waitFor();
+    assert.deepEqual(submitted, {
+      phone: '+79990001122',
+      channel: 'viber',
+      sender: 'SlotGo Viber',
+      message: 'Viber browser regression test',
+      cascade: 'sms',
+      consentConfirmed: true,
+    });
+
+    await serviceTabs.getByRole('button', { name: 'История' }).click();
+    assert.equal(await current.getByTestId('greensms-service-message-history').isVisible(), true, 'Viber history must be separated from its send form');
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'WhatsApp' }).click();
+    const whatsappTabs = current.getByTestId('greensms-service-tabs');
+    assert.equal(await current.getByTestId('greensms-service-overview').isVisible(), true, 'WhatsApp keeps its own tab selection');
+    await whatsappTabs.getByRole('button', { name: 'Операции' }).click();
+    await form.getByRole('heading', { name: 'Отправка WhatsApp' }).waitFor();
+    await sender.fill('invalid-sender');
+    await message.fill('@template: 123e4567-e89b-12d3-a456-426614174000 { }');
+    assert.equal(await consent.isChecked(), false, 'consent confirmation must reset after a test send');
+    await consent.check();
+    assert.equal(await send.isDisabled(), true, 'WhatsApp must reject an invalid Business API sender in the UI');
+    await sender.fill('79990001122');
+    assert.equal(await send.isEnabled(), true, 'a valid WhatsApp sender and consent should enable the test action');
+
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'HLR' }).click();
+    const hlrTabs = current.getByTestId('greensms-service-tabs');
+    await hlrTabs.getByRole('button', { name: 'Операции' }).click();
+    const hlrPanel = current.getByTestId('greensms-hlr-panel');
+    await hlrPanel.getByRole('heading', { name: 'Проверка номеров HLR' }).waitFor();
+    assert.equal(await hlrPanel.isVisible(), true, 'the selected HLR workspace must be visible');
+    assert.equal(await form.isVisible(), false, 'the previous Viber workspace must be hidden');
+    const hlrPhone = hlrPanel.getByTestId('greensms-hlr-phone');
+    const hlrCheck = hlrPanel.getByTestId('greensms-hlr-check');
+    await hlrPhone.fill('+79990001122');
+    assert.equal(await hlrCheck.isEnabled(), true, 'HLR request is enabled only when the superadmin has enabled the service');
+    await hlrCheck.click();
+    await hlrPanel.getByRole('status').filter({ hasText: /HLR-запрос принят GreenSMS/i }).waitFor();
+    assert.deepEqual(submittedHlr, { phone: '+79990001122' });
+    await hlrTabs.getByRole('button', { name: 'История' }).click();
+    assert.equal(await hlrPanel.isVisible(), true, 'HLR history is a dedicated tab');
+    await hlrPanel.getByText('79••••••22', { exact: true }).waitFor();
+    await hlrPanel.getByText('Принят, ожидает результата', { exact: true }).waitFor();
+    await hlrTabs.getByRole('button', { name: 'Настройки' }).click();
+    assert.equal(await current.getByTestId('greensms-service-settings').isVisible(), true);
+
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Call Password' }).click();
+    await current.getByTestId('greensms-service-tabs').getByRole('button', { name: 'Операции' }).click();
+    const callPanel = current.locator('[data-testid="greensms-call-panel"]:visible');
+    await callPanel.locator('h3').filter({ hasText: /^Call Password$/ }).waitFor();
+    await callPanel.getByTestId('greensms-call-phone').fill('+79990001122');
+    const callPassword = callPanel.getByTestId('greensms-call-password');
+    assert.equal(await callPassword.isEnabled(), true, 'Call Password requires its platform service toggle');
+    await callPassword.click();
+    await callPanel.getByRole('status').filter({ hasText: /Call Password принят GreenSMS/i }).waitFor();
+    assert.deepEqual(submittedCallPassword, { phone: '+79990001122', language: 'ru' });
+    await current.getByTestId('greensms-service-navigation').getByRole('button', { name: 'Входящие звонки' }).click();
+    await current.getByTestId('greensms-service-tabs').getByRole('button', { name: 'Операции' }).click();
+    const incomingPanel = current.locator('[data-testid="greensms-call-panel"]:visible');
+    await incomingPanel.getByRole('heading', { name: 'Входящие звонки' }).waitFor();
+    await incomingPanel.getByTestId('greensms-call-phone').fill('+79990001122');
+    await incomingPanel.getByTestId('greensms-call-incoming').click();
+    await incomingPanel.getByRole('status').filter({ hasText: /позвонить на номер 74951234567/i }).waitFor();
+    assert.deepEqual(submittedIncomingCall, { phone: '+79990001122', tollFree: false });
+    await current.getByTestId('greensms-service-tabs').getByRole('button', { name: 'История' }).click();
+    await incomingPanel.getByText('74951234567', { exact: true }).waitFor();
     assert.deepEqual(diagnostics, []);
   } finally {
     await context.close();

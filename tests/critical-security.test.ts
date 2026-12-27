@@ -211,3 +211,96 @@ test('password reset rejects expired and wrong-purpose tokens and revokes active
   });
   assert.equal(registrationSession.status, 401);
 });
+
+
+test('GreenSMS endpoints enforce owner sessions, superadmin sessions and tenant-scoped reads', async () => {
+  const first = await register('greensms-tenant-a@example.test', 'GreenSMS организация А');
+  const second = await register('greensms-tenant-b@example.test', 'GreenSMS организация Б');
+  const firstAccount = sql.prepare('SELECT id FROM owners WHERE email=?').get('greensms-tenant-a@example.test') as { id: number };
+  const secondAccount = sql.prepare('SELECT id FROM owners WHERE email=?').get('greensms-tenant-b@example.test') as { id: number };
+  const now = Date.now();
+
+  const insertMessage = (account: number, eventKey: string, recipient: string, cost: number) => sql.prepare(`
+    INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
+      status,attempts,next_attempt,created_at,updated_at,channel,
+      provider_cost_minor,provider_cost_currency,provider_cost_source
+    ) VALUES(?,'platform',?,'Тестовое сообщение','SlotGo','created',?,'test-secret',
+      'delivered',1,0,?,?, 'sms',?,'RUB','provider_response')
+  `).run(account, recipient, eventKey, now, now, cost).lastInsertRowid;
+
+  const firstMessageId = Number(insertMessage(firstAccount.id, 'greensms-tenant-a', '79990000001', 125));
+  const secondMessageId = Number(insertMessage(secondAccount.id, 'greensms-tenant-b', '79990000002', 250));
+
+  // Every superadmin route must reject a normal owner session and anonymous access.
+  for (const path of [
+    '/api/admin/greensms',
+    '/api/admin/greensms/messages',
+    '/api/admin/greensms/reliability',
+    '/api/admin/greensms/analytics',
+    '/api/admin/greensms/costs',
+    '/api/admin/greensms/advanced-analytics',
+  ]) {
+    const anonymous = await api(path);
+    assert.equal(anonymous.status, 401, path + ' must reject anonymous requests');
+    const owner = await api(path, { headers: { 'X-Slot': first.token } });
+    assert.equal(owner.status, 401, path + ' must reject owner sessions');
+  }
+
+  // GreenSMS private endpoints must reject requests without a valid owner session.
+  for (const path of [
+    '/api/private/greensms',
+    '/api/private/greensms/messages',
+    '/api/private/greensms/reliability',
+    '/api/private/greensms/analytics',
+    '/api/private/greensms/costs',
+    '/api/private/greensms/advanced-analytics',
+    '/api/private/greensms/cost-settings',
+  ]) {
+    assert.equal((await api(path)).status, 401, path + ' must reject anonymous requests');
+  }
+
+  const firstMessages = await api('/api/private/greensms/messages?account=' + secondAccount.id, {
+    headers: { 'X-Slot': first.token },
+  });
+  assert.equal(firstMessages.status, 200);
+  const firstRows = await firstMessages.json() as { rows: Array<{ id: number }> };
+  assert.deepEqual(firstRows.rows.map(row => row.id), [firstMessageId]);
+  assert.ok(!firstRows.rows.some(row => row.id === secondMessageId));
+
+  const secondMessages = await api('/api/private/greensms/messages?account=' + firstAccount.id, {
+    headers: { 'X-Slot': second.token },
+  });
+  assert.equal(secondMessages.status, 200);
+  const secondRows = await secondMessages.json() as { rows: Array<{ id: number }> };
+  assert.deepEqual(secondRows.rows.map(row => row.id), [secondMessageId]);
+  assert.ok(!secondRows.rows.some(row => row.id === firstMessageId));
+
+  const firstAnalytics = await api('/api/private/greensms/analytics?days=7', {
+    headers: { 'X-Slot': first.token },
+  });
+  assert.equal(firstAnalytics.status, 200);
+  assert.equal((await firstAnalytics.json() as { total: number }).total, 1);
+
+  const firstCosts = await api('/api/private/greensms/costs?days=7', {
+    headers: { 'X-Slot': first.token },
+  });
+  assert.equal(firstCosts.status, 200);
+  const costData = await firstCosts.json() as { messages: number; currencies: Array<{ amountMinor: number }> };
+  assert.equal(costData.messages, 1);
+  assert.equal(costData.currencies[0].amountMinor, 125);
+
+  const firstAdvanced = await api('/api/private/greensms/advanced-analytics?days=7', {
+    headers: { 'X-Slot': first.token },
+  });
+  assert.equal(firstAdvanced.status, 200);
+  assert.equal((await firstAdvanced.json() as { total: number }).total, 1);
+
+  // The account identity is always derived from the authenticated session, never request data.
+  const forgedSettings = await api('/api/private/greensms/cost-settings', {
+    ...json({ account: secondAccount.id, monthlyLimitMinor: 1000, currency: 'RUB', warningPercent: 80 }),
+    headers: { 'X-Slot': first.token },
+  });
+  assert.equal(forgedSettings.status, 400);
+  assert.equal(sql.prepare('SELECT 1 FROM greensms_cost_settings WHERE account=?').get(secondAccount.id), undefined);
+});
