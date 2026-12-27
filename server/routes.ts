@@ -7,6 +7,7 @@ import {all,save} from './storage'
 import {ownerRoutes} from './owners'
 import {pushRoutes} from './push'
 import {registerGreenSmsRoutes} from './greensms'
+import {registerMaxRoutes} from './max'
 import {registerGreenSmsAdvancedAnalyticsRoutes} from './greensms-advanced-analytics'
 import {registerGreenSmsFinancialRoutes} from './greensms-financial'
 import {audit} from './admin'
@@ -14,6 +15,7 @@ const input=z.object({id:z.number().int().nonnegative(),biz:z.number().int().min
 export async function registerRoutes(server:Server,app:Express){
  app.use('/api',(_req,res,next)=>{res.set('Cache-Control','no-store');next()})
  ownerRoutes(app,input.extend({detail:z.string().trim().max(160).optional(),staff:z.number().int().positive(),service:z.number().int().nonnegative(),start:z.number().int().min(540).max(1170).multipleOf(15)}))
+ registerMaxRoutes(app,audit)
  registerGreenSmsRoutes(app,audit)
  registerGreenSmsAdvancedAnalyticsRoutes(app)
  registerGreenSmsFinancialRoutes(app)
