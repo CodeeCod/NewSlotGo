@@ -8,6 +8,7 @@ import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Se
 import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
+import {ownerMessageTemplateRoutes} from './message-templates'
 import {notify,enqueueNotification,sendVerificationMail} from './mail'
 import {telegramRoutes} from './telegram'
 import {publicSite,avatarDir} from './config'
