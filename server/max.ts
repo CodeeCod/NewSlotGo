@@ -172,9 +172,8 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     if (!parsed.success) { res.status(400).json({ error: 'Проверьте параметры центрального бота MAX.' }); return }
     const existing = service.getBot('platform', 0)
     if (parsed.data.token) service.saveBot('platform', 0, parsed.data.token, parsed.data.label)
-    if (!parsed.data.enabled && existing) service.setBotEnabled('platform', 0, false)
-    else if (parsed.data.enabled && existing) service.setBotEnabled('platform', 0, true)
-    else if (parsed.data.enabled && !parsed.data.token) { res.status(400).json({ error: 'Для первого подключения укажите токен бота.' }); return }
+    else if (parsed.data.enabled && !existing) { res.status(400).json({ error: 'Для первого подключения укажите токен бота.' }); return }
+    if (service.getBot('platform', 0)) service.setBotEnabled('platform', 0, parsed.data.enabled)
     audit(parsed.data.enabled ? 'Сохранены настройки центрального бота MAX' : 'Отключён центральный бот MAX')
     res.json({ ok: true, platformBot: service.getBot('platform', 0) })
   })
