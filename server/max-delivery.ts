@@ -125,8 +125,9 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     if (!moduleEnabled()) return { ok:true as const,duplicate:false }
     if (!update || typeof update.update_type!=='string') return { ok:false as const,status:400 }
     const raw=JSON.stringify(update), eventKey=digest(raw)
+    const safePayload=JSON.stringify({update_type:update.update_type.slice(0,64),timestamp:Number.isFinite(update.timestamp)?update.timestamp:null})
     const inserted=db.prepare('INSERT OR IGNORE INTO max_webhook_events(bot_id,event_key,update_type,payload,received_at) VALUES(?,?,?,?,?)')
-      .run(bot.id,eventKey,update.update_type.slice(0,64),raw,Date.now()).changes>0
+      .run(bot.id,eventKey,update.update_type.slice(0,64),safePayload,Date.now()).changes>0
     if (!inserted) return { ok:true as const,duplicate:true }
     const userId=update.user?.user_id??update.message?.sender?.user_id??update.user_id, chatId=update.chat_id??update.message?.recipient?.chat_id
     if ((update.update_type==='bot_stopped'||update.update_type==='dialog_removed')&&userId!==undefined)
@@ -136,7 +137,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       const token=db.prepare('SELECT * FROM max_link_tokens WHERE token_hash=? AND bot_id=? AND expires>? AND used_at IS NULL').get(tokenHash,bot.id,Date.now()) as any
       if (token) {
         db.prepare('UPDATE max_link_tokens SET pending_user_id=?,pending_chat_id=?,pending_name=? WHERE token_hash=?')
-          .run(String(userId),String(chatId),String(update.user?.first_name||'').slice(0,120),tokenHash)
+          .run(String(userId),String(chatId),'',tokenHash)
         enqueue(bot.id,bot.account,'link_consent',String(userId),'Подтвердите согласие на уведомления SlotGo. Ответьте «ДА», чтобы согласиться, или «НЕТ», чтобы отказаться.','consent:'+tokenHash)
       }
     }
@@ -169,7 +170,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     if(role==='staff'&&(!Number.isSafeInteger(staffId)||staffId<=0))return {ok:false as const,error:'Укажите сотрудника.'}
     const token=randomBytes(24).toString('hex'),now=Date.now()
     db.prepare('INSERT INTO max_link_tokens(token_hash,bot_id,account,role,phone,staff_id,expires,created_at) VALUES(?,?,?,?,?,?,?,?)')
-      .run(digest(token),bot.id,account,role,role==='client'?(normalizePhone(phone)||''):phone,staffId,now+30*60_000,now)
+      .run(digest(token),bot.id,account,role,role==='client'?digest(normalizePhone(phone)||''):phone,staffId,now+30*60_000,now)
     const username=String(bot.username||'').replace(/^@/,'')
     if(!username)return {ok:false as const,error:'У бота нет username. Проверьте подключение.'}
     return {ok:true as const,url:'https://max.ru/'+encodeURIComponent(username)+'?start='+token,expiresAt:now+30*60_000}
@@ -182,7 +183,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     if(!moduleEnabled())return 0
     const settings=db.prepare('SELECT role,enabled FROM max_notification_settings WHERE account=?').all(account) as any[]
     const disabled=new Set(settings.filter(s=>!s.enabled).map(s=>s.role))
-    const recipients=[{role:'client',ref:String(visit.phone||'')},{role:'staff',ref:String(visit.staff)},{role:'owner',ref:'owner'}]
+    const recipients=[{role:'client',ref:digest(normalizePhone(String(visit.phone||''))||String(visit.phone||''))},{role:'staff',ref:String(visit.staff)},{role:'owner',ref:'owner'}]
     const company=(db.prepare('SELECT company FROM owners WHERE id=?').get(account) as any)?.company||'SlotGo'
     let service='услуга';try{const row=db.prepare('SELECT items FROM catalogs WHERE account=?').get(account) as any;service=row?JSON.parse(row.items)[visit.service]?.name||service:service}catch{}
     const label=event==='created'?'создана':event==='cancelled'?'отменена':'изменена'
@@ -213,7 +214,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
         const claimed=db.prepare('INSERT OR IGNORE INTO max_reminder_dispatch(account,appointment_id,reminder_type,target_at,created_at) VALUES(?,?,?,?,?)')
           .run(row.account,row.id,type,target,now).changes
         if(!claimed)continue
-        const recipients=[{role:'client',ref:String(visit.phone)},{role:'staff',ref:String(visit.staff)},{role:'owner',ref:'owner'}]
+        const recipients=[{role:'client',ref:digest(normalizePhone(String(visit.phone))||String(visit.phone))},{role:'staff',ref:String(visit.staff)},{role:'owner',ref:'owner'}]
         const settings=db.prepare('SELECT role,enabled FROM max_notification_settings WHERE account=?').all(row.account) as any[]
         const disabled=new Set(settings.filter(s=>!s.enabled).map(s=>s.role))
         const dateText=String(visit.day)+' в '+String(Math.floor(visit.start/60)).padStart(2,'0')+':'+String(visit.start%60).padStart(2,'0')
