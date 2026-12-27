@@ -6,6 +6,7 @@ import {encryptPlatformSecret as seal,decryptPlatformSecret as open} from './sec
 import ip from 'ipaddr.js'
 import {z} from 'zod'
 import {sql} from './storage'
+import {getSystemMessageTemplate} from './message-templates'
 import {publicSite} from './config'
 import {createNotificationOutbox} from './notification-outbox'
 import {buildHaskimailRequestDiagnostic} from './haskimail-request'
