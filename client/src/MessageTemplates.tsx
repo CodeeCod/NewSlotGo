@@ -9,7 +9,7 @@ const events = [
  ['password_recovery','Восстановление пароля'],['custom','Произвольное сообщение'],
 ]
 const channels = [['sms','SMS'],['email','Email'],['telegram','Telegram'],['viber','Viber'],['whatsapp','WhatsApp']]
-const variables = ['client_name','service_name','employee_name','booking_date','booking_time','branch_name','branch_address','company_name','booking_link','message']
+const variables = ['client_name','service_name','employee_name','booking_date','booking_time','branch_name','branch_address','company_name','booking_link','verification_link','recovery_link','invite_code','site_name','message']
 const empty:Template = {event:'booking_created',channel:'sms',language:'ru',name:'Подтверждение записи',subject:'',body:'Здравствуйте, {{client_name}}! Ваша запись в {{company_name}} подтверждена на {{booking_date}} в {{booking_time}}.',enabled:true}
 
 export function MessageTemplatesAdmin({token}:{token:string}) {
@@ -18,7 +18,7 @@ export function MessageTemplatesAdmin({token}:{token:string}) {
  async function load(){const r=await fetch(API_BASE+'/api/admin/message-templates',{headers});if(!r.ok)throw new Error('Не удалось загрузить шаблоны.');const d=await r.json();setRows(d.rows||[])}
  useEffect(()=>{load().catch(e=>setError(e.message))},[])
  const preview=useMemo(()=>form.body.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g,(_m,k)=>({client_name:'Анна',service_name:'Стрижка',employee_name:'Мария',booking_date:'28.12.2026',booking_time:'14:30',branch_name:'Центральный',branch_address:'ул. Примерная, 10',company_name:'Салон',booking_link:'https://slotgo.ru/book/example',message:'Текст сообщения'} as Record<string,string>)[k]??'['+k+']')), [form.body])
- async function save(){setBusy(true);setError('');setNotice('');try{const r=await fetch(API_BASE+'/api/admin/message-templates',{method:'POST',headers,body:JSON.stringify(form)});const d=await r.json();if(!r.ok)throw new Error(d.error||'Не удалось сохранить шаблон.');await load();setEditing(false);setNotice('Шаблон сохранён.')}catch(e:any){setError(e.message)}finally{setBusy(false)}}
+ async function save(){setBusy(true);setError('');setNotice('');try{const r=await fetch(API_BASE+'/api/admin/message-templates',{method:'POST',headers,body:JSON.stringify(({id,...payload})=>payload)(form))});const d=await r.json();if(!r.ok)throw new Error(d.error||'Не удалось сохранить шаблон.');await load();setEditing(false);setNotice('Шаблон сохранён.')}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  async function remove(id:number){if(!confirm('Удалить этот системный шаблон?'))return;setBusy(true);try{const r=await fetch(API_BASE+'/api/admin/message-templates/'+id+'/delete',{method:'POST',headers,body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Не удалось удалить шаблон.');await load();setNotice('Шаблон удалён.')}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  return <section className="greenSmsSection">
   <div className="greenSmsHeader"><div><h2>Шаблоны сообщений</h2><p>Системные шаблоны SlotGo для SMS, Email, Telegram и дополнительных каналов.</p></div><button className="primary" onClick={()=>{setForm({...empty});setEditing(true);setError('')}}>Создать шаблон</button></div>
