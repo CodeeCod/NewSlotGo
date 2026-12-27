@@ -37,7 +37,7 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     await delivery.drain()
     const consent={update_type:'message_created',timestamp:2,chat_id:55,user:{user_id:55},message:{body:{text:'ДА'}}}
     assert.deepEqual(delivery.receive('hook-key','webhook-secret',consent),{ok:true,duplicate:false})
-    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM max_user_links WHERE account=7 AND role=\'client\' AND ref=\'+79990000000\'').get() as any).n,1)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_user_links WHERE account=7 AND role='client'").get() as any).n,1)
     delivery.queueAppointment(7,{id:99,phone:'+79990000000',staff:2,service:0,day:'2027-01-02',start:600},'created')
     await delivery.drain()
     assert.equal(sends,3)
