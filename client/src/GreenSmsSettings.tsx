@@ -122,12 +122,12 @@ function GreenSmsAccountOverview({ token, admin = false }: { token: string; admi
     {error && <p role="alert">{error}</p>}
     {data && <>
       <div className="greenSmsAccountDetails">
-        {!admin && <section className="greenSmsAccountCard" data-testid="greensms-account-balance">
+        <section className="greenSmsAccountCard" data-testid="greensms-account-balance">
           <span>Баланс аккаунта</span>
           {data.balance?.ok
             ? <strong>{balance.balance ?? '—'}{balance.currency ? ' ' + balance.currency : ''}</strong>
             : <p role="status">{data.balance?.error || 'Баланс недоступен.'}</p>}
-        </section>}
+        </section>
         <section className="greenSmsAccountCard" data-testid="greensms-account-api-status">
           <span>Состояние API GreenSMS</span>
           {data.serviceStatus?.ok
@@ -870,8 +870,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       </section>
       <section id="greensms-history" className="greenSmsSection" hidden={activeSection !== 'history'}><h3>Общий журнал сообщений</h3>
       {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.account === 0 ? 'Платформенный тест' : row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type === 'test' ? 'Тестовое сообщение' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td><td>{row.status === 'unknown' ? <button type="button" className="border" disabled={busy} onClick={() => resolveUnknownMessage(row)}>Сверить результат</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
-      <div hidden={activeSection !== 'overview'}><GreenSmsAccountOverview token={token} admin/></div>
       </section>
+      <div hidden={activeSection !== 'overview'}><GreenSmsAccountOverview token={token} admin/></div>
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     </div>
     <div id="greensms-settings" className="greenSmsAdminSettings" hidden={activeSection !== 'settings'}>
