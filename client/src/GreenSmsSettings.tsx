@@ -662,6 +662,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   }
   if (!config) return <div className="mailSettings"><p>{error || 'Загрузка GreenSMS…'}</p></div>
   return <div className="mailSettings greenSmsAdminLayout">
+    {!moduleEnabled && <div className="greenSmsSection" role="alert"><strong>GreenSMS полностью отключён.</strong><p>Новые платные операции и фоновые отправки заблокированы. История и аналитика доступны только для просмотра.</p></div>}
     <div className="greenSmsAdminMain">
       <header className="greenSmsAdminHeader"><div><h2><Plug/>GreenSMS</h2><p>Управление SMS, Viber, WhatsApp, звонками и проверкой номеров.</p></div><span className={enabled ? 'greenSmsStatus isOn' : 'greenSmsStatus'}>{enabled ? 'Интеграция включена' : 'Интеграция отключена'}</span></header>
       <section className="greenSmsBalance" id="greensms-overview" aria-label="Баланс GreenSMS" hidden={activeSection !== 'overview'}>
