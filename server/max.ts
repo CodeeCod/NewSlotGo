@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { sql } from './storage'
+import { registerMaxDeliveryRoutes, registerMaxLinkRoute, ensureMaxWebhook } from './max-delivery'
 
 const API_BASE = 'https://platform-api2.max.ru'
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>
@@ -167,7 +168,7 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     res.json({ ok: true, ...result })
   })
 
-  app.post('/api/admin/max/platform-bot', (req, res) => {
+  app.post('/api/admin/max/platform-bot', async (req, res) => {
     const parsed = platformBotInput.safeParse(req.body)
     if (!parsed.success) { res.status(400).json({ error: 'Проверьте параметры центрального бота MAX.' }); return }
     const existing = service.getBot('platform', 0)
@@ -175,8 +176,9 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     else if (parsed.data.enabled && !existing) { res.status(400).json({ error: 'Для первого подключения укажите токен бота.' }); return }
     else if (existing) sql.prepare('UPDATE max_bots SET label=?,updated_at=? WHERE scope=? AND account=?').run(parsed.data.label, Date.now(), 'platform', 0)
     if (service.getBot('platform', 0)) service.setBotEnabled('platform', 0, parsed.data.enabled)
+    const webhook = parsed.data.enabled && service.getBot('platform', 0) ? await ensureMaxWebhook('platform', 0) : null
     audit(parsed.data.enabled ? 'Сохранены настройки центрального бота MAX' : 'Отключён центральный бот MAX')
-    res.json({ ok: true, platformBot: service.getBot('platform', 0) })
+    res.json({ ok: true, platformBot: service.getBot('platform', 0), webhook })
   })
 
   app.post('/api/admin/max/platform-bot/test', async (req, res) => {
@@ -188,14 +190,15 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     res.json({ ok: true, botId: result.botId, username: result.username, name: result.name })
   })
 
-  app.post('/api/admin/max/organization-bots', (req, res) => {
+  app.post('/api/admin/max/organization-bots', async (req, res) => {
     const parsed = z.object({ account: z.number().int().positive(), label: z.string().trim().max(100).optional().default(''),
       token: z.string().trim().min(1).max(512), enabled: z.boolean().optional().default(true) }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).json({ error: 'Укажите организацию и токен собственного бота MAX.' }); return }
     service.saveBot('organization', parsed.data.account, parsed.data.token, parsed.data.label)
     service.setBotEnabled('organization', parsed.data.account, parsed.data.enabled)
+    const webhook = parsed.data.enabled ? await ensureMaxWebhook('organization', parsed.data.account) : null
     audit('Подключён собственный бот MAX организации', 'Организация № ' + parsed.data.account)
-    res.json({ ok: true, bot: service.getBot('organization', parsed.data.account) })
+    res.json({ ok: true, bot: service.getBot('organization', parsed.data.account), webhook })
   })
 
   app.post('/api/admin/max/organization-bots/status', (req, res) => {
@@ -215,10 +218,7 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     res.json({ ok: true, removed })
   })
 
-  app.post('/api/max/webhook/:botKey', (_req, res) => {
-    // Webhook event handling is added with the subscription and delivery stages.
-    res.status(503).json({ error: 'Обработчик событий MAX ещё не активирован.' })
-  })
+  registerMaxDeliveryRoutes(app)
 
   return service
 }
@@ -227,6 +227,7 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
 /** Owner-scoped MAX bot management. Register only after the /api/private session middleware. */
 export function registerMaxOwnerRoutes(app: Express, audit: Audit) {
   const service = createMaxService(sql)
+  registerMaxLinkRoute(app)
   const input = z.object({
     enabled: z.boolean(),
     token: z.string().trim().max(512).optional().default(''),
@@ -263,9 +264,10 @@ export function registerMaxOwnerRoutes(app: Express, audit: Audit) {
       sql.prepare('UPDATE max_bots SET label=?,updated_at=? WHERE scope=? AND account=?').run(parsed.data.label, Date.now(), 'organization', account)
     }
     service.setBotEnabled('organization', account, parsed.data.enabled)
+    const webhook = parsed.data.enabled ? await ensureMaxWebhook('organization', account) : null
     audit(parsed.data.enabled ? 'Сохранены настройки собственного MAX-бота' : 'Отключён собственный MAX-бот',
       'Организация № ' + account)
-    res.json({ ok: true, bot: service.getBot('organization', account), moduleEnabled: service.moduleEnabled() })
+    res.json({ ok: true, bot: service.getBot('organization', account), moduleEnabled: service.moduleEnabled(), webhook })
   })
 
   app.post('/api/private/max/remove', (_req, res) => {
