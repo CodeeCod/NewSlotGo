@@ -167,7 +167,12 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       db.prepare("SELECT id,username,webhook_key FROM max_bots WHERE scope='platform' AND account=0 AND enabled=1 AND webhook_key<>''").get()) as any
     if(!bot)return {ok:false as const,error:'Нет активного бота MAX с настроенным Webhook. Проверьте SITE_URL и подключение бота.'}
     if(role==='client'&&!normalizePhone(phone))return {ok:false as const,error:'Для клиента требуется корректный телефон.'}
-    if(role==='staff'&&(!Number.isSafeInteger(staffId)||staffId<=0))return {ok:false as const,error:'Укажите сотрудника.'}
+    if(role==='staff') {
+      if(!Number.isSafeInteger(staffId)||staffId<=0)return {ok:false as const,error:'Укажите сотрудника.'}
+      const member=db.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(account,staffId) as {profile:string}|undefined
+      let active=false;try{active=!!JSON.parse(member?.profile||'{}').active}catch{}
+      if(!active)return {ok:false as const,error:'Сотрудник не найден или находится в архиве.'}
+    }
     const token=randomBytes(24).toString('hex'),now=Date.now()
     db.prepare('INSERT INTO max_link_tokens(token_hash,bot_id,account,role,phone,staff_id,expires,created_at) VALUES(?,?,?,?,?,?,?,?)')
       .run(digest(token),bot.id,account,role,role==='client'?digest(normalizePhone(phone)||''):phone,staffId,now+30*60_000,now)
