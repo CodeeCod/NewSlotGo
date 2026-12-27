@@ -31,6 +31,58 @@ sql.exec(`
   CREATE INDEX IF NOT EXISTS message_template_versions_lookup ON message_template_versions(scope,account,template_id,id DESC);
 `)
 
+
+export type DefaultMessageTemplate = {
+  event: MessageEvent; channel: MessageChannel; language: 'ru'; name: string; subject: string; body: string; enabled: true
+}
+
+// Curated Russian starter pack. WhatsApp is intentionally excluded because
+// GreenSMS requires provider-approved WhatsApp templates.
+export const DEFAULT_MESSAGE_TEMPLATES: DefaultMessageTemplate[] = [
+  {event:'booking_created',channel:'sms',language:'ru',name:'Запись подтверждена — SMS',subject:'',body:'{{company_name}}: {{client_name}}, вы записаны на {{booking_date}} в {{booking_time}}. Услуга: {{service_name}}. До встречи!',enabled:true},
+  {event:'booking_created',channel:'viber',language:'ru',name:'Запись подтверждена — Viber',subject:'',body:'Здравствуйте, {{client_name}}! 💜\nВаша запись в {{company_name}} подтверждена.\nУслуга: {{service_name}}\nСпециалист: {{employee_name}}\nДата и время: {{booking_date}}, {{booking_time}}\n\nБудем рады вас видеть!',enabled:true},
+  {event:'booking_created',channel:'telegram',language:'ru',name:'Запись подтверждена — Telegram',subject:'',body:'Здравствуйте, {{client_name}}!\n\n✅ Ваша запись подтверждена.\nОрганизация: {{company_name}}\nУслуга: {{service_name}}\nСпециалист: {{employee_name}}\nДата: {{booking_date}}\nВремя: {{booking_time}}\n\nЖдём вас!',enabled:true},
+  {event:'booking_created',channel:'email',language:'ru',name:'Запись подтверждена — Email',subject:'Ваша запись подтверждена',body:'Здравствуйте, {{client_name}}!\n\nВаша запись успешно создана и подтверждена.\n\nОрганизация: {{company_name}}\nУслуга: {{service_name}}\nСпециалист: {{employee_name}}\nДата: {{booking_date}}\nВремя: {{booking_time}}\nФилиал: {{branch_name}}\nАдрес: {{branch_address}}\n\nПожалуйста, сохраните это письмо. Будем рады видеть вас!\n\nС уважением, {{company_name}}',enabled:true},
+  {event:'booking_changed',channel:'sms',language:'ru',name:'Запись изменена — SMS',subject:'',body:'{{company_name}}: {{client_name}}, ваша запись изменена. Новое время: {{booking_date}} в {{booking_time}}. Услуга: {{service_name}}.',enabled:true},
+  {event:'booking_changed',channel:'viber',language:'ru',name:'Запись изменена — Viber',subject:'',body:'Здравствуйте, {{client_name}}!\n\nℹ️ Информация о вашей записи в {{company_name}} обновлена.\nУслуга: {{service_name}}\nСпециалист: {{employee_name}}\nНовая дата и время: {{booking_date}}, {{booking_time}}\n\nПожалуйста, ориентируйтесь на эти данные.',enabled:true},
+  {event:'booking_changed',channel:'telegram',language:'ru',name:'Запись изменена — Telegram',subject:'',body:'Здравствуйте, {{client_name}}!\n\nℹ️ Ваша запись была изменена.\nУслуга: {{service_name}}\nСпециалист: {{employee_name}}\nНовая дата: {{booking_date}}\nНовое время: {{booking_time}}\n\nДо встречи!',enabled:true},
+  {event:'booking_changed',channel:'email',language:'ru',name:'Запись изменена — Email',subject:'Изменения вашей записи',body:'Здравствуйте, {{client_name}}!\n\nДанные вашей записи в {{company_name}} были изменены.\n\nУслуга: {{service_name}}\nСпециалист: {{employee_name}}\nНовая дата: {{booking_date}}\nНовое время: {{booking_time}}\nФилиал: {{branch_name}}\nАдрес: {{branch_address}}\n\nПожалуйста, проверьте обновлённые данные. Если вы не вносили изменения, свяжитесь с организацией.',enabled:true},
+  {event:'booking_cancelled',channel:'sms',language:'ru',name:'Запись отменена — SMS',subject:'',body:'{{company_name}}: {{client_name}}, запись на {{booking_date}} в {{booking_time}} отменена. Для новой записи свяжитесь с нами.',enabled:true},
+  {event:'booking_cancelled',channel:'viber',language:'ru',name:'Запись отменена — Viber',subject:'',body:'Здравствуйте, {{client_name}}.\n\nВаша запись в {{company_name}} на {{booking_date}} в {{booking_time}} отменена.\n\nБудем рады помочь подобрать другое удобное время. До новых встреч!',enabled:true},
+  {event:'booking_cancelled',channel:'telegram',language:'ru',name:'Запись отменена — Telegram',subject:'',body:'Здравствуйте, {{client_name}}!\n\n❌ Запись отменена.\nОрганизация: {{company_name}}\nУслуга: {{service_name}}\nДата и время: {{booking_date}}, {{booking_time}}\n\nЧтобы выбрать другое время, воспользуйтесь ссылкой для записи или свяжитесь с организацией.',enabled:true},
+  {event:'booking_cancelled',channel:'email',language:'ru',name:'Запись отменена — Email',subject:'Ваша запись отменена',body:'Здравствуйте, {{client_name}}!\n\nСообщаем, что ваша запись в {{company_name}} отменена.\n\nУслуга: {{service_name}}\nДата и время: {{booking_date}}, {{booking_time}}\n\nЕсли вы хотите записаться повторно, пожалуйста, перейдите на страницу онлайн-записи или свяжитесь с нами. Будем рады видеть вас!',enabled:true},
+  {event:'reminder_24h',channel:'sms',language:'ru',name:'Напоминание за 24 часа — SMS',subject:'',body:'Напоминаем, {{client_name}}: завтра в {{booking_time}} у вас запись в {{company_name}}. Услуга: {{service_name}}. Ждём вас!',enabled:true},
+  {event:'reminder_24h',channel:'viber',language:'ru',name:'Напоминание за 24 часа — Viber',subject:'',body:'Здравствуйте, {{client_name}}! 💜\n\nНапоминаем о вашей записи завтра.\nОрганизация: {{company_name}}\nУслуга: {{service_name}}\nСпециалист: {{employee_name}}\nВремя: {{booking_time}}\nФилиал: {{branch_name}}\nАдрес: {{branch_address}}\n\nДо встречи!',enabled:true},
+  {event:'reminder_24h',channel:'telegram',language:'ru',name:'Напоминание за 24 часа — Telegram',subject:'',body:'⏰ Напоминаем о записи!\n\nЗдравствуйте, {{client_name}}. Завтра вас ждут в {{company_name}}.\nУслуга: {{service_name}}\nСпециалист: {{employee_name}}\nВремя: {{booking_time}}\nФилиал: {{branch_name}}\n\nДо встречи!',enabled:true},
+  {event:'reminder_24h',channel:'email',language:'ru',name:'Напоминание за 24 часа — Email',subject:'Напоминание: завтра у вас запись',body:'Здравствуйте, {{client_name}}!\n\nНапоминаем, что завтра у вас запланирован визит.\n\nОрганизация: {{company_name}}\nУслуга: {{service_name}}\nСпециалист: {{employee_name}}\nВремя: {{booking_time}}\nФилиал: {{branch_name}}\nАдрес: {{branch_address}}\n\nЕсли ваши планы изменились, пожалуйста, заранее свяжитесь с организацией. Будем рады вас видеть!',enabled:true},
+  {event:'reminder_2h',channel:'sms',language:'ru',name:'Напоминание за 2 часа — SMS',subject:'',body:'{{client_name}}, напоминаем: сегодня в {{booking_time}} вы записаны в {{company_name}}. Услуга: {{service_name}}. До встречи!',enabled:true},
+  {event:'reminder_2h',channel:'viber',language:'ru',name:'Напоминание за 2 часа — Viber',subject:'',body:'Здравствуйте, {{client_name}}! ⏰\n\nВаша запись в {{company_name}} состоится сегодня в {{booking_time}}.\nУслуга: {{service_name}}\nСпециалист: {{employee_name}}\nАдрес: {{branch_address}}\n\nБудем ждать вас!',enabled:true},
+  {event:'reminder_2h',channel:'telegram',language:'ru',name:'Напоминание за 2 часа — Telegram',subject:'',body:'⏰ Скоро встречаемся!\n\n{{client_name}}, напоминаем о вашей записи сегодня в {{booking_time}}.\n{{company_name}} · {{service_name}}\nСпециалист: {{employee_name}}\nАдрес: {{branch_address}}',enabled:true},
+  {event:'reminder_2h',channel:'email',language:'ru',name:'Напоминание за 2 часа — Email',subject:'Напоминание: ваша запись сегодня',body:'Здравствуйте, {{client_name}}!\n\nНапоминаем, что сегодня в {{booking_time}} у вас запись в {{company_name}}.\n\nУслуга: {{service_name}}\nСпециалист: {{employee_name}}\nФилиал: {{branch_name}}\nАдрес: {{branch_address}}\n\nДо скорой встречи!',enabled:true},
+  {event:'email_verification',channel:'email',language:'ru',name:'Подтверждение электронной почты',subject:'Подтвердите адрес электронной почты',body:'Здравствуйте!\n\nДля завершения регистрации подтвердите адрес электронной почты, перейдя по ссылке:\n{{verification_link}}\n\nЕсли вы не создавали аккаунт в SlotGo, просто проигнорируйте это письмо.\n\nС уважением, команда SlotGo.',enabled:true},
+  {event:'staff_invitation',channel:'email',language:'ru',name:'Приглашение сотрудника',subject:'Приглашение присоединиться к {{company_name}} в SlotGo',body:'Здравствуйте!\n\nВас пригласили присоединиться к команде организации «{{company_name}}» в SlotGo.\n\nКод приглашения: {{invite_code}}\n\nЕсли ссылка для принятия приглашения указана в сообщении, перейдите по ней и следуйте инструкциям. Если вы не ожидали приглашение, проигнорируйте это письмо.\n\nДобро пожаловать!',enabled:true},
+  {event:'password_recovery',channel:'email',language:'ru',name:'Восстановление пароля',subject:'Восстановление доступа к SlotGo',body:'Здравствуйте!\n\nМы получили запрос на восстановление пароля. Чтобы задать новый пароль, перейдите по ссылке:\n{{recovery_link}}\n\nЕсли вы не запрашивали восстановление, проигнорируйте это письмо. Ссылка предназначена только для вас и не должна передаваться другим людям.\n\nКоманда SlotGo.',enabled:true},
+  {event:'custom',channel:'sms',language:'ru',name:'Произвольное уведомление — SMS',subject:'',body:'{{company_name}}: {{client_name}}, {{message}}',enabled:true},
+  {event:'custom',channel:'viber',language:'ru',name:'Произвольное уведомление — Viber',subject:'',body:'Здравствуйте, {{client_name}}!\n\n{{message}}\n\nС уважением, {{company_name}}.',enabled:true},
+  {event:'custom',channel:'telegram',language:'ru',name:'Произвольное уведомление — Telegram',subject:'',body:'Здравствуйте, {{client_name}}!\n\n{{message}}\n\n{{company_name}}',enabled:true},
+  {event:'custom',channel:'email',language:'ru',name:'Произвольное письмо',subject:'Сообщение от {{company_name}}',body:'Здравствуйте, {{client_name}}!\n\n{{message}}\n\nС уважением,\n{{company_name}}',enabled:true},
+]
+
+function seedDefaultMessageTemplates() {
+  sql.exec('CREATE TABLE IF NOT EXISTS message_template_seed_state(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)')
+  if (sql.prepare('SELECT version FROM message_template_seed_state WHERE version=1').get()) return
+  const insert = sql.prepare("INSERT OR IGNORE INTO message_templates (scope,account,event,channel,language,name,subject,body,enabled,updated_at,updated_by) VALUES('system',0,?,?,?,?,?,?,1,?,'system-defaults')")
+  sql.transaction(() => {
+    const now = Date.now()
+    for (const template of DEFAULT_MESSAGE_TEMPLATES) {
+      insert.run(template.event,template.channel,template.language,template.name,template.subject,template.body,now)
+    }
+    sql.prepare('INSERT OR IGNORE INTO message_template_seed_state(version,applied_at) VALUES(1,?)').run(now)
+  })()
+}
+
+seedDefaultMessageTemplates()
+
 const schema = z.object({
   event: z.enum(['booking_created','booking_changed','booking_cancelled','reminder_24h','reminder_2h','email_verification','staff_invitation','password_recovery','custom']),
   channel: z.enum(['sms','email','telegram','viber','whatsapp']),

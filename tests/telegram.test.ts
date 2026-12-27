@@ -154,7 +154,7 @@ test('new booking notification is queued and sent only to a linked client', asyn
   const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as {details:string}).details)
   service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
   assert.equal(await service.processPending(3_000), 'sent')
-  assert.match(sent[sent.length - 1].text, /Запись подтверждена/)
+  assert.match(sent[sent.length - 1].text, /запись подтверждена/i)
   assert.match(sent[sent.length - 1].text, /Тестовая организация/)
   assert.match(sent[sent.length - 1].text, /Консультация/)
   db.close()
