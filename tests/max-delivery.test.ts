@@ -57,3 +57,34 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     await rm(directory,{recursive:true,force:true})
   }
 })
+
+test('MAX reminders are queued when the worker resumes after the nominal reminder window', async () => {
+  const directory=await mkdtemp(join(tmpdir(),'slotgo-max-reminder-'))
+  const previousKey=process.env.SLOTGO_KEY_FILE
+  const originalNow=Date.now
+  process.env.SLOTGO_KEY_FILE=join(directory,'key')
+  const db=new Database(':memory:')
+  try {
+    const {createMaxService}=await import('../server/max')
+    const {createMaxDelivery}=await import('../server/max-delivery')
+    const bots=createMaxService(db)
+    const bot=bots.saveBot('organization',7,'org-token','Org bot')
+    const delivery=createMaxDelivery(db)
+    db.exec('CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER,details TEXT)')
+    const visit={id:99,phone:'+79990000000',staff:2,service:0,day:'2099-01-02',start:600}
+    db.prepare('INSERT INTO appointments(id,account,details) VALUES(?,?,?)').run(99,7,JSON.stringify(visit))
+    db.prepare("INSERT INTO max_user_links(bot_id,account,role,ref,user_id,chat_id,consent_at,created_at,updated_at) VALUES(?,7,'owner','owner','55','55',1,1,1)").run(bot.id)
+    const target=Date.UTC(2099,0,2,7,0)
+    Date.now=()=>target-22*60*60_000
+    delivery.scheduleReminders()
+    const queued=db.prepare("SELECT event FROM max_notification_outbox WHERE account=7").all() as {event:string}[]
+    assert.deepEqual(queued.map(row=>row.event),['reminder_24h'])
+  } finally {
+    Date.now=originalNow
+    if(previousKey===undefined)delete process.env.SLOTGO_KEY_FILE
+    else process.env.SLOTGO_KEY_FILE=previousKey
+    db.close()
+    await rm(directory,{recursive:true,force:true})
+  }
+})
+
