@@ -667,7 +667,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <header className="greenSmsAdminHeader"><div><h2><Plug/>GreenSMS</h2><p>Управление SMS, Viber, WhatsApp, звонками и проверкой номеров.</p></div><span className={enabled ? 'greenSmsStatus isOn' : 'greenSmsStatus'}>{enabled ? 'Интеграция включена' : 'Интеграция отключена'}</span></header>
       <section className="greenSmsBalance" id="greensms-overview" aria-label="Баланс GreenSMS" hidden={activeSection !== 'overview'}>
         <div><small>Баланс общего аккаунта</small><strong>{balance === null ? 'Не проверен' : String(balance)}</strong><span>{balanceCheckedAt ? 'Проверен ' + new Date(balanceCheckedAt).toLocaleString('ru-RU') : 'Проверьте подключение, чтобы получить актуальный баланс'}</span></div>
-        <button type="button" className="border" disabled={busy} onClick={() => action('test')}>Проверить баланс</button>
+        <button type="button" className="border" disabled={busy || !moduleEnabled} onClick={() => action('test')}>Проверить баланс</button>
       </section>
       <div hidden={activeSection !== 'overview'}><GreenSmsAccountOverview token={token} admin/></div>
       <nav className="greenSmsSectionNav" aria-label="Главная навигация GreenSMS" data-testid="greensms-main-navigation">
@@ -748,7 +748,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/> Разрешить использование общего аккаунта</label>
       <label>API Token GreenSMS<input type="password" autoComplete="new-password" value={apiToken} onChange={e => setApiToken(e.target.value)} placeholder={config.tokenSaved ? 'Токен сохранён — пустое поле оставит его без изменений' : 'Вставьте API Token'}/></label>
       <label>Имя отправителя SMS<input value={sender} maxLength={11} onChange={e => setSender(e.target.value)} placeholder="SlotGo"/></label>
-      <button className="border wide" disabled={busy} onClick={() => action('test')}>Проверить подключение и баланс</button>
+      <button className="border wide" disabled={busy || !moduleEnabled} onClick={() => action('test')}>Проверить подключение и баланс</button>
       <button className="primary wide" disabled={busy} onClick={() => action('save')}>{busy ? 'Выполняется…' : 'Сохранить настройки'}</button>
       {config.tokenSaved && <p><ShieldCheck/> API Token сохранён. Его значение не отображается.</p>}
       </div>
@@ -772,7 +772,7 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         </label>
         {testChannel === 'whatsapp' && <p>Вставьте точный текст шаблона, предварительно одобренного в GreenSMS, включая префикс @template и UUID.</p>}
         <label><input data-testid="greensms-admin-consent" type="checkbox" checked={testConsentConfirmed} onChange={e => setTestConsentConfirmed(e.target.checked)}/> Подтверждаю, что получатель заранее согласился получать сообщения по выбранному каналу.</label>
-        <button data-testid="greensms-admin-send" type="button" className="primary wide" disabled={busy || !testPhone.trim() || !testChannelMessage.trim() || !testConsentConfirmed || (testChannel === 'whatsapp' && !/^\d{11,14}$/.test(testChannelSender.replace(/\D/g, ''))) || (testChannel === 'viber' && !channelAvailability.viberEnabled) || (testChannel === 'whatsapp' && !channelAvailability.whatsappEnabled)} onClick={testChannelSend}>
+        <button data-testid="greensms-admin-send" type="button" className="primary wide" disabled={busy || !moduleEnabled || !testPhone.trim() || !testChannelMessage.trim() || !testConsentConfirmed || (testChannel === 'whatsapp' && !/^\d{11,14}$/.test(testChannelSender.replace(/\D/g, ''))) || (testChannel === 'viber' && !channelAvailability.viberEnabled) || (testChannel === 'whatsapp' && !channelAvailability.whatsappEnabled)} onClick={testChannelSend}>
           {busy ? 'Отправка…' : 'Отправить тестовое ' + testChannel.toUpperCase()}
         </button>
       </section></div>
@@ -994,7 +994,8 @@ export function GreenSmsSettings({ token }: { token: string }) {
   if (!settings) return <article className="settingsCard"><h2>GreenSMS</h2><p>{error || 'Загрузка настроек…'}</p></article>
   return <article className="settingsCard">
     <div className="settingsHeading"><Plug/><div><h2>SMS через GreenSMS</h2><p>Выберите аккаунт для будущих сообщений. SlotGo не переключает плательщика автоматически.</p></div></div>
-    {settings.planAvailable && mode !== 'disabled' && <GreenSmsAccountOverview token={token}/>}
+    {settings.moduleEnabled === false && <div className="greenSmsSection" role="alert"><strong>Модуль GreenSMS отключён суперадминистратором.</strong><p>Все отправки и запросы к провайдеру временно заблокированы. Настройки организации и история сохраняются.</p></div>}
+    {settings.moduleEnabled !== false && settings.planAvailable && mode !== 'disabled' && <GreenSmsAccountOverview token={token}/ >}
     <form onSubmit={save}>
       <label>Источник отправки<select value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
         <option value="platform" disabled={!settings.planAvailable}>Общий аккаунт SlotGo {settings.platformAvailable ? '(доступен)' : '(пока недоступен)'}</option>
@@ -1008,7 +1009,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
       {mode === 'platform' && <p>{settings.platformAvailable ? 'Общий аккаунт оплачивает SlotGo. Доступность SMS определяется опцией вашего тарифа.' : 'Общий аккаунт пока не включён администратором SlotGo.'}</p>}
       <EventSelector value={events} onChange={setEvents}/>
       <button className="primary" disabled={busy || (mode !== 'disabled' && !settings.planAvailable) || (mode === 'platform' && !settings.platformAvailable)}>{busy ? 'Сохранение…' : 'Сохранить настройки'}</button>
-      <button type="button" className="border" disabled={busy || mode === 'disabled' || !settings.planAvailable || (mode === 'platform' && !settings.platformAvailable)} onClick={testBalance}>Проверить подключение и баланс</button>
+      <button type="button" className="border" disabled={busy || settings.moduleEnabled === false || mode === 'disabled' || !settings.planAvailable || (mode === 'platform' && !settings.platformAvailable)} onClick={testBalance}>Проверить подключение и баланс</button>
     </form>
     {settings.planAvailable && <section className="greenSmsChannels">
       <h3>Каналы уведомлений</h3>
@@ -1077,7 +1078,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
           </select></label>}
       {testChannel === 'whatsapp' && <p>{channels.whatsappTemplates?.[testEvent] || 'Для выбранного события нет сохранённого одобренного шаблона. Сначала добавьте его в настройках WhatsApp ниже.'}</p>}
       <label><input type="checkbox" checked={testConsentConfirmed} onChange={e => setTestConsentConfirmed(e.target.checked)}/> Подтверждаю, что получатель заранее согласился получать сообщения по этому каналу.</label>
-      <button type="button" className="primary wide" disabled={busy || !testPhone.trim() || !testConsentConfirmed || (testChannel === 'viber' && !testChannelMessage.trim()) || (testChannel === 'whatsapp' && !channels.whatsappTemplates?.[testEvent])} onClick={testChannelSend}>{busy ? 'Отправка…' : 'Отправить тестовое ' + (testChannel === 'viber' ? 'Viber' : 'WhatsApp')}</button>
+      <button type="button" className="primary wide" disabled={busy || settings.moduleEnabled === false || !testPhone.trim() || !testConsentConfirmed || (testChannel === 'viber' && !testChannelMessage.trim()) || (testChannel === 'whatsapp' && !channels.whatsappTemplates?.[testEvent])} onClick={testChannelSend}>{busy ? 'Отправка…' : 'Отправить тестовое ' + (testChannel === 'viber' ? 'Viber' : 'WhatsApp')}</button>
     </section>}
 
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
