@@ -163,7 +163,7 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(req.body)
     if (!parsed.success) { res.status(400).json({ error: 'Укажите состояние модуля MAX.' }); return }
     const result = service.saveModule(parsed.data.enabled)
-    const webhookResults = parsed.data.enabled ? [await ensureMaxWebhook('platform',0), ...service.listOrganizationBots().filter(bot=>bot.enabled).map(bot=>bot.account).map(async account=>ensureMaxWebhook('organization',account))] : []
+    const webhookResults = parsed.data.enabled ? await Promise.all([ensureMaxWebhook('platform',0), ...service.listOrganizationBots().filter(bot=>bot.enabled).map(bot=>ensureMaxWebhook('organization',bot.account))]) : []
     audit(parsed.data.enabled ? 'Включён модуль MAX' : 'Полностью отключён модуль MAX',
       parsed.data.enabled ? 'Новые операции MAX разрешены.' : 'Новые отправки MAX заблокированы; токены и история настроек сохранены.')
     res.json({ ok: true, ...result, webhookResults })
