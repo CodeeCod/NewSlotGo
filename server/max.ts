@@ -177,7 +177,7 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     else if (parsed.data.enabled && !existing) { res.status(400).json({ error: 'Для первого подключения укажите токен бота.' }); return }
     else if (existing) sql.prepare('UPDATE max_bots SET label=?,updated_at=? WHERE scope=? AND account=?').run(parsed.data.label, Date.now(), 'platform', 0)
     if (service.getBot('platform', 0)) service.setBotEnabled('platform', 0, parsed.data.enabled)
-    const webhook = parsed.data.enabled && service.getBot('platform', 0) ? await ensureMaxWebhook('platform', 0) : null
+    const webhook = service.getBot('platform', 0) ? (parsed.data.enabled ? await ensureMaxWebhook('platform', 0) : await removeMaxWebhook('platform', 0)) : null
     audit(parsed.data.enabled ? 'Сохранены настройки центрального бота MAX' : 'Отключён центральный бот MAX')
     res.json({ ok: true, platformBot: service.getBot('platform', 0), webhook })
   })
@@ -268,7 +268,7 @@ export function registerMaxOwnerRoutes(app: Express, audit: Audit) {
       sql.prepare('UPDATE max_bots SET label=?,updated_at=? WHERE scope=? AND account=?').run(parsed.data.label, Date.now(), 'organization', account)
     }
     service.setBotEnabled('organization', account, parsed.data.enabled)
-    const webhook = parsed.data.enabled ? await ensureMaxWebhook('organization', account) : null
+    const webhook = parsed.data.enabled ? await ensureMaxWebhook('organization', account) : await removeMaxWebhook('organization', account)
     audit(parsed.data.enabled ? 'Сохранены настройки собственного MAX-бота' : 'Отключён собственный MAX-бот',
       'Организация № ' + account)
     res.json({ ok: true, bot: service.getBot('organization', account), moduleEnabled: service.moduleEnabled(), webhook })
