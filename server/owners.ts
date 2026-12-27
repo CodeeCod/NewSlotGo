@@ -8,6 +8,7 @@ import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Se
 import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
+import {registerMaxOwnerRoutes} from './max'
 import {ownerMessageTemplateRoutes} from './message-templates'
 import {notify,enqueueNotification,sendVerificationMail} from './mail'
 import {telegramRoutes} from './telegram'
@@ -330,6 +331,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.originalUrl} · HTTP ${res.statusCode}`)})
  next()
  })
+ registerMaxOwnerRoutes(app,audit)
  ownerMessageTemplateRoutes(app,audit)
  const telegram=telegramRoutes(app,sql,audit)
  app.get('/api/private/telegram-notifications',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getSettings(res.locals.id))})
