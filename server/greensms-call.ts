@@ -98,6 +98,7 @@ export function registerGreenSmsCallRoutes(
     readPlatform: () => { enabled: boolean; secret: string } | null
     callPasswordEnabled: () => boolean
     incomingCallEnabled: () => boolean
+    moduleEnabled: () => boolean
   },
 ) {
   app.get('/api/admin/greensms/calls', (_req, res) => {
@@ -105,6 +106,7 @@ export function registerGreenSmsCallRoutes(
   })
 
   app.post('/api/admin/greensms/calls/password', async (req, res) => {
+    if (!options.moduleEnabled()) { res.status(503).json({ error: 'Модуль GreenSMS полностью отключён суперадминистратором SlotGo.' }); return }
     const parsed = z.object({
       phone: z.string().trim().min(1).max(30),
       language: z.enum(['ru','en']).default('ru'),
@@ -134,6 +136,7 @@ export function registerGreenSmsCallRoutes(
   })
 
   app.post('/api/admin/greensms/calls/incoming', async (req, res) => {
+    if (!options.moduleEnabled()) { res.status(503).json({ error: 'Модуль GreenSMS полностью отключён суперадминистратором SlotGo.' }); return }
     const parsed = z.object({
       phone: z.string().trim().min(1).max(30),
       tollFree: z.boolean().default(false),
@@ -163,6 +166,7 @@ export function registerGreenSmsCallRoutes(
   })
 
   app.post('/api/admin/greensms/calls/:id/status', async (req, res) => {
+    if (!options.moduleEnabled()) { res.status(503).json({ error: 'Модуль GreenSMS полностью отключён суперадминистратором SlotGo.' }); return }
     const id = Number(req.params.id)
     if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: 'Некорректный ID звонка.' }); return }
     const row = sql.prepare('SELECT id,phone_secret,provider_request_id,status FROM greensms_call_requests WHERE id=?').get(id) as any
