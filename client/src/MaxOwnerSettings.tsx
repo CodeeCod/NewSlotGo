@@ -1,17 +1,22 @@
 import {useEffect,useState,type FormEvent} from 'react'
-import {request} from './Owner'
+import {API_BASE} from './lib/queryClient'
+async function api(path:string,token:string,body?:unknown){
+ const response=await fetch(API_BASE+'/api/'+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{'X-Slot':token}:{})},body:JSON.stringify(body)})
+ if(!response.ok){const raw=await response.text();let message=raw;try{const value=JSON.parse(raw);message=value.error||value.message||raw}catch{};throw Object.assign(new Error(message),{status:response.status})}
+ return response.json()
+}
 import {Bot,CheckCircle2,AlertCircle,Power,Trash2} from 'lucide-react'
 type BotInfo={configured:boolean,enabled:boolean,label:string,botId:string,username:string}
 export function MaxOwnerSettings({token}:{token:string}){
  const [moduleEnabled,setModuleEnabled]=useState<boolean|null>(null),[bot,setBot]=useState<BotInfo|null>(null)
  const [secret,setSecret]=useState(''),[label,setLabel]=useState(''),[enabled,setEnabled]=useState(true)
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState(''),[checked,setChecked]=useState<{botId:string,username:string,name:string}|null>(null)
- async function reload(){const value=await request('private/max',token);setModuleEnabled(value.moduleEnabled);setBot(value.bot);setEnabled(value.bot?!!value.bot.enabled:true);setLabel(value.bot?.label||'')}
- useEffect(()=>{let active=true;request('private/max',token).then(value=>{if(!active)return;setModuleEnabled(value.moduleEnabled);setBot(value.bot);setEnabled(value.bot?!!value.bot.enabled:true);setLabel(value.bot?.label||'')}).catch(e=>{if(active)setError(e.message||'Не удалось загрузить настройки MAX.')});return()=>{active=false}},[token])
+ async function reload(){const value=await api('private/max',token);setModuleEnabled(value.moduleEnabled);setBot(value.bot);setEnabled(value.bot?!!value.bot.enabled:true);setLabel(value.bot?.label||'')}
+ useEffect(()=>{let active=true;api('private/max',token).then(value=>{if(!active)return;setModuleEnabled(value.moduleEnabled);setBot(value.bot);setEnabled(value.bot?!!value.bot.enabled:true);setLabel(value.bot?.label||'')}).catch(e=>{if(active)setError(e.message||'Не удалось загрузить настройки MAX.')});return()=>{active=false}},[token])
  async function action(fn:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await fn()}catch(e:any){setError(e.message||'Не удалось выполнить операцию.')}finally{setBusy(false)}}
- async function testToken(){if(!secret.trim()){setError('Введите токен вашего MAX-бота.');return}await action(async()=>{const value=await request('private/max/test',token,{token:secret.trim()});setChecked(value);setNotice('MAX подтвердил подключение бота.')})}
- async function save(e:FormEvent){e.preventDefault();await action(async()=>{await request('private/max',token,{enabled,token:secret.trim(),label});setSecret('');setChecked(null);await reload();setNotice('Настройки MAX сохранены.')})}
- async function remove(){if(!window.confirm('Удалить токен и отключить собственного MAX-бота организации?'))return;await action(async()=>{await request('private/max/remove',token,{});await reload();setSecret('');setNotice('Подключение MAX удалено.')})}
+ async function testToken(){if(!secret.trim()){setError('Введите токен вашего MAX-бота.');return}await action(async()=>{const value=await api('private/max/test',token,{token:secret.trim()});setChecked(value);setNotice('MAX подтвердил подключение бота.')})}
+ async function save(e:FormEvent){e.preventDefault();await action(async()=>{await api('private/max',token,{enabled,token:secret.trim(),label});setSecret('');setChecked(null);await reload();setNotice('Настройки MAX сохранены.')})}
+ async function remove(){if(!window.confirm('Удалить токен и отключить собственного MAX-бота организации?'))return;await action(async()=>{await api('private/max/remove',token,{});await reload();setSecret('');setNotice('Подключение MAX удалено.')})}
  return <article className="settingsCard maxOwnerCard">
   <div className="settingsHeading"><Bot/><div><h2>Уведомления через MAX</h2><p>Подключите собственного бота организации. Он будет использоваться независимо от Telegram, GreenSMS и Email.</p></div></div>
   {moduleEnabled===false&&<p role="status" className="maxWarning"><AlertCircle/> Модуль MAX временно отключён суперадминистратором. Подключение можно сохранить, но отправка пока недоступна.</p>}
