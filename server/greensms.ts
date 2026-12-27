@@ -1162,7 +1162,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     }
     try {
       const effectiveToken = token || (parsed.data.enabled && previous?.secret ? decryptPlatformSecret(previous.secret) : '')
-      if (parsed.data.enabled || token) await checkGreenSmsAccount(effectiveToken)
+      if ((parsed.data.enabled || token) && isGreenSmsModuleEnabled()) await checkGreenSmsAccount(effectiveToken)
       const secret = token ? encryptPlatformSecret(token) : previous?.secret || ''
       sql.prepare(`INSERT INTO greensms_platform_settings(id,enabled,sender,secret,updated_at)
         VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -1364,7 +1364,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       }
     }
     try {
-      if (parsed.data.mode === 'organization') {
+      if (parsed.data.mode === 'organization' && isGreenSmsModuleEnabled()) {
         const effectiveToken = token || (previous.secret ? decryptPlatformSecret(previous.secret) : '')
         await checkGreenSmsAccount(effectiveToken)
       }
