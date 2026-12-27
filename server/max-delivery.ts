@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { publicSite } from './config'
 import { decryptPlatformSecret, encryptPlatformSecret } from './secret-storage'
+import { normalizePhone } from '../shared/phone'
 
 const API = 'https://platform-api2.max.ru'
 type Scope = 'platform' | 'organization'
@@ -22,7 +23,7 @@ function ensureTables(db: InstanceType<typeof Database>) {
     CREATE TABLE IF NOT EXISTS max_webhook_events(id INTEGER PRIMARY KEY AUTOINCREMENT,bot_id INTEGER NOT NULL,event_key TEXT NOT NULL,update_type TEXT NOT NULL,payload TEXT NOT NULL,received_at INTEGER NOT NULL,UNIQUE(bot_id,event_key));
     CREATE TABLE IF NOT EXISTS max_link_tokens(token_hash TEXT PRIMARY KEY,bot_id INTEGER NOT NULL,account INTEGER NOT NULL,role TEXT NOT NULL,phone TEXT NOT NULL DEFAULT '',staff_id INTEGER NOT NULL DEFAULT 0,expires INTEGER NOT NULL,created_at INTEGER NOT NULL,pending_user_id TEXT NOT NULL DEFAULT '',pending_chat_id TEXT NOT NULL DEFAULT '',pending_name TEXT NOT NULL DEFAULT '',used_at INTEGER);
     CREATE INDEX IF NOT EXISTS max_link_tokens_expiry ON max_link_tokens(expires);
-    CREATE TABLE IF NOT EXISTS max_user_links(id INTEGER PRIMARY KEY AUTOINCREMENT,bot_id INTEGER NOT NULL,account INTEGER NOT NULL,role TEXT NOT NULL,ref TEXT NOT NULL,phone TEXT NOT NULL DEFAULT '',staff_id INTEGER NOT NULL DEFAULT 0,user_id TEXT NOT NULL,chat_id TEXT NOT NULL,username TEXT NOT NULL DEFAULT '',display_name TEXT NOT NULL DEFAULT '',consent_at INTEGER NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(bot_id,account,role,ref),UNIQUE(bot_id,user_id));
+    CREATE TABLE IF NOT EXISTS max_user_links(id INTEGER PRIMARY KEY AUTOINCREMENT,bot_id INTEGER NOT NULL,account INTEGER NOT NULL,role TEXT NOT NULL,ref TEXT NOT NULL,phone TEXT NOT NULL DEFAULT '',staff_id INTEGER NOT NULL DEFAULT 0,user_id TEXT NOT NULL,chat_id TEXT NOT NULL,username TEXT NOT NULL DEFAULT '',display_name TEXT NOT NULL DEFAULT '',consent_at INTEGER NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(bot_id,account,role,ref));
     CREATE INDEX IF NOT EXISTS max_user_links_lookup ON max_user_links(account,role,ref);
     CREATE TABLE IF NOT EXISTS max_notification_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT,bot_id INTEGER NOT NULL,account INTEGER NOT NULL,event TEXT NOT NULL,recipient_user_id TEXT NOT NULL,payload TEXT NOT NULL,dedupe_key TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'pending',attempts INTEGER NOT NULL DEFAULT 0,next_attempt INTEGER NOT NULL DEFAULT 0,locked_at INTEGER NOT NULL DEFAULT 0,last_error TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL,sent_at INTEGER);
     CREATE INDEX IF NOT EXISTS max_notification_outbox_due ON max_notification_outbox(status,next_attempt,id);
@@ -63,6 +64,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     } catch { return { ok: false as const, error: 'Не удалось зарегистрировать Webhook. Проверьте HTTPS-домен и доступность сервера.' } }
   }
   async function drain(limit = 20) {
+    db.prepare('UPDATE max_notification_outbox SET status=\'retry\',next_attempt=?,locked_at=0 WHERE status=\'sending\' AND locked_at<?').run(Date.now(),Date.now()-10*60_000)
     for (let i=0;i<limit;i++) {
       const now=Date.now()
       const item=db.prepare("SELECT * FROM max_notification_outbox WHERE status IN ('pending','retry') AND next_attempt<=? ORDER BY id LIMIT 1").get(now) as any
@@ -75,7 +77,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
           method:'POST',headers:{Authorization:decryptPlatformSecret(bot.token_encrypted),'Content-Type':'application/json'},
           body:item.payload,signal:AbortSignal.timeout(10000)})
         let body:any=null;try{body=await response.json()}catch{}
-        if(response.ok&&!body?.error&&!body?.code){
+        if(response.ok&&!body?.error&&!body?.code&&body?.success!==false){
           db.prepare("UPDATE max_notification_outbox SET status='sent',sent_at=?,locked_at=0,last_error='' WHERE id=?").run(Date.now(),item.id)
           db.prepare("INSERT INTO max_delivery_logs(outbox_id,account,event,status,created_at) VALUES(?,?,?,'sent',?)").run(item.id,item.account,item.event,Date.now())
         } else throw Object.assign(new Error(response.status===429?'HTTP 429':'MAX API отклонил сообщение.'),{permanent:response.status>=400&&response.status<500&&response.status!==429})
@@ -115,6 +117,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     }
     if (update.update_type==='message_created'&&userId!==undefined) {
       const text=String(update.message?.body?.text||update.message?.text||'').trim().toLowerCase()
+      if (text==='стоп' || text==='stop') db.prepare('DELETE FROM max_user_links WHERE bot_id=? AND user_id=?').run(bot.id,String(userId))
       const pending=db.prepare('SELECT * FROM max_link_tokens WHERE bot_id=? AND pending_user_id=? AND used_at IS NULL AND expires>? ORDER BY created_at DESC LIMIT 1')
         .get(bot.id,String(userId),Date.now()) as any
       if (pending && (text==='да'||text==='yes')) {
@@ -125,8 +128,6 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
         enqueue(bot.id,bot.account,'link_confirmed',String(userId),'Вы подписались на уведомления SlotGo. Для отписки отправьте «СТОП».','linked:'+pending.token_hash)
       } else if (pending && (text==='нет'||text==='no')) {
         db.prepare('UPDATE max_link_tokens SET used_at=? WHERE token_hash=?').run(Date.now(),pending.token_hash)
-      } else if (text==='стоп') {
-        db.prepare('DELETE FROM max_user_links WHERE bot_id=? AND user_id=?').run(bot.id,String(userId))
       }
     }
     return { ok:true as const,duplicate:false }
@@ -135,11 +136,11 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     const bot=(db.prepare("SELECT id,username FROM max_bots WHERE scope='organization' AND account=? AND enabled=1").get(account)||
       db.prepare("SELECT id,username FROM max_bots WHERE scope='platform' AND account=0 AND enabled=1").get()) as any
     if(!bot)return {ok:false as const,error:'Нет активного бота MAX.'}
-    if(role==='client'&&!phone)return {ok:false as const,error:'Для клиента требуется телефон.'}
+    if(role==='client'&&!normalizePhone(phone))return {ok:false as const,error:'Для клиента требуется корректный телефон.'}
     if(role==='staff'&&(!Number.isSafeInteger(staffId)||staffId<=0))return {ok:false as const,error:'Укажите сотрудника.'}
     const token=randomBytes(24).toString('hex'),now=Date.now()
     db.prepare('INSERT INTO max_link_tokens(token_hash,bot_id,account,role,phone,staff_id,expires,created_at) VALUES(?,?,?,?,?,?,?,?)')
-      .run(digest(token),bot.id,account,role,phone,staffId,now+30*60_000,now)
+      .run(digest(token),bot.id,account,role,role==='client'?(normalizePhone(phone)||''):phone,staffId,now+30*60_000,now)
     const username=String(bot.username||'').replace(/^@/,'')
     if(!username)return {ok:false as const,error:'У бота нет username. Проверьте подключение.'}
     return {ok:true as const,url:'https://max.ru/'+encodeURIComponent(username)+'?start='+token,expiresAt:now+30*60_000}
@@ -158,7 +159,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       if(disabled.has(recipient.role))continue
       const link=db.prepare('SELECT bot_id,user_id FROM max_user_links WHERE account=? AND role=? AND ref=? ORDER BY updated_at DESC LIMIT 1').get(account,recipient.role,recipient.ref) as any
       if(!link)continue
-      enqueue(link.bot_id,account,event,link.user_id,text,'appointment:'+account+':'+visit.id+':'+event+':'+recipient.role)
+      enqueue(link.bot_id,account,event,link.user_id,text,'appointment:'+account+':'+visit.id+':'+event+':'+visit.day+':'+visit.start+':'+recipient.role)
       count++
     }
     return count
