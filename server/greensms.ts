@@ -348,6 +348,7 @@ export function queueGreenSms(
   eventKey: string,
   recipient: string,
   message: string,
+  templateValues: Record<string,string|number|null|undefined> = {},
 ) {
   try {
     if (!hasOption(account, 'sms') || !eventEnabled(account, eventType)) return false
