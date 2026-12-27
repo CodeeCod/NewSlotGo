@@ -122,12 +122,12 @@ function GreenSmsAccountOverview({ token, admin = false }: { token: string; admi
     {error && <p role="alert">{error}</p>}
     {data && <>
       <div className="greenSmsAccountDetails">
-        <section className="greenSmsAccountCard" data-testid="greensms-account-balance">
+        {!admin && <section className="greenSmsAccountCard" data-testid="greensms-account-balance">
           <span>Баланс аккаунта</span>
           {data.balance?.ok
             ? <strong>{balance.balance ?? '—'}{balance.currency ? ' ' + balance.currency : ''}</strong>
             : <p role="status">{data.balance?.error || 'Баланс недоступен.'}</p>}
-        </section>
+        </section>}
         <section className="greenSmsAccountCard" data-testid="greensms-account-api-status">
           <span>Состояние API GreenSMS</span>
           {data.serviceStatus?.ok
