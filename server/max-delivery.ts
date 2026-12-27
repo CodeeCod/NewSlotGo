@@ -165,25 +165,29 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
   }
   return { subscribe, receive, drain, issueLink, queueAppointment }
 }
-const delivery = createMaxDelivery()
+let delivery: ReturnType<typeof createMaxDelivery> | null = null
+function getDelivery() { return delivery || (delivery = createMaxDelivery()) }
+export async function ensureMaxWebhook(scope:Scope,account:number) { return getDelivery().subscribe(scope,account) }
 export function queueMaxAppointment(account:number,visit:any,event:'created'|'changed'|'cancelled') {
-  delivery.queueAppointment(account,visit,event)
-  void delivery.drain()
+  const service=getDelivery()
+  service.queueAppointment(account,visit,event)
+  void service.drain()
 }
 export function registerMaxDeliveryRoutes(app:Express) {
+  const service=getDelivery()
   app.post('/api/max/webhook/:botKey',(req:any,res)=>{
-    const result=delivery.receive(String(req.params.botKey||''),String(req.get('X-Max-Bot-Api-Secret')||''),req.body)
+    const result=service.receive(String(req.params.botKey||''),String(req.get('X-Max-Bot-Api-Secret')||''),req.body)
     if(!result.ok){res.sendStatus(result.status);return}
-    void delivery.drain()
+    void service.drain()
     res.status(200).json({success:true})
   })
-  const worker=setInterval(()=>{void delivery.drain()},15000);worker.unref?.()
+  const worker=setInterval(()=>{void service.drain()},15000);worker.unref?.()
 }
 export function registerMaxLinkRoute(app:Express) {
   app.post('/api/private/max/link',(req,res)=>{
     const parsed=z.object({role:z.enum(['client','staff','owner']),phone:z.string().trim().max(22).optional().default(''),staffId:z.number().int().positive().optional().default(0)}).strict().safeParse(req.body)
     if(!parsed.success){res.status(400).json({error:'Проверьте параметры привязки MAX.'});return}
-    const result=delivery.issueLink(Number(res.locals.id),parsed.data.role,parsed.data.phone,parsed.data.staffId)
+    const result=getDelivery().issueLink(Number(res.locals.id),parsed.data.role,parsed.data.phone,parsed.data.staffId)
     if(!result.ok){res.status(400).json({error:result.error});return}
     res.json(result)
   })
