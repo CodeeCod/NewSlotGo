@@ -130,12 +130,17 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       .run(bot.id,eventKey,update.update_type.slice(0,64),safePayload,Date.now()).changes>0
     if (!inserted) return { ok:true as const,duplicate:true }
     const userId=update.user?.user_id??update.message?.sender?.user_id??update.user_id, chatId=update.chat_id??update.message?.recipient?.chat_id
-    if ((update.update_type==='bot_stopped'||update.update_type==='dialog_removed')&&userId!==undefined)
-      db.prepare('DELETE FROM max_user_links WHERE bot_id=? AND user_id=?').run(bot.id,String(userId))
+    if (update.update_type==='bot_stopped'||update.update_type==='dialog_removed') {
+      if(userId!==undefined)db.prepare('DELETE FROM max_user_links WHERE bot_id=? AND user_id=?').run(bot.id,String(userId))
+      else if(chatId!==undefined)db.prepare('DELETE FROM max_user_links WHERE bot_id=? AND chat_id=?').run(bot.id,String(chatId))
+    }
     if (update.update_type==='bot_started'&&typeof update.payload==='string'&&userId!==undefined&&chatId!==undefined) {
       const tokenHash=digest(update.payload)
-      const token=db.prepare('SELECT * FROM max_link_tokens WHERE token_hash=? AND bot_id=? AND expires>? AND used_at IS NULL').get(tokenHash,bot.id,Date.now()) as any
+      const token=db.prepare("SELECT * FROM max_link_tokens WHERE token_hash=? AND bot_id=? AND expires>? AND used_at IS NULL AND (pending_user_id='' OR pending_user_id=?)")
+        .get(tokenHash,bot.id,Date.now(),String(userId)) as any
       if (token) {
+        db.prepare("UPDATE max_link_tokens SET used_at=? WHERE bot_id=? AND pending_user_id=? AND token_hash<>? AND used_at IS NULL")
+          .run(Date.now(),bot.id,String(userId),tokenHash)
         db.prepare('UPDATE max_link_tokens SET pending_user_id=?,pending_chat_id=?,pending_name=? WHERE token_hash=?')
           .run(String(userId),String(chatId),'',tokenHash)
         enqueue(bot.id,bot.account,'link_consent',String(userId),'Подтвердите согласие на уведомления SlotGo. Ответьте «ДА», чтобы согласиться, или «НЕТ», чтобы отказаться.','consent:'+tokenHash)
