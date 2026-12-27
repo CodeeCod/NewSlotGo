@@ -9,6 +9,7 @@ import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
 import {registerMaxOwnerRoutes} from './max'
+import {queueMaxAppointment} from './max-delivery'
 import {ownerMessageTemplateRoutes} from './message-templates'
 import {notify,enqueueNotification,sendVerificationMail} from './mail'
 import {telegramRoutes} from './telegram'
@@ -621,6 +622,7 @@ app.post('/api/private/password',async(req,res)=>{
   return {status:200 as const,visit:u,event}
  }).immediate()
  if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
+ queueMaxAppointment(id,result.visit,result.event)
  if(result.event==='created')notifyNewAppointment(id,result.visit.staff,result.visit.id,result.visit.day,result.visit.start)
  if(result.event==='changed'||result.event==='cancelled')cancelPendingGreenSmsReminders(id,result.visit.id)
  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
