@@ -459,7 +459,14 @@ export function createTelegramClientService(
     ]
     if (appointment.branch !== undefined) lines.push('Филиал № ' + (appointment.branch + 1))
     if (event === 'reminder_24h' || event === 'reminder_2h') lines.push('Если планы изменились, свяжитесь с организацией для переноса или отмены.')
-    return lines.join('\n')
+    const fallback=lines.join('\n')
+    const templateEvent = event === 'created' ? 'booking_created' : event === 'changed' ? 'booking_changed' : event === 'cancelled' ? 'booking_cancelled' : event === 'reminder_24h' ? 'reminder_24h' : 'reminder_2h'
+    const template=getMessageTemplate(account,templateEvent,'telegram',{
+      client_name:appointment.name,service_name:serviceName,employee_name:staffName,
+      booking_date:dateLabel(appointment.day),booking_time:time(appointment.start)+' (МСК)',
+      company_name:owner?.company||'SlotGo',branch_name:appointment.branch===undefined?'':('Филиал № '+(appointment.branch+1)),
+    })
+    return template?.body || fallback
   }
 
   function enqueue(event: TelegramEvent, account: number, appointment: Appointment, dueAt: number, dedupeKey: string, now = Date.now()) {
