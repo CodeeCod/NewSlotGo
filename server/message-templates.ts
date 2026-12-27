@@ -104,3 +104,11 @@ export function getSystemMessageTemplate(event: MessageEvent, channel: MessageCh
     .get(event,channel) as {subject:string;body:string}|undefined
   return row ? {subject:renderMessageTemplate(row.subject,values),body:renderMessageTemplate(row.body,values)} : null
 }
+
+export function getMessageTemplate(account: number, event: MessageEvent, channel: MessageChannel, values: Record<string,string|number|null|undefined>) {
+  const row=sql.prepare(`SELECT subject,body FROM message_templates
+    WHERE scope='organization' AND account=? AND event=? AND channel=? AND language='ru' AND enabled=1`)
+    .get(account,event,channel) as {subject:string;body:string}|undefined
+  const selected=row || getSystemMessageTemplate(event,channel,values)
+  return selected ? {subject:renderMessageTemplate(selected.subject,values),body:renderMessageTemplate(selected.body,values)} : null
+}
