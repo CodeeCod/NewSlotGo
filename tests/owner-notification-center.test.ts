@@ -18,3 +18,11 @@ test('notification integrations are grouped in the notifications workspace, not 
   assert.doesNotMatch(settings, /<GreenSmsSettings|<MessageTemplatesOwner|<TelegramSettings|<PushSettings/)
   assert.match(settings, /<h1>Настройки<\/h1>/)
 })
+
+test('global GreenSMS disable hides provider settings and provider template channels for owners', () => {
+  assert.match(source, /greenSmsEnabled&&<GreenSmsSettings token=\{a\.token\}\/>/)
+  assert.match(source, /greenSmsEnabled=\{greenSmsEnabled\}/)
+  const templates = readFileSync(new URL('../client/src/MessageTemplates.tsx', import.meta.url), 'utf8')
+  assert.match(templates, /channels\.filter\(\(\[key\]\)=>!\['sms','viber','whatsapp'\]\.includes\(String\(key\)\)\)/)
+  assert.match(templates, /rows\.filter\(row=>!\['sms','viber','whatsapp'\]\.includes\(row\.channel\)\)/)
+})
