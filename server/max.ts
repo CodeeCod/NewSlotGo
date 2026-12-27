@@ -212,3 +212,53 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
 
   return service
 }
+
+
+/** Owner-scoped MAX bot management. Register only after the /api/private session middleware. */
+export function registerMaxOwnerRoutes(app: Express, audit: Audit) {
+  const service = createMaxService(sql)
+  const input = z.object({
+    enabled: z.boolean(),
+    token: z.string().trim().max(512).optional().default(''),
+    label: z.string().trim().max(100).optional().default(''),
+  }).strict()
+
+  app.get('/api/private/max', (_req, res) => {
+    const account = Number(res.locals.id)
+    res.json({ moduleEnabled: service.moduleEnabled(), bot: service.getBot('organization', account) })
+  })
+
+  app.post('/api/private/max/test', async (req, res) => {
+    const parsed = z.object({ token: z.string().trim().min(1).max(512) }).strict().safeParse(req.body)
+    if (!parsed.success) { res.status(400).json({ error: 'Укажите токен собственного MAX-бота.' }); return }
+    const result = await service.checkToken(parsed.data.token)
+    if (!result.ok) { res.status(400).json({ ok: false, error: result.error }); return }
+    res.json({ ok: true, botId: result.botId, username: result.username, name: result.name })
+  })
+
+  app.post('/api/private/max', async (req, res) => {
+    const parsed = input.safeParse(req.body)
+    if (!parsed.success) { res.status(400).json({ error: 'Проверьте параметры подключения MAX.' }); return }
+    const account = Number(res.locals.id)
+    const existing = service.getBot('organization', account)
+    if (parsed.data.token) {
+      const checked = await service.checkToken(parsed.data.token)
+      if (!checked.ok) { res.status(400).json({ error: checked.error }); return }
+      service.saveBot('organization', account, parsed.data.token, parsed.data.label)
+      service.verifyBot('organization', account).then(() => undefined).catch(() => undefined)
+    } else if (!existing) {
+      res.status(400).json({ error: 'Для первого подключения укажите токен MAX.' }); return
+    }
+    service.setBotEnabled('organization', account, parsed.data.enabled)
+    audit(parsed.data.enabled ? 'Сохранены настройки собственного MAX-бота' : 'Отключён собственный MAX-бот',
+      'Организация № ' + account)
+    res.json({ ok: true, bot: service.getBot('organization', account), moduleEnabled: service.moduleEnabled() })
+  })
+
+  app.post('/api/private/max/remove', (_req, res) => {
+    const account = Number(res.locals.id)
+    const removed = service.removeBot('organization', account)
+    if (removed) audit('Удалён собственный MAX-бот', 'Организация № ' + account)
+    res.json({ ok: true, removed })
+  })
+}
