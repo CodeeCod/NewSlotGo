@@ -97,3 +97,10 @@ export function ownerMessageTemplateRoutes(app: Express, audit: (event:string,de
     audit('Удалён шаблон сообщения организации','Организация № '+account+' · ID '+id);res.json({ok:true})
   })
 }
+
+export function getSystemMessageTemplate(event: MessageEvent, channel: MessageChannel, values: Record<string,string|number|null|undefined>) {
+  const row=sql.prepare(`SELECT subject,body FROM message_templates
+    WHERE scope='system' AND account=0 AND event=? AND channel=? AND language='ru' AND enabled=1`)
+    .get(event,channel) as {subject:string;body:string}|undefined
+  return row ? {subject:renderMessageTemplate(row.subject,values),body:renderMessageTemplate(row.body,values)} : null
+}
