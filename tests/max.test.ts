@@ -46,9 +46,9 @@ test('MAX connection check handles API errors and extracts bot identity', async 
   assert.deepEqual(await rejected.checkToken('bad-token'), { ok: false, error: 'MAX отклонил токен. Проверьте токен бота.' })
 })
 
-test('MAX organization bots are isolated by account and can be independently disabled or removed', () => {
+test('MAX organization bots are isolated by account and can be independently disabled or removed', async () => {
   const db = new Database(':memory:')
-  const { createMaxService } = require('../server/max') as typeof import('../server/max')
+  const { createMaxService } = await import('../server/max')
   const service = createMaxService(db)
   service.saveBot('organization', 101, 'org-a-token', 'Bot A')
   service.saveBot('organization', 202, 'org-b-token', 'Bot B')
