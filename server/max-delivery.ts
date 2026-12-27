@@ -64,7 +64,12 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       return { ok: true as const, url }
     } catch { return { ok: false as const, error: 'Не удалось зарегистрировать Webhook. Проверьте HTTPS-домен и доступность сервера.' } }
   }
+  let draining = false
+  const recipientLastSent = new Map<string, number>()
   async function drain(limit = 20) {
+    if (draining) return
+    draining = true
+    try {
     db.prepare('UPDATE max_notification_outbox SET status=\'retry\',next_attempt=?,locked_at=0 WHERE status=\'sending\' AND locked_at<?').run(Date.now(),Date.now()-10*60_000)
     for (let i=0;i<limit;i++) {
       const now=Date.now()
@@ -74,6 +79,10 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       try {
         const bot=db.prepare('SELECT token_encrypted FROM max_bots WHERE id=? AND enabled=1').get(item.bot_id) as any
         if (!bot || !moduleEnabled()) throw Object.assign(new Error('Бот MAX отключён.'),{permanent:true})
+        const previous=recipientLastSent.get(item.recipient_user_id)||0
+        const wait=Math.max(0,500-(Date.now()-previous))
+        if(wait) await new Promise(resolve=>setTimeout(resolve,wait))
+        recipientLastSent.set(item.recipient_user_id,Date.now())
         const response=await fetcher(API+'/messages?user_id='+encodeURIComponent(item.recipient_user_id),{
           method:'POST',headers:{Authorization:decryptPlatformSecret(bot.token_encrypted),'Content-Type':'application/json'},
           body:item.payload,signal:AbortSignal.timeout(10000)})
@@ -92,6 +101,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
           .run(item.id,item.account,item.event,failed?'failed':'retry',detail,Date.now())
       }
     }
+    } finally { draining = false }
   }
   function receive(key: string, secret: string, update: any) {
     const bot=db.prepare("SELECT id,account FROM max_bots WHERE webhook_key=? AND enabled=1").get(key) as any
