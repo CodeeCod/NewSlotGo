@@ -254,7 +254,8 @@ export function registerMaxOwnerRoutes(app: Express, audit: Audit) {
       const checked = await service.checkToken(parsed.data.token)
       if (!checked.ok) { res.status(400).json({ error: checked.error }); return }
       service.saveBot('organization', account, parsed.data.token, parsed.data.label)
-      service.verifyBot('organization', account).then(() => undefined).catch(() => undefined)
+      sql.prepare('UPDATE max_bots SET bot_id=?,username=?,updated_at=? WHERE scope=? AND account=?')
+        .run(checked.botId, checked.username, Date.now(), 'organization', account)
     } else if (!existing) {
       res.status(400).json({ error: 'Для первого подключения укажите токен MAX.' }); return
     }
