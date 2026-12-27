@@ -529,6 +529,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [apiToken, setApiToken] = useState('')
   const [sender, setSender] = useState('')
   const [enabled, setEnabled] = useState(false)
+  const [moduleEnabled, setModuleEnabled] = useState(true)
+  const [moduleBusy, setModuleBusy] = useState(false)
   const [channelAvailability, setChannelAvailability] = useState({ viberEnabled: false, whatsappEnabled: false, hlrEnabled: false, callPasswordEnabled: false, incomingCallEnabled: false })
   const [testPhone, setTestPhone] = useState('')
   const [testMessage, setTestMessage] = useState('Проверка связи SlotGo. Это тестовое SMS.')
@@ -550,10 +552,22 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const isServicePage = ['sms', 'viber', 'whatsapp', 'calls', 'incoming', 'hlr'].includes(activeSection)
   const currentServiceTab = isServicePage ? serviceTabs[activeSection as GreenSmsServiceKey] : 'overview'
   async function load() {
-    const [value, history, stats, channels, costs, reconcile] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token), request('admin/greensms/reconciliation', token)])
+    const [value, history, stats, channels, costs, reconcile, module] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token), request('admin/greensms/reconciliation', token), request('admin/greensms/module', token)])
+    setModuleEnabled(module.enabled !== false)
     setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setReconciliation(reconcile); if (reconcile.latestBalance) { setBalance(reconcile.latestBalance.balance); setBalanceCheckedAt(reconcile.latestBalance.checked_at) }; setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability({ viberEnabled: !!channels.viberEnabled, whatsappEnabled: !!channels.whatsappEnabled, hlrEnabled: !!channels.hlrEnabled, callPasswordEnabled: !!channels.callPasswordEnabled, incomingCallEnabled: !!channels.incomingCallEnabled })
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token, days])
+  async function saveModuleEnabled(nextEnabled: boolean) {
+    if (nextEnabled === moduleEnabled) return
+    if (!nextEnabled && !window.confirm('Полностью отключить GreenSMS? Все ожидающие отправки будут отменены. Настройки и история сохранятся.')) return
+    setModuleBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request('admin/greensms/module', token, { enabled: nextEnabled })
+      setModuleEnabled(!!result.enabled)
+      setNotice(nextEnabled ? 'Модуль GreenSMS включён.' : 'GreenSMS полностью отключён. Ожидающие отправки отменены; настройки и история сохранены.')
+    } catch (e: any) { setError(e.message || 'Не удалось изменить состояние модуля GreenSMS.') }
+    finally { setModuleBusy(false) }
+  }
   async function action(kind: 'save' | 'test' | 'testSend') {
     setBusy(true); setError(''); setNotice('')
     try {
@@ -860,6 +874,12 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
     </div>
     <div id="greensms-settings" className="greenSmsAdminSettings" hidden={activeSection !== 'settings'}>
       <h2>Настройки и доступность сервисов</h2>
+      <section className="greenSmsSection" data-testid="greensms-global-toggle">
+        <h3>Глобальное управление модулем</h3>
+        <p>Полное отключение блокирует все платные запросы GreenSMS, автоматические отправки, проверки статусов через API, HLR и звонки для всех организаций, включая собственные аккаунты. Настройки, API-ключи, история и финансовая аналитика сохраняются.</p>
+        <label><input type="checkbox" data-testid="greensms-module-enabled" checked={moduleEnabled} disabled={moduleBusy} onChange={event => void saveModuleEnabled(event.target.checked)}/> Модуль GreenSMS включён</label>
+        {!moduleEnabled && <p role="alert">GreenSMS полностью отключён. Новые отправки не выполняются; ожидавшие отправки отменены. Входящие callback только обновляют статусы уже созданных операций.</p>}
+      </section>
       <section className="greenSmsSection"><h3>Настройки сервисов</h3>
       <p>Доступность каждого канала теперь настраивается отдельно: откройте нужный сервис в горизонтальном меню и перейдите во вкладку «Настройки». Отключение сервиса блокирует новые запросы, но не удаляет историю и подтверждённые расходы.</p>
       </section><section className="greenSmsSection"><h3>Гибридная модель</h3>
