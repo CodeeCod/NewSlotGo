@@ -68,6 +68,18 @@ test('client profiles and append-only booking history are isolated by organizati
  assert.equal(updatedDetail.client.notes,'Предпочитает утренние часы.')
  assert.ok(updatedDetail.events.some(event=>event.type==='note_updated'))
 
+ const ownerCreated=await api('/api/private/visits','POST',{id:0,biz:0,staff:staffA,service:0,start:660,day,name:'Клиент CRM',phone,cancel:false},first.token)
+ assert.equal(ownerCreated.status,200)
+ const ownerAppointment=await ownerCreated.json() as {id:number}
+ const moved=await api('/api/private/visits','POST',{id:ownerAppointment.id,biz:0,staff:staffA,service:0,start:690,day,name:'Клиент CRM',phone,cancel:false},first.token)
+ assert.equal(moved.status,200)
+ const cancelled=await api('/api/private/visits','POST',{id:ownerAppointment.id,biz:0,staff:staffA,service:0,start:690,day,name:'Клиент CRM',phone,cancel:true},first.token)
+ assert.equal(cancelled.status,200)
+ const finalDetail=await api('/api/private/clients/'+clients[0].id,'GET',undefined,first.token)
+ const finalHistory=await finalDetail.json() as {events:Array<{type:string}>}
+ assert.ok(finalHistory.events.some(event=>event.type==='booking_updated'))
+ assert.ok(finalHistory.events.some(event=>event.type==='booking_cancelled'))
+
  const otherBooking=await api('/api/private/visits','POST',{id:0,biz:0,staff:staffB,service:0,start:600,day,name:'Тот же телефон',phone,cancel:false},second.token)
  assert.equal(otherBooking.status,200)
  const secondList=await api('/api/private/clients','GET',undefined,second.token)
