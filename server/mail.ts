@@ -208,7 +208,7 @@ export function mailRoutes(app:Express,audit:Log){
    res.status(403).send('Invalid Haskimail webhook signature.')
    return
   }
-  const statuses:Record<string,string>={delivered:'delivered',bounced:'bounced',complained:'complaint',subscriptionchange:'subscription_changed'}
+  const statuses:Record<string,string>={delivered:'delivered',opened:'opened',clicked:'clicked',bounced:'bounced',complained:'complaint',subscriptionchange:'subscription_changed'}
   const known=new Set(['delivered','opened','clicked','bounced','complained','subscriptionchange'])
   if(!known.has(event)){res.status(200).json({ok:true,ignored:true});return}
   if(!messageId&&event!=='subscriptionchange'){res.status(400).send('Haskimail message_id is required for this event.');return}
@@ -226,12 +226,18 @@ export function mailRoutes(app:Express,audit:Log){
     if(status&&isNewer)sql.prepare("UPDATE haskimail_messages SET status=?,delivered_at=CASE WHEN ?='delivered' THEN ? ELSE delivered_at END,last_event_at=? WHERE message_id=? AND lower(recipient)=?")
      .run(status,status,Date.parse(eventTime)||Date.now(),eventTime,messageId,recipient)
     else if(isNewer)sql.prepare('UPDATE haskimail_messages SET last_event_at=? WHERE message_id=? AND lower(recipient)=?').run(eventTime,messageId,recipient)
-    const interactionStatus:Record<string,string>={delivered:'delivered',opened:'read',clicked:'read',bounced:'failed',complained:'failed'}
+    const interactionStatus:Record<string,string>={delivered:'delivered',opened:'opened',clicked:'clicked',bounced:'failed',complained:'complained'}
     const timelineStatus=interactionStatus[event]
     if(isNewer&&timelineStatus&&previous?.account&&previous.phone){
-     const summary=timelineStatus==='delivered'?'Email доставлено':timelineStatus==='read'?'Клиент открыл Email':'Email не доставлено'
+     const summaries:Record<string,string>={
+      delivered:'Email принято сервером получателя',
+      opened:'Haskimail зафиксировал открытие Email',
+      clicked:'Haskimail зафиксировал переход по ссылке Email',
+      failed:'Haskimail сообщил о недоставке Email',
+      complained:'Haskimail сообщил о жалобе на Email как на спам',
+     }
      sql.prepare(`UPDATE client_interactions SET status=?,summary=?,occurred_at=? WHERE account=? AND channel='email' AND provider_event_id=?`)
-      .run(timelineStatus,summary,Date.parse(eventTime)||Date.now(),previous.account,'haskimail:'+messageId)
+      .run(timelineStatus,summaries[timelineStatus],Date.parse(eventTime)||Date.now(),previous.account,'haskimail:'+messageId)
     }
    }).immediate()
   }catch(error:any){
