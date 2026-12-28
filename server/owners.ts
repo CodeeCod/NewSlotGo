@@ -242,7 +242,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
   const branch=team(id).find(e=>e.id===u.staff)!.branch??0
   if(u.branch!==undefined&&u.branch!==branch)return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
-  if(getClientCrmSettings(id).smsVerificationEnabled&&!consumeClientPhoneVerification(id,u.phone,verificationToken||''))return {status:403 as const,message:'Сначала подтвердите номер телефона по SMS.'}
+  if(hasOption(id,'crm')&&getClientCrmSettings(id).smsVerificationEnabled&&!consumeClientPhoneVerification(id,u.phone,verificationToken||''))return {status:403 as const,message:'Сначала подтвердите номер телефона по SMS.'}
   const bookingSource={...source,branch,staff:u.staff}
   const appointmentId=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...bookingData,biz,branch})).lastInsertRowid)
   const clientId=upsertClient(id,bookingData.name,bookingData.phone,appointmentId,'booking_created',{day:bookingData.day,start:bookingData.start,service:bookingData.service,staff:bookingData.staff,branch})
