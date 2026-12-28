@@ -32,7 +32,11 @@ test('Haskimail webhook validates signature, deduplicates events and updates del
  const settings=await (await call('/api/admin/haskimail')).json() as any
  assert.equal(settings.webhookKeySaved,true)
  assert(!JSON.stringify(settings).includes(signingKey))
- sql.prepare("INSERT INTO haskimail_messages(message_id,recipient,subject,kind,status,accepted_at) VALUES(?,?,?,?,?,?)").run(messageId,recipient,'Test message','system','accepted',Date.now())
+ sql.exec('CREATE TABLE clients(id INTEGER PRIMARY KEY,account INTEGER NOT NULL,phone TEXT NOT NULL,name TEXT NOT NULL,notes TEXT NOT NULL DEFAULT \'\',created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(account,phone))')
+ const clientPhone='+79991234567'
+ sql.prepare('INSERT INTO clients(id,account,phone,name,created_at,updated_at) VALUES(1,7,?,?,?,?)').run(clientPhone,'Клиент',Date.now(),Date.now())
+ sql.prepare(`INSERT INTO client_interactions(account,client_id,phone,event_type,channel,direction,status,summary,provider,provider_event_id,metadata,occurred_at,created_at) VALUES(?,1,?,'email_booking_confirmation','email','outbound','accepted','Email подтверждение записи принято почтовым провайдером','haskimail',?,'{}',?,?)`).run(7,clientPhone,'haskimail:'+messageId,Date.now(),Date.now())
+ sql.prepare("INSERT INTO haskimail_messages(message_id,recipient,subject,kind,status,accepted_at,account,phone,appointment_id) VALUES(?,?,?,?,?,?,?,?,?)").run(messageId,recipient,'Test message','client_booking_confirmation','accepted',Date.now(),7,clientPhone,41)
 
  const delivered=makeEvent('delivered','2026-12-24T10:00:00.000Z')
  assert.equal((await call('/api/webhooks/haskimail',delivered)).status,200)
@@ -41,6 +45,9 @@ test('Haskimail webhook validates signature, deduplicates events and updates del
  let row=sql.prepare('SELECT status,delivered_at FROM haskimail_messages WHERE message_id=?').get(messageId) as any
  assert.equal(row.status,'delivered')
  assert.ok(row.delivered_at)
+ const timeline=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+messageId) as any
+ assert.equal(timeline.status,'delivered')
+ assert.equal(timeline.summary,'Email доставлено')
 
  const invalid=makeEvent('bounced','2026-12-24T10:01:00.000Z')
  invalid.secret='0'.repeat(32)
