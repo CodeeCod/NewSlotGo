@@ -98,6 +98,10 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     const key = bot.webhook_key || randomBytes(24).toString('hex')
     const secret = bot.webhook_secret_encrypted ? decryptPlatformSecret(bot.webhook_secret_encrypted) : randomBytes(32).toString('hex')
     const url = origin + '/api/max/webhook/' + key
+    // Persist the endpoint before calling MAX. The admin panel must still be able
+    // to show the stable URL when the external subscription request fails.
+    db.prepare('UPDATE max_bots SET webhook_key=?,webhook_secret_encrypted=?,updated_at=? WHERE id=?')
+      .run(key, encryptPlatformSecret(secret), Date.now(), bot.id)
     try {
       const response = await fetcher(API + '/subscriptions', { method: 'POST',
         headers: { Authorization: decryptPlatformSecret(bot.token_encrypted), 'Content-Type': 'application/json' },
@@ -106,8 +110,6 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       let body: any = null; try { body = await response.json() } catch {}
       if (!response.ok || body?.success === false || body?.error || body?.code)
         return { ok: false as const, error: response.status === 429 ? 'MAX ограничил частоту запросов.' : 'MAX отклонил Webhook-подписку.' }
-      db.prepare('UPDATE max_bots SET webhook_key=?,webhook_secret_encrypted=?,updated_at=? WHERE id=?')
-        .run(key, encryptPlatformSecret(secret), Date.now(), bot.id)
       return { ok: true as const, url }
     } catch { return { ok: false as const, error: 'Не удалось зарегистрировать Webhook. Проверьте HTTPS-домен и доступность сервера.' } }
   }
