@@ -80,6 +80,11 @@ export async function requestClientOtp(account: number, phoneInput: string, purp
   const ipHash = sourceIp ? hashToken(sourceIp.slice(0, 120)) : ''
   const reservation = sql.transaction(() => {
     sql.prepare('DELETE FROM client_otp_challenges WHERE expires_at<? AND status IN (\'failed\',\'consumed\')').run(now - 24 * 60 * 60_000)
+    sql.prepare('DELETE FROM client_otp_ip_events WHERE created_at<?').run(now - 48 * 60 * 60_000)
+    if (ipHash) {
+      const ipCount = sql.prepare('SELECT COUNT(*) AS count FROM client_otp_ip_events WHERE ip_hash=? AND created_at>?').get(ipHash, now - 60 * 60_000) as { count: number }
+      if (ipCount.count >= 20) return 'ip_limit' as const
+    }
     const recent = sql.prepare('SELECT created_at FROM client_otp_challenges WHERE account=? AND phone=? AND purpose=? ORDER BY created_at DESC LIMIT 1')
       .get(account, phone, purpose) as { created_at: number } | undefined
     if (recent && now - recent.created_at < OTP_RESEND_MS) return 'wait' as const
