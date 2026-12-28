@@ -12,16 +12,6 @@ sql.exec(`
   notes TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(account,phone)
  );
  CREATE INDEX IF NOT EXISTS clients_account_name_idx ON clients(account,name COLLATE NOCASE,id);
- CREATE TABLE IF NOT EXISTS client_tags(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE,
-  created_at INTEGER NOT NULL, UNIQUE(account,name)
- );
- CREATE TABLE IF NOT EXISTS client_tag_links(
-  account INTEGER NOT NULL, client_id INTEGER NOT NULL, tag_id INTEGER NOT NULL,
-  created_at INTEGER NOT NULL, PRIMARY KEY(account,client_id,tag_id),
-  FOREIGN KEY(client_id) REFERENCES clients(id), FOREIGN KEY(tag_id) REFERENCES client_tags(id)
- );
- CREATE INDEX IF NOT EXISTS client_tag_links_tag_idx ON client_tag_links(account,tag_id,client_id);
  CREATE TABLE IF NOT EXISTS client_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, client_id INTEGER NOT NULL, appointment_id INTEGER,
   type TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, FOREIGN KEY(client_id) REFERENCES clients(id)
@@ -117,35 +107,4 @@ export function registerClientCrmRoutes(app:Express){
   sql.prepare('INSERT INTO client_events(account,client_id,type,payload,created_at) VALUES(?,?,\'note_updated\',?,?)').run(account,id,JSON.stringify({length:notes.length}),Date.now())
   res.json({ok:true,notes})
  })
-
- app.get('/api/private/clients/tags',(_req,res)=>{
-  const account=Number(res.locals.id)
-  const rows=sql.prepare(`SELECT t.id,t.name,COUNT(l.client_id) AS clients FROM client_tags t LEFT JOIN client_tag_links l ON l.account=t.account AND l.tag_id=t.id WHERE t.account=? GROUP BY t.id,t.name ORDER BY t.name COLLATE NOCASE`).all(account)
-  res.json({items:rows})
- })
- app.get('/api/private/clients/:id/tags',(req,res)=>{
-  const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
-  const items=sql.prepare(`SELECT t.id,t.name FROM client_tag_links l JOIN client_tags t ON t.id=l.tag_id AND t.account=l.account WHERE l.account=? AND l.client_id=? ORDER BY t.name COLLATE NOCASE`).all(account,id)
-  res.json({items})
- })
- app.put('/api/private/clients/:id/tags',(req,res)=>{
-  const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.tags
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
-  if(!Array.isArray(raw)||raw.length>10||raw.some((v:unknown)=>typeof v!=='string')){res.status(400).send('Укажите не более 10 меток.');return}
-  const names=[...new Set(raw.map((v:string)=>v.trim().replace(/\\s+/g,' ')).filter(Boolean).map((v:string)=>v.slice(0,24).toLocaleLowerCase('ru-RU')))]
-  if(names.some((v:string)=>v.length<1||/[<>\\u0000-\\u001f]/.test(v))){res.status(400).send('Метка содержит недопустимые символы.');return}
-  const save=sql.transaction(()=>{
-   sql.prepare('DELETE FROM client_tag_links WHERE account=? AND client_id=?').run(account,id)
-   for(const name of names){
-    sql.prepare('INSERT INTO client_tags(account,name,created_at) VALUES(?,?,?) ON CONFLICT(account,name) DO NOTHING').run(account,name,Date.now())
-    const tag=sql.prepare('SELECT id FROM client_tags WHERE account=? AND name=?').get(account,name) as {id:number}
-    sql.prepare('INSERT INTO client_tag_links(account,client_id,tag_id,created_at) VALUES(?,?,?,?)').run(account,id,tag.id,Date.now())
-   }
-  })
-  save()
-  const items=sql.prepare(`SELECT t.id,t.name FROM client_tag_links l JOIN client_tags t ON t.id=l.tag_id AND t.account=l.account WHERE l.account=? AND l.client_id=? ORDER BY t.name COLLATE NOCASE`).all(account,id)
-  res.json({ok:true,items})
- })
-
 }
