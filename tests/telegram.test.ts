@@ -166,6 +166,7 @@ test('new booking notification is queued and sent only to a linked client', asyn
     providerEventId: 'telegram:41:created:3000:accepted',
     occurredAt: 3000, metadata: { appointmentId: 41, template: 'created' },
   })
+  assert.ok(!['delivered','read','opened','clicked'].includes(String(interactions[0].status)))
   db.close()
 })
 
