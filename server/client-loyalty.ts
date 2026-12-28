@@ -44,7 +44,8 @@ function addLedger(account:number,clientId:number,delta:number,reason:string,sou
 }
 export function awardCompletedVisit(account:number,clientId:number,appointmentId:number){
  if(!enabled(account)||!ensureClient(account,clientId))return false
- const settings=sql.prepare('SELECT points_per_visit AS points FROM loyalty_settings WHERE account=? AND enabled=1').get(account) as {points:number}|undefined
+ const settings=sql.prepare('SELECT enabled,points_per_visit AS points FROM loyalty_settings WHERE account=?').get(account) as {enabled:number,points:number}|undefined
+ if(settings&& !settings.enabled)return false
  const points=settings?.points??10
  if(points<=0)return false
  return sql.transaction(()=>addLedger(account,clientId,points,'Бонус за завершённое посещение','visit',appointmentId)).immediate()
@@ -86,7 +87,7 @@ export function registerClientLoyaltyRoutes(app:Express){
   if(!ensureClient(account,id.data)){res.sendStatus(404);return}
   const current=wallet(account,id.data)
   if(current.balance+parsed.data.delta<0){res.status(409).send('Недостаточно бонусных баллов.');return}
-  sql.transaction(()=>addLedger(account,id.data,parsed.data.delta,parsed.data.reason,'manual',Number(sql.prepare('SELECT COALESCE(MAX(id),0)+1 AS id FROM loyalty_ledger').get() as any).id)).immediate()
+  sql.transaction(()=>addLedger(account,id.data,parsed.data.delta,parsed.data.reason,'manual',null)).immediate()
   res.json(wallet(account,id.data))
  })
  app.put('/api/private/loyalty/clients/:id/discount',(req,res)=>{
