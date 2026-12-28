@@ -8,103 +8,103 @@ import {listClientInteractions} from './client-interactions'
 type ClientEventType='booking_created'|'booking_updated'|'booking_cancelled'|'legacy_import'|'note_updated'
 sql.exec(`
  CREATE TABLE IF NOT EXISTS clients(
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  account INTEGER NOT NULL,
-  phone TEXT NOT NULL,
-  name TEXT NOT NULL,
-  notes TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  UNIQUE(account,phone)
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, phone TEXT NOT NULL, name TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(account,phone)
  );
- CREATE INDEX IF NOT EXISTS clients_account_name_idx ON clients(account,name);
+ CREATE INDEX IF NOT EXISTS clients_account_name_idx ON clients(account,name COLLATE NOCASE,id);
  CREATE TABLE IF NOT EXISTS client_events(
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  account INTEGER NOT NULL,
-  client_id INTEGER NOT NULL,
-  appointment_id INTEGER,
-  type TEXT NOT NULL,
-  payload TEXT NOT NULL DEFAULT '{}',
-  created_at INTEGER NOT NULL,
-  FOREIGN KEY(client_id) REFERENCES clients(id)
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, client_id INTEGER NOT NULL, appointment_id INTEGER,
+  type TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, FOREIGN KEY(client_id) REFERENCES clients(id)
  );
- CREATE INDEX IF NOT EXISTS client_events_client_idx ON client_events(account,client_id,created_at DESC);
+ CREATE INDEX IF NOT EXISTS client_events_client_idx ON client_events(account,client_id,created_at DESC,id DESC);
+ CREATE INDEX IF NOT EXISTS client_events_filter_idx ON client_events(account,client_id,type,created_at DESC,id DESC);
+ CREATE INDEX IF NOT EXISTS client_interactions_filter_idx ON client_interactions(account,client_id,channel,event_type,occurred_at DESC,id DESC);
 `)
 
 export function upsertClient(account:number,name:string,rawPhone:string,appointmentId:number|null,type:ClientEventType,payload:Record<string,unknown>={}):number|null{
- const phone=normalizePhone(rawPhone)
- if(!phone)return null
+ const phone=normalizePhone(rawPhone);if(!phone)return null
  const now=Date.now()
  sql.prepare(`INSERT INTO clients(account,phone,name,created_at,updated_at) VALUES(?,?,?,?,?)
-  ON CONFLICT(account,phone) DO UPDATE SET
-   name=CASE WHEN excluded.name<>'' THEN excluded.name ELSE clients.name END,
-   updated_at=excluded.updated_at`).run(account,phone,name.trim(),now,now)
+  ON CONFLICT(account,phone) DO UPDATE SET name=CASE WHEN excluded.name<>'' THEN excluded.name ELSE clients.name END,updated_at=excluded.updated_at`).run(account,phone,name.trim(),now,now)
  const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(account,phone) as {id:number}|undefined
  if(!client)return null
  sql.prepare('UPDATE client_interactions SET client_id=? WHERE account=? AND phone=? AND client_id IS NULL').run(client.id,account,phone)
- sql.prepare('INSERT INTO client_events(account,client_id,appointment_id,type,payload,created_at) VALUES(?,?,?,?,?,?)')
-  .run(account,client.id,appointmentId,type,JSON.stringify(payload),now)
+ sql.prepare('INSERT INTO client_events(account,client_id,appointment_id,type,payload,created_at) VALUES(?,?,?,?,?,?)').run(account,client.id,appointmentId,type,JSON.stringify(payload),now)
  return client.id
 }
-
 export function attachLegacyClients(account:number){
- const rows=sql.prepare('SELECT id,details FROM appointments WHERE account=?').all(account) as {id:number,details:string}[]
- for(const row of rows){
-  try{
-   const details=JSON.parse(row.details) as Record<string,any>
-   if(details.clientId)continue
-   const clientId=upsertClient(account,String(details.name||''),String(details.phone||''),row.id,'legacy_import',{
-    day:details.day,service:details.service,staff:details.staff,branch:details.branch
-   })
-   if(clientId)sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?')
-    .run(JSON.stringify({...details,clientId}),account,row.id)
-  }catch{}
- }
+ const rows=sql.prepare('SELECT id,details FROM appointments WHERE account=? AND json_extract(details,\'$.clientId\') IS NULL').all(account) as {id:number,details:string}[]
+ for(const row of rows){try{const d=JSON.parse(row.details);const clientId=upsertClient(account,String(d.name||''),String(d.phone||''),row.id,'legacy_import',{day:d.day,service:d.service,staff:d.staff,branch:d.branch});if(clientId)sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...d,clientId}),account,row.id)}catch{}}
 }
-
+const intParam=(value:unknown,fallback:number,min:number,max:number)=>{const n=Number(value);return Number.isSafeInteger(n)?Math.max(min,Math.min(max,n)):fallback}
+const dayStart=(value:unknown)=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)?Date.parse(value+'T00:00:00.000Z'):null
+const dayEnd=(value:unknown)=>{const n=dayStart(value);return n===null?null:n+86400000}
 export function registerClientCrmRoutes(app:Express){
- app.use('/api/private/clients',(req,res,next)=>{
-  if(!hasOption(res.locals.id,'crm')){res.status(403).send('CRM и история клиентов не входят в ваш тариф или отключены суперадминистратором.');return}
-  next()
- })
- app.get('/api/private/clients/settings',(_req,res)=>{
-  res.json(getClientCrmSettings(Number(res.locals.id)))
- })
- app.put('/api/private/clients/settings',(req,res)=>{
-  const enabled=req.body?.smsVerificationEnabled
-  if(typeof enabled!=='boolean'){res.status(400).send('Укажите, включено ли SMS-подтверждение.');return}
-  res.json({ok:true,...setClientSmsVerification(Number(res.locals.id),enabled)})
+ sql.exec("CREATE INDEX IF NOT EXISTS appointments_client_idx ON appointments(account,json_extract(details,'$.clientId'),id DESC)")
+ app.use('/api/private/clients',(req,res,next)=>{if(!hasOption(res.locals.id,'crm')){res.status(403).send('CRM и история клиентов не входят в ваш тариф или отключены суперадминистратором.');return}next()})
+ app.get('/api/private/clients/settings',(_req,res)=>res.json(getClientCrmSettings(Number(res.locals.id))))
+ app.put('/api/private/clients/settings',(req,res)=>{const enabled=req.body?.smsVerificationEnabled;if(typeof enabled!=='boolean'){res.status(400).send('Укажите, включено ли SMS-подтверждение.');return}res.json({ok:true,...setClientSmsVerification(Number(res.locals.id),enabled)})})
+ app.get('/api/private/clients/filters',(_req,res)=>{
+  const account=Number(res.locals.id)
+  const rows=sql.prepare(`SELECT DISTINCT CAST(json_extract(details,'$.branch') AS INTEGER) AS branch,CAST(json_extract(details,'$.staff') AS INTEGER) AS staff FROM appointments WHERE account=? AND json_extract(details,'$.clientId') IS NOT NULL`).all(account) as Array<{branch:number|null,staff:number|null}>
+  res.json({branches:Array.from(new Set(rows.map(x=>x.branch).filter((x):x is number=>x!==null))).sort((a,b)=>a-b),staff:Array.from(new Set(rows.map(x=>x.staff).filter((x):x is number=>x!==null))).sort((a,b)=>a-b)})
  })
  app.get('/api/private/clients',(req,res)=>{
-  const account=res.locals.id
-  const q=typeof req.query.q==='string'?req.query.q.trim().slice(0,80):''
-  const rows=sql.prepare(`SELECT c.id,c.name,c.phone,c.notes,c.created_at AS createdAt,c.updated_at AS updatedAt,
-    COUNT(e.id) AS interactions,MAX(e.created_at) AS lastInteraction
-   FROM clients c LEFT JOIN client_events e ON e.account=c.account AND e.client_id=c.id
-   WHERE c.account=? AND (?='' OR c.name LIKE ? OR c.phone LIKE ?)
-   GROUP BY c.id ORDER BY COALESCE(MAX(e.created_at),c.updated_at) DESC,c.name COLLATE NOCASE LIMIT 500`)
-   .all(account,q,'%'+q+'%','%'+q+'%')
-  res.json(rows)
+  const account=Number(res.locals.id),q=typeof req.query.q==='string'?req.query.q.trim().slice(0,80):''
+  const page=intParam(req.query.page,1,1,1000000),pageSize=intParam(req.query.pageSize,25,1,100)
+  const branch=req.query.branch==null||req.query.branch===''?null:intParam(req.query.branch,0,0,1000000)
+  const staff=req.query.staff==null||req.query.staff===''?null:intParam(req.query.staff,0,0,1000000)
+  const phone=normalizePhone(q)||'',digits=q.replace(/\D/g,'')
+  const where=`c.account=? AND (?='' OR c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? OR (?<>'' AND c.phone LIKE ?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.branch') AS INTEGER)=?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.staff') AS INTEGER)=?))`
+ const escaped=q.replace(/[\\%_]/g,'\\$&')
+ const args=[account,q,'%'+escaped+'%','%'+phone+'%',digits,'%'+digits+'%',branch,branch,staff,staff]
+ const total=(sql.prepare(`SELECT COUNT(*) AS total FROM clients c WHERE ${where}`).get(...args) as {total:number}).total
+ const rows=sql.prepare(`SELECT c.id,c.name,c.phone,c.notes,c.created_at AS createdAt,c.updated_at AS updatedAt,
+  (SELECT COUNT(*) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id)+(SELECT COUNT(*) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id) AS interactions,
+  MAX(c.updated_at,COALESCE((SELECT MAX(e.created_at) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id),0),COALESCE((SELECT MAX(i.occurred_at) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id),0)) AS lastInteraction
+  FROM clients c WHERE ${where} ORDER BY lastInteraction DESC,c.name COLLATE NOCASE,c.id LIMIT ? OFFSET ?`).all(...args,pageSize,(page-1)*pageSize)
+  res.json({items:rows,total,page,pageSize,pages:Math.ceil(total/pageSize)})
+ })
+ app.get('/api/private/clients/:id/timeline',(req,res)=>{
+  const account=Number(res.locals.id),id=Number(req.params.id)
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  const page=intParam(req.query.page,1,1,1000000),pageSize=intParam(req.query.pageSize,30,1,100)
+  const channel=typeof req.query.channel==='string'?req.query.channel.slice(0,24):'',type=typeof req.query.type==='string'?req.query.type.slice(0,64):''
+  const from=dayStart(req.query.from),to=dayEnd(req.query.to)
+  const clauses:string[]=['account=?','client_id=?'];const args:any[]=[account,id]
+  if(channel){clauses.push('channel=?');args.push(channel)}
+  if(type){clauses.push('event_type=?');args.push(type)}
+  if(from!==null){clauses.push('occurred_at>=?');args.push(from)}
+  if(to!==null){clauses.push('occurred_at<?');args.push(to)}
+  const iWhere=clauses.join(' AND ')
+  const eClauses=['account=?','client_id=?'];const eArgs:any[]=[account,id]
+  if(type){eClauses.push('type=?');eArgs.push(type)}
+  if(from!==null){eClauses.push('created_at>=?');eArgs.push(from)}
+  if(to!==null){eClauses.push('created_at<?');eArgs.push(to)}
+  const eWhere=eClauses.join(' AND ')
+  const union=`SELECT id,'interaction' AS kind,event_type AS type,channel,direction,status,summary,provider,metadata,'{}' AS payload,occurred_at AS at,CAST(json_extract(metadata,'$.appointmentId') AS INTEGER) AS appointmentId FROM client_interactions WHERE ${iWhere}
+   UNION ALL SELECT id,'event' AS kind,type,NULL,NULL,NULL,NULL,NULL,'{}',payload,created_at,appointment_id FROM client_events WHERE ${eWhere}`
+  const unionArgs=[...args,...eArgs]
+  const total=(sql.prepare(`SELECT COUNT(*) AS total FROM (${union})`).get(...unionArgs) as {total:number}).total
+  const rows=sql.prepare(`SELECT * FROM (${union}) ORDER BY at DESC,id DESC LIMIT ? OFFSET ?`).all(...unionArgs,pageSize,(page-1)*pageSize) as Array<any>
+  res.json({items:rows.map(row=>({...row,metadata:JSON.parse(row.metadata||'{}'),payload:JSON.parse(row.payload||'{}')})),total,page,pageSize,pages:Math.ceil(total/pageSize)})
  })
  app.get('/api/private/clients/:id',(req,res)=>{
-  const account=res.locals.id,id=Number(req.params.id)
+  const account=Number(res.locals.id),id=Number(req.params.id)
   if(!Number.isSafeInteger(id)||id<=0){res.sendStatus(404);return}
   const client=sql.prepare('SELECT id,name,phone,notes,created_at AS createdAt,updated_at AS updatedAt FROM clients WHERE account=? AND id=?').get(account,id)
   if(!client){res.sendStatus(404);return}
-  const events=sql.prepare('SELECT id,appointment_id AS appointmentId,type,payload,created_at AS createdAt FROM client_events WHERE account=? AND client_id=? ORDER BY created_at DESC,id DESC LIMIT 300').all(account,id) as Array<{payload:string,[key:string]:unknown}>
+  const events=sql.prepare('SELECT id,appointment_id AS appointmentId,type,payload,created_at AS createdAt FROM client_events WHERE account=? AND client_id=? ORDER BY created_at DESC,id DESC LIMIT 100').all(account,id) as Array<{payload:string,[key:string]:unknown}>
   const history=events.map(({payload,...event})=>({...event,payload:JSON.parse(payload||'{}')}))
-  const appointments=(sql.prepare('SELECT id,details FROM appointments WHERE account=? ORDER BY id DESC').all(account) as Array<{id:number,details:string}>)
-   .flatMap(row=>{try{const d=JSON.parse(row.details);return d.clientId===id?[{id:row.id,day:d.day,start:d.start,name:d.name,phone:d.phone,service:d.service,staff:d.staff,branch:d.branch,visitStatus:d.visitStatus??null}]:[]}catch{return []}})
-  res.json({client,events:history,interactions:listClientInteractions(account,id),appointments})
+  const appointments=(sql.prepare(`SELECT id,details FROM appointments WHERE account=? AND json_extract(details,'$.clientId')=? ORDER BY id DESC LIMIT 100`).all(account,id) as Array<{id:number,details:string}>).flatMap(row=>{try{const d=JSON.parse(row.details);return [{id:row.id,day:d.day,start:d.start,name:d.name,phone:d.phone,service:d.service,staff:d.staff,branch:d.branch,visitStatus:d.visitStatus??null}]}catch{return []}})
+  res.json({client,events:history,interactions:listClientInteractions(account,id,100),appointments})
  })
  app.put('/api/private/clients/:id/notes',(req,res)=>{
-  const account=res.locals.id,id=Number(req.params.id)
-  const notes=typeof req.body?.notes==='string'?req.body.notes.trim():''
+  const account=res.locals.id,id=Number(req.params.id),notes=typeof req.body?.notes==='string'?req.body.notes.trim():''
   if(!Number.isSafeInteger(id)||id<=0||notes.length>4000){res.status(400).send('Проверьте заметку (не более 4000 символов).');return}
   const result=sql.prepare('UPDATE clients SET notes=?,updated_at=? WHERE account=? AND id=?').run(notes,Date.now(),account,id)
   if(!result.changes){res.sendStatus(404);return}
-  sql.prepare('INSERT INTO client_events(account,client_id,type,payload,created_at) VALUES(?,?,\'note_updated\',?,?)')
-   .run(account,id,JSON.stringify({length:notes.length}),Date.now())
+  sql.prepare('INSERT INTO client_events(account,client_id,type,payload,created_at) VALUES(?,?,\'note_updated\',?,?)').run(account,id,JSON.stringify({length:notes.length}),Date.now())
   res.json({ok:true,notes})
  })
 }
