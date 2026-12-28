@@ -108,7 +108,7 @@ function QrAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from:string,to:
  </div>
 }
 export function Report({a}:{a:Account}){
- const [from,F]=useState(today),[to,T]=useState(shift(today(),6)),[branch,B]=useState(-1),[staff,S]=useState(''),[service,V]=useState(''),[data,set]=useState<ReportData>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0),[tab,setTab]=useState<'bookings'|'qr'>('bookings')
+ const [from,F]=useState(today),[to,T]=useState(shift(today(),6)),[branch,B]=useState(-1),[staff,S]=useState(''),[service,V]=useState(''),[data,set]=useState<ReportData>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0),[tab,setTab]=useState<'bookings'|'qr'|'clients'>('bookings')
  useEffect(()=>{
   let live=true;set(undefined);fail('')
   if(!from||!to){fail('Выберите обе даты.');return}
@@ -136,13 +136,13 @@ export function Report({a}:{a:Account}){
  }
  const totals=data?.totals
  return <section className="workPanel"><div className="row"><h1>Статистика и отчёты</h1><div className="row"><button className="border" disabled={busy} onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button>{tab==='bookings'&&<button className="primary" disabled={!data} onClick={exportCsv}>Скачать CSV для Excel</button>}</div></div>
- <div className="toggle"><button className={tab==='bookings'?'on':''} onClick={()=>setTab('bookings')}>Записи</button><button className={tab==='qr'?'on':''} onClick={()=>setTab('qr')}>QR-коды и источники</button></div>
+ <div className="toggle"><button className={tab==='bookings'?'on':''} onClick={()=>setTab('bookings')}>Записи</button><button className={tab==='qr'?'on':''} onClick={()=>setTab('qr')}>QR-коды и источники</button><button className={tab==='clients'?'on':''} onClick={()=>setTab('clients')}>Клиенты и маркетинг</button></div>
  <div className="reportFilter"><label>С<input type="date" value={from} onChange={e=>F(e.target.value)}/></label><label>По<input type="date" value={to} onChange={e=>T(e.target.value)}/></label>
  <label>Филиал<select value={branch} onChange={e=>B(+e.target.value)}><option value={-1}>Все филиалы</option>{a.branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
  <label>Сотрудник<select value={staff} onChange={e=>S(e.target.value)}><option value="">Все сотрудники</option>{a.team.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
  {tab==='bookings'&&<label>Услуга<select value={service} onChange={e=>V(e.target.value)}><option value="">Все услуги</option>{a.catalog.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}</div>
  <div className="quickRange">{[1,7,30,90].map(n=><button key={n} className="border" onClick={()=>{F(today());T(shift(today(),n-1))}}>{n===1?'Сегодня':n+' дней'}</button>)}</div>
- {tab==='qr'?<QrAnalytics a={a} from={from} to={to} branch={branch} staff={staff} refresh={rev}/>:<>
+ {tab==='clients'?<ClientAnalytics a={a} from={from} to={to} branch={branch} staff={staff} refresh={rev}/>:tab==='qr'?<QrAnalytics a={a} from={from} to={to} branch={branch} staff={staff} refresh={rev}/>:<>
  {error?<p role="alert">{error}</p>:!data?<p>Загрузка отчёта…</p>:<>
  <div className="reportTotals">{[['Записи',String(totals!.count)],['Занято',hours(totals!.minutes)],['Сумма услуг',rub(totals!.amount)],['Средняя сумма записи',rub(totals!.average)]].map(([k,v])=><div className="workCard" key={k}><small>{k}</small><b>{v}</b></div>)}</div>
  <div className="workCard"><h2>Динамика по дням</h2>{data.daily.some(r=>r.count)?data.daily.filter(r=>r.count).map(r=><div className="loadLine" key={r.day}><b>{new Date(r.day+'T00:00:00Z').toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'})}</b><span>{r.count} записей</span><span>{hours(r.minutes)}</span><b>{rub(r.amount)}</b></div>):<p>За выбранный период записей нет.</p>}</div>
@@ -230,4 +230,64 @@ export function StaffPortal({back}:{back:()=>void}){
  <h3>Визитов: {data.rows.length} · {hours(data.rows.reduce((s,r)=>s+r.minutes,0))}</h3>
  {data.rows.map(v=><div key={v.id} className="workCard personalVisit"><b>{time(v.start)} – {time(v.start+v.minutes)}</b><h3>{v.service}</h3><p>{v.name} · {v.branch}</p><p className="visitContact"><span>Контакты клиента доступны владельцу</span><b>{v.price.toLocaleString('ru-RU')} ₽</b></p>{v.detail&&<p>{v.detail}</p>}</div>)}
  {!data.rows.length&&<p>На этот день записей нет.</p>}</>}</div></div>
+}
+
+
+type ClientAnalyticsData={
+ period:{from:string,to:string,previousFrom:string,previousTo:string,lostAfterDays:number}
+ totals:{completedVisits:number,activeClients:number,repeatClients:number,repeatRate:number,returningClients:number,previousClients:number,retentionRate:number,newClients:number,amount:number,averageCheck:number,lifetimeValueTotal:number,lifetimeValueAverage:number,lostClients:number}
+ employees:{staff:number,name:string,completed:number,noShows:number,noShowRate:number,uniqueClients:number,repeatClients:number,amount:number,average:number}[]
+ lost:{clientId:number,name:string,phone:string,lastVisit:string,daysSince:number,visits:number,lifetimeValue:number}[]
+ marketing:{sourceType:string,sourceId:number,name:string,views:number,starts:number,bookings:number,completed:number,amount:number,bookingConversion:number,completionRate:number}[]
+}
+export function ClientAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from:string,to:string,branch:number,staff:string,refresh:number}){
+ const [data,setData]=useState<ClientAnalyticsData>(),[error,fail]=useState(''),[lostAfter,setLostAfter]=useState(90)
+ useEffect(()=>{
+  let live=true;setData(undefined);fail('')
+  if(!from||!to){fail('Выберите обе даты.');return}
+  const query=new URLSearchParams({from,to,branch:String(branch),lostAfterDays:String(lostAfter)})
+  if(staff)query.set('staff',staff)
+  request('private/client-analytics?'+query.toString(),a.token).then(value=>{if(live)setData(value)}).catch(e=>{if(live)fail(message(e))})
+  return ()=>{live=false}
+ },[a.token,from,to,branch,staff,refresh,lostAfter])
+ const money=(value:number)=>rub(value)
+ return <div className="qrAnalytics">
+  <div className="row"><h2>Аналитика клиентов</h2><label>Считать потерянным после<select value={lostAfter} onChange={e=>setLostAfter(Number(e.target.value))}><option value={60}>60 дней</option><option value={90}>90 дней</option><option value={120}>120 дней</option><option value={180}>180 дней</option><option value={365}>365 дней</option></select></label></div>
+  {error?<p role="alert">{error}</p>:!data?<p>Загрузка аналитики клиентов…</p>:<>
+   <div className="reportTotals">
+    {[
+     ['Завершённые посещения',String(data.totals.completedVisits)],
+     ['Активные клиенты',String(data.totals.activeClients)],
+     ['Повторные клиенты',data.totals.repeatClients+' · '+data.totals.repeatRate+'%'],
+     ['Удержание',data.totals.retentionRate+'%'],
+     ['Средний чек',money(data.totals.averageCheck)],
+     ['Средний LTV',money(data.totals.lifetimeValueAverage)],
+     ['Новые клиенты',String(data.totals.newClients)],
+     ['Потерянные клиенты',String(data.totals.lostClients)]
+    ].map(([label,value])=><div className="workCard" key={label}><small>{label}</small><b>{value}</b></div>)}
+   </div>
+   <div className="workCard"><h2>Повторные посещения и удержание</h2>
+    <div className="loadLine"><b>Повторно посетили в периоде</b><span>{data.totals.repeatClients} из {data.totals.activeClients}</span><b>{data.totals.repeatRate}%</b></div>
+    <div className="loadLine"><b>Вернулись из предыдущего периода</b><span>{data.totals.returningClients} из {data.totals.previousClients}</span><b>{data.totals.retentionRate}%</b></div>
+    <small>Для удержания сравниваются два последовательных периода одинаковой продолжительности: {data.period.previousFrom} — {data.period.previousTo} и {data.period.from} — {data.period.to}.</small>
+   </div>
+   <div className="workCard"><h2>Ценность клиентской базы</h2>
+    <div className="loadLine"><b>Расчётная стоимость завершённых услуг за период</b><b>{money(data.totals.amount)}</b></div>
+    <div className="loadLine"><b>Суммарный LTV клиентской базы</b><b>{money(data.totals.lifetimeValueTotal)}</b></div>
+    <small>LTV рассчитывается по истории завершённых посещений клиента за всё доступное время.</small>
+   </div>
+   <div className="workCard"><h2>Эффективность сотрудников</h2>
+    {data.employees.length?data.employees.map(row=><div className="loadLine" key={row.staff}><div><b>{row.name}</b><small>{row.uniqueClients} клиентов · {row.repeatClients} повторных</small></div><span>{row.completed} завершено · {row.noShows} неявок ({row.noShowRate}%)</span><b>{money(row.amount)}</b></div>):<p>Нет посещений за выбранный период.</p>}
+   </div>
+   <div className="workCard"><h2>Потерянные клиенты</h2>
+    {data.lost.length?data.lost.map(row=><div className="loadLine" key={row.clientId}><div><b>{row.name}</b><small>{row.phone} · последнее посещение {row.lastVisit} · {row.daysSince} дн. назад</small></div><span>{row.visits} посещений</span><b>{money(row.lifetimeValue)}</b></div>):<p>Потерянных клиентов по выбранному порогу нет.</p>}
+    {data.lost.length===100&&<small>Показаны первые 100 клиентов с самым давним посещением.</small>}
+   </div>
+   <div className="workCard"><h2>Эффективность маркетинговых источников</h2>
+    {data.marketing.length?data.marketing.map(row=><div className="loadLine" key={row.sourceType+':'+row.sourceId}><div><b>{row.name}</b><small>{row.views} переходов · {row.starts} начали запись · конверсия {row.bookingConversion}%</small></div><span>{row.bookings} записей · {row.completed} завершено ({row.completionRate}%)</span><b>{money(row.amount)}</b></div>):<p>Нет данных об источниках привлечения за выбранный период.</p>}
+    <small>Эффективность оценивается по атрибуции публичной записи: переходы, начало оформления, созданные записи и завершённые посещения. Сейчас доступны источники: прямая ссылка, QR организации, филиалы и сотрудники.</small>
+   </div>
+   <p>Суммы основаны на сохранённой цене услуги (или фактической сумме, если она зафиксирована в записи). Это оценка стоимости оказанных услуг, а не сведения об оплатах или кассовой выручке. SlotGo не принимает платежи клиентов организаций. Для аналитики используется карточка клиента; email не требуется.</p>
+  </>}
+ </div>
 }
