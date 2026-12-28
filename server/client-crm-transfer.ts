@@ -75,11 +75,11 @@ function objects(rows:string[][]){
  if(!rows.length)throw Error('Нет строки заголовков')
  const keys=rows[0].map(x=>{const k=x.trim().toLowerCase().replace(/[\s_-]/g,'');return aliases[k]||k})
  if(!keys.includes('name')||!keys.includes('phone'))throw Error('Нужны колонки name и phone (Имя и Телефон)')
- return rows.slice(1).filter(r=>r.some(x=>x.trim())).map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||'').trim().replace(/^'(?=[=+\\-@])/,'')])))
+ return rows.slice(1).filter(r=>r.some(x=>x.trim())).map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||'').trim().replace(/^'(?=[=+@-])/,'')])))
 }
 function splitList(s:string){return s.split(/[;,]/).map(x=>x.trim()).filter(Boolean)}
 function validate(r:Record<string,string>):Row|null{
- const name=r.name||'',phone=normalizePhone((r.phone||'').replace(/^'(?=[=+\-@])/,''))
+ const name=r.name||'',phone=normalizePhone((r.phone||'').replace(/^'(?=[=+@-])/,''))
  if(!name||name.length>60||!phone)return null
  const notes=r.notes||'',category=r.category||'',tags=splitList(r.tags||''),preferredTime=r.preferredTime||'any',preferredDays=splitList(r.preferredDays||'').map(Number),preferredServices=splitList(r.preferredServices||''),preferredStaff=r.preferredStaff||''
  if(notes.length>4000||category.length>32||tags.length>10||tags.some(x=>x.length>24)||!['any','morning','afternoon','evening'].includes(preferredTime)||preferredDays.length>7||preferredDays.some(x=>!Number.isInteger(x)||x<0||x>6)||preferredServices.length>10||preferredServices.some(x=>x.length>80)||preferredStaff.length>80)return null
@@ -100,7 +100,7 @@ function exportRows(account:number){
  const rows=sql.prepare("SELECT c.name,c.phone,c.notes,(SELECT x.name FROM client_category_links l JOIN client_categories x ON x.id=l.category_id AND x.account=l.account WHERE l.account=c.account AND l.client_id=c.id) category,(SELECT group_concat(t.name,'; ') FROM client_tag_links l JOIN client_tags t ON t.id=l.tag_id AND t.account=l.account WHERE l.account=c.account AND l.client_id=c.id) tags,(SELECT preferences FROM client_preferences p WHERE p.account=c.account AND p.client_id=c.id) preferences FROM clients c WHERE c.account=? ORDER BY c.name COLLATE NOCASE,c.id").all(account) as Array<{name:string,phone:string,notes:string,category:string|null,tags:string|null,preferences:string|null}>
  return [columns,...rows.map(c=>{let p:any={};try{p=JSON.parse(c.preferences||'{}')}catch{}return[c.name,c.phone,c.notes,c.category||'',c.tags||'',p.preferredTime||'any',(p.preferredDays||[]).join(';'),(p.preferredServices||[]).join(';'),p.preferredStaff||'']})]
 }
-function csvCell(v:string){const safe=/^[=+\-@]/.test(v)?"'"+v:v;return '"'+safe.replace(/"/g,'""')+'"'}
+function csvCell(v:string){const safe=/^[=+@-]/.test(v)?"'"+v:v;return '"'+safe.replace(/"/g,'""')+'"'}
 function saveClient(account:number,v:Row){
  const now=Date.now();sql.prepare('INSERT INTO clients(account,phone,name,notes,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(account,v.phone,v.name,v.notes,now,now)
  const c=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(account,v.phone) as {id:number}
