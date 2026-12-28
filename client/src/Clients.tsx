@@ -3,8 +3,10 @@ import {Search,UsersRound,Phone,CalendarDays,Clock3,Save,ArrowLeft,History} from
 import {API_BASE} from './lib/queryClient'
 
 type ClientRow={id:number,name:string,phone:string,notes:string,createdAt:number,updatedAt:number,interactions:number,lastInteraction:number|null}
-type ClientDetail={client:ClientRow,events:Array<{id:number,appointmentId:number|null,type:string,payload:Record<string,unknown>,createdAt:number}>,appointments:Array<{id:number,day:string,start:number,service:number,staff:number,branch?:number}>}
+type ClientDetail={client:ClientRow,events:Array<{id:number,appointmentId:number|null,type:string,payload:Record<string,unknown>,createdAt:number}>,interactions:Array<{id:number,eventType:string,channel:string,direction:string,status:string,summary:string,provider:string|null,metadata:Record<string,unknown>,occurredAt:number}>,appointments:Array<{id:number,day:string,start:number,service:number,staff:number,branch?:number}>}
 const date=(value:number)=>new Date(value).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'})
+const channelName=(channel:string)=>({booking:'Запись',sms:'SMS',email:'Email',max:'MAX',telegram:'Telegram',push:'Push',payment:'Оплата',system:'Система'} as Record<string,string>)[channel]||channel
+const statusName=(status:string)=>({created:'Создано',queued:'В очереди',accepted:'Принято провайдером',delivered:'Доставлено',read:'Прочитано',failed:'Ошибка',cancelled:'Отменено',unknown:'Статус неизвестен',completed:'Завершено'} as Record<string,string>)[status]||status
 const eventName=(type:string)=>({booking_created:'Запись создана',booking_updated:'Запись изменена',booking_cancelled:'Запись отменена',legacy_import:'История перенесена',note_updated:'Заметка обновлена'} as Record<string,string>)[type]||type
 async function api<T>(path:string,token:string,body?:unknown):Promise<T>{
  const response=await fetch(API_BASE+'/api/private/'+path,{method:body?'PUT':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),'X-Slot':token},body:body?JSON.stringify(body):undefined})
@@ -40,8 +42,8 @@ export function Clients({token}:{token:string}){
     <label>Заметки организации<textarea rows={4} maxLength={4000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Предпочтения, важные детали обслуживания…"/></label>
     <button className="primary" disabled={busy} onClick={saveNotes}><Save/>Сохранить заметки</button>
    </article>
-   <article className="settingsCard"><div className="settingsHeading"><History/><div><h2>История взаимодействий</h2><p>События сохраняются отдельно от текущего состояния записи.</p></div></div>
-    {!selected.events.length?<p>История пока пуста.</p>:selected.events.map(event=><div className="member" key={event.id}><div><b>{eventName(event.type)}</b><small>{date(event.createdAt)}{event.appointmentId?' · Запись №'+event.appointmentId:''}</small></div></div>)}
+   <article className="settingsCard"><div className="settingsHeading"><History/><div><h2>История взаимодействий</h2><p>Записи, сообщения и статусы доставки в одной хронологии.</p></div></div>
+    {(!selected.interactions?.length&&!selected.events.length)?<p>История пока пуста.</p>:<>{(selected.interactions||[]).map(item=><div className="member" key={'i-'+item.id}><div><b>{item.summary}</b><small>{date(item.occurredAt)} · {channelName(item.channel)} · {item.direction==='outbound'?'Исходящее':item.direction==='inbound'?'Входящее':'Внутреннее'} · {statusName(item.status)}{item.provider?' · '+item.provider:''}</small></div></div>)}{selected.events.map(event=><div className="member" key={'e-'+event.id}><div><b>{eventName(event.type)}</b><small>{date(event.createdAt)}{event.appointmentId?' · Запись №'+event.appointmentId:''}</small></div></div>)}</>}
    </article>
    <article className="settingsCard"><div className="settingsHeading"><CalendarDays/><div><h2>Текущие записи</h2></div></div>
     {!selected.appointments.length?<p>Активных записей нет.</p>:selected.appointments.map(item=><div className="member" key={item.id}><b>{item.day} · {String(Math.floor(item.start/60)).padStart(2,'0')}:{String(item.start%60).padStart(2,'0')}</b><small>Запись №{item.id} · услуга #{item.service} · сотрудник #{item.staff}</small></div>)}
