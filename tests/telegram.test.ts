@@ -163,7 +163,7 @@ test('new booking notification is queued and sent only to a linked client', asyn
     account: 7, phone: '+7 999 123-45-67', eventType: 'telegram_created',
     channel: 'telegram', direction: 'outbound', status: 'accepted',
     summary: 'Уведомление Telegram принято', provider: 'telegram',
-    providerEventId: 'telegram:booking:7:41:created:accepted',
+    providerEventId: 'telegram:41:created:3000:accepted',
     occurredAt: 3000, metadata: { appointmentId: 41, template: 'created' },
   })
   db.close()
