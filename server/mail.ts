@@ -228,7 +228,10 @@ export function mailRoutes(app:Express,audit:Log){
     else if(isNewer)sql.prepare('UPDATE haskimail_messages SET last_event_at=? WHERE message_id=? AND lower(recipient)=?').run(eventTime,messageId,recipient)
     const interactionStatus:Record<string,string>={delivered:'delivered',opened:'opened',clicked:'clicked',bounced:'failed',complained:'complained'}
     const timelineStatus=interactionStatus[event]
-    if(isNewer&&timelineStatus&&previous?.account&&previous.phone){
+    // Preserve every distinct provider receipt in the CRM timeline. A late event
+    // is still historical evidence even when it must not replace the message's
+    // latest status in haskimail_messages.
+    if(timelineStatus&&previous?.account&&previous.phone){
      const summaries:Record<string,string>={
       delivered:'Email принято сервером получателя',
       opened:'Haskimail зафиксировал открытие Email',
@@ -236,8 +239,14 @@ export function mailRoutes(app:Express,audit:Log){
       failed:'Haskimail сообщил о недоставке Email',
       complained:'Haskimail сообщил о жалобе на Email как на спам',
      }
-     sql.prepare(`UPDATE client_interactions SET status=?,summary=?,occurred_at=? WHERE account=? AND channel='email' AND provider_event_id=?`)
-      .run(timelineStatus,summaries[timelineStatus],Date.parse(eventTime)||Date.now(),previous.account,'haskimail:'+messageId)
+     recordClientInteraction({
+      account:previous.account,phone:previous.phone,eventType:'email_provider_'+event,
+      channel:'email',direction:'outbound',status:timelineStatus as any,
+      summary:summaries[timelineStatus],provider:'haskimail',
+      providerEventId:'haskimail:'+messageId+':'+eventKey,
+      occurredAt:Date.parse(eventTime)||Date.now(),
+      metadata:previous.appointment_id?{appointmentId:previous.appointment_id}:{},
+     },sql)
     }
    }).immediate()
   }catch(error:any){
