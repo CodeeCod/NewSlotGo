@@ -64,7 +64,7 @@ function saveStatus(id:string,status:string,yookassaId?:string|null,confirmation
   .run(status,yookassaId||null,confirmationUrl||null,errorCode||null,Date.now(),id)
 }
 function mapStatus(status:string) {
- return ['pending','waiting_for_capture','succeeded','canceled'].includes(status)?status:'unknown'
+ return ['pending','waiting_for_capture','succeeded','canceled','failed'].includes(status)?status:'unknown'
 }
 async function verifyAndApply(yookassaId:string,eventName:string) {
  const remote=await apiRequest('/payments/'+encodeURIComponent(yookassaId))
@@ -134,7 +134,7 @@ export function registerYooKassaOwnerRoutes(app:Express) {
    if(!remote.confirmation?.confirmation_url) throw new Error('YooKassa не вернула ссылку для оплаты.')
    res.json({id,status,confirmationUrl:remote.confirmation.confirmation_url,amountKop})
   } catch(error:any) {
-   saveStatus(id,'unknown',null,null,error.code||'request_uncertain')
+   saveStatus(id,error.status===400||error.status===401||error.status===403?'failed':'unknown',null,null,error.code||'request_uncertain')
    res.status(502).json({error:'Не удалось однозначно получить ответ YooKassa. Платёж сохранён для сверки; не создавайте повторное пополнение.',paymentId:id})
   }
  })
