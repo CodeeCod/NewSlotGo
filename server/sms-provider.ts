@@ -3,6 +3,7 @@ export type SmsSendResult = {
   providerId: SmsProviderId
   providerMessageId: string
   status: 'accepted'
+  cost?: { amountMinor: number; currency: string } | null
 }
 export type SmsProvider = {
   id: SmsProviderId
