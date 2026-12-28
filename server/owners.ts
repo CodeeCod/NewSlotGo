@@ -391,6 +391,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  })
  registerClientCrmTransferRoutes(app)
  registerClientCrmRoutes(app)
+  registerClientLoyaltyRoutes(app)
  registerYooKassaOwnerRoutes(app)
  registerMaxOwnerRoutes(app,audit)
  ownerMessageTemplateRoutes(app,audit)
@@ -733,6 +734,7 @@ app.post('/api/private/password',async(req,res)=>{
    return {status:200 as const,unchanged:false,details:updated}
   }).immediate()
   if(result.status!==200){res.status(result.status).send(result.message);return}
+  if(target==='completed')awardCompletedVisit(account,Number(result.details.clientId),appointmentId)
   res.json({ok:true,unchanged:result.unchanged,visit:result.details})
  })
 
