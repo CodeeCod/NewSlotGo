@@ -60,8 +60,13 @@ test('customer analytics calculates repeat visits, retention, LTV, lost customer
  const campaignInfo=await campaign.json() as {id:number}
  sql.prepare('INSERT INTO qr_booking_attribution(account,appointment_id,source_type,source_id,branch,staff,created) VALUES(?,?,?,?,?,?,?)').run(account,first,'campaign',campaignInfo.id,0,staffId,Date.parse('2026-12-02T10:00:00Z'))
  sql.prepare('INSERT INTO qr_booking_attribution(account,appointment_id,source_type,source_id,branch,staff,created) VALUES(?,?,?,?,?,?,?)').run(account,second,'campaign',campaignInfo.id,0,staffId,Date.parse('2026-12-18T10:00:00Z'))
- sql.prepare('INSERT INTO qr_analytics_events(account,event_type,source_type,source_id,branch,staff,session_hash,occurred) VALUES(?,?,?,?,?,?,?,?)').run(account,'page_view','campaign',campaignInfo.id,0,staffId,'analytics-session-000001',Date.parse('2026-12-01T10:00:00Z'))
- sql.prepare('INSERT INTO qr_analytics_events(account,event_type,source_type,source_id,branch,staff,session_hash,occurred) VALUES(?,?,?,?,?,?,?,?)').run(account,'booking_start','campaign',campaignInfo.id,0,staffId,'analytics-session-000002',Date.parse('2026-12-01T11:00:00Z'))
+ const page=await api('/api/private/page','GET',undefined,owner.token)
+ const {slug}=await page.json() as {slug:string}
+ assert.equal((await api('/api/private/page','POST',{enabled:true},owner.token)).status,200)
+ assert.equal((await api('/api/book/'+slug+'?sg_campaign='+campaignInfo.id+'&sg_sid=analytics-session-000003')).status,200)
+ assert.equal((await api('/api/book/'+slug+'/analytics','POST',{event:'booking_start',sessionId:'analytics-session-000004',attribution:{sourceType:'campaign',sourceId:campaignInfo.id}})).status,200)
+ const tracked=sql.prepare("SELECT source_type,source_id FROM qr_analytics_events WHERE account=? AND event_type='booking_start' ORDER BY occurred DESC LIMIT 1").get(account) as {source_type:string,source_id:number}
+ assert.equal(tracked.source_type,'campaign');assert.equal(tracked.source_id,campaignInfo.id)
  const response=await api('/api/private/client-analytics?from=2026-12-01&to=2026-12-31&lostAfterDays=90', 'GET',undefined,owner.token)
  assert.equal(response.status,200)
  const data=await response.json() as any
