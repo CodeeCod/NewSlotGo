@@ -73,7 +73,7 @@ async function verifyAndApply(yookassaId:string,eventName:string) {
  if(!local || (local.yookassa_id && local.yookassa_id!==remote.id)) throw new Error('Платёж не найден в локальном реестре.')
  if(remote.metadata?.slotgo_account_id!==String(local.account)) throw new Error('Не совпадает организация в metadata платежа.')
  const remoteAmount=String(remote.amount?.value??'')
- if(remote.amount?.currency!==local.currency || !/^\\d+\\.\\d{2}$/.test(remoteAmount) || remoteAmount!==(local.amount_kop/100).toFixed(2)) throw new Error('Сумма или валюта платежа не совпадает.')
+ if(remote.amount?.currency!==local.currency || !/^\d+\.\d{2}$/.test(remoteAmount) || remoteAmount!==(local.amount_kop/100).toFixed(2)) throw new Error('Сумма или валюта платежа не совпадает.')
  const status=mapStatus(String(remote.status||''))
  if(status==='succeeded') {
   sql.transaction(()=>{
