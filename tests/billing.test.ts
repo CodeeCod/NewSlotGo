@@ -145,3 +145,18 @@ test('manual top-up API rejects invalid amounts without changing the wallet',asy
  assert.equal(response.status,400)
  assert.equal(billingSummary(1).balanceKop,before)
 })
+
+
+test('manual top-up API rejects requests without a superadmin session',async()=>{
+ const unauthenticated=express()
+ unauthenticated.use(express.json())
+ billingRoutes(unauthenticated,()=>{})
+ const instance=unauthenticated.listen(0)
+ const url=await new Promise<string>(resolve=>instance.once('listening',()=>resolve('http://127.0.0.1:'+((instance.address() as any).port))))
+ try{
+  const response=await fetch(url+'/api/admin/billing/topup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({account:1,amount:250})})
+  assert.equal(response.status,401)
+ }finally{
+  await new Promise<void>(resolve=>instance.close(()=>resolve()))
+ }
+})
