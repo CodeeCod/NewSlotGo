@@ -31,6 +31,8 @@ sql.exec(`
     created_at INTEGER NOT NULL,
     provider_id TEXT,
     provider_message_id TEXT,
+    provider_cost_minor INTEGER,
+    provider_cost_currency TEXT,
     error TEXT,
     consumed_at INTEGER
   );
@@ -94,8 +96,8 @@ export async function requestClientOtp(account: number, phoneInput: string, purp
     : 'SlotGo: код доступа к истории записей ' + code + '. Действует 5 минут. Никому не сообщайте код.'
   try {
     const result = await sendSms({ providerId, account, recipient: phone, message, idempotencyKey: 'otp-' + id })
-    sql.prepare("UPDATE client_otp_challenges SET status='accepted',provider_id=?,provider_message_id=? WHERE id=? AND status='sending'")
-      .run(result.providerId, result.providerMessageId, id)
+    sql.prepare("UPDATE client_otp_challenges SET status='accepted',provider_id=?,provider_message_id=?,provider_cost_minor=?,provider_cost_currency=? WHERE id=? AND status='sending'")
+      .run(result.providerId, result.providerMessageId, result.cost?.amountMinor ?? null, result.cost?.currency ?? null, id)
     return { challengeId: id, expiresInSeconds: OTP_TTL_MS / 1000, resendAfterSeconds: OTP_RESEND_MS / 1000 }
   } catch (error) {
     const details = error as Error & { httpStatus?: number }
