@@ -22,7 +22,7 @@ function csvRead(s:string){
  if(v||row.length){row.push(v);if(row.some(x=>x))out.push(row)}
  return out
 }
-function crc32(data:Buffer){let c=0xffffffff;for(const x of data){c^=x;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0)}return(c^0xffffffff)>>>0}
+function crc32(data:Buffer){let c=0xffffffff;for(let n=0;n<data.length;n++){c^=data[n];for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0)}return(c^0xffffffff)>>>0}
 function zip(files:Array<[string,string]>):Buffer{
  const locals:Buffer[]=[],central:Buffer[]=[];let offset=0
  for(const [path,source] of files){const name=Buffer.from(path),raw=Buffer.from(source),packed=deflateRawSync(raw),crc=crc32(raw),a=Buffer.alloc(30+name.length)
@@ -56,12 +56,12 @@ function xlsxRead(base64:string){
   files.set(name,data);off+=46+nl+el+cl
  }
  const sheet=files.get('xl/worksheets/sheet1.xml')?.toString('utf8')||'';if(!sheet)throw Error('В XLSX не найден первый лист')
- const sharedXml=files.get('xl/sharedStrings.xml')?.toString('utf8')||'',shared=[...sharedXml.matchAll(/<si[^>]*>([\s\S]*?)<\/si>/g)].map(m=>[...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>xmlDecode(x[1])).join(''))
+ const sharedXml=files.get('xl/sharedStrings.xml')?.toString('utf8')||'',shared=Array.from(sharedXml.matchAll(/<si[^>]*>([\s\S]*?)<\/si>/g)).map(m=>Array.from(m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)).map(x=>xmlDecode(x[1])).join(''))
  const colIndex=(s:string)=>{let n=0;for(const c of s)n=n*26+c.charCodeAt(0)-64;return n-1}
  const rows:string[][]=[]
- for(const rm of sheet.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)){const row:string[]=[]
-  for(const cm of rm[1].matchAll(/<c([^>]*)>([\s\S]*?)<\/c>/g)){const ref=cm[1].match(/r="([A-Z]+)\d+"/),type=cm[1].match(/t="([^"]+)"/)?.[1]||'',idx=ref?colIndex(ref[1]):-1;if(idx<0)continue
-   const value=type==='inlineStr'?[...cm[2].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>xmlDecode(x[1])).join(''):(cm[2].match(/<v>([\s\S]*?)<\/v>/)?.[1]||'')
+ for(const rm of Array.from(sheet.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g))){const row:string[]=[]
+  for(const cm of Array.from(rm[1].matchAll(/<c([^>]*)>([\s\S]*?)<\/c>/g))){const ref=cm[1].match(/r="([A-Z]+)\d+"/),type=cm[1].match(/t="([^"]+)"/)?.[1]||'',idx=ref?colIndex(ref[1]):-1;if(idx<0)continue
+   const value=type==='inlineStr'?Array.from(cm[2].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)).map(x=>xmlDecode(x[1])).join(''):(cm[2].match(/<v>([\s\S]*?)<\/v>/)?.[1]||'')
    row[idx]=type==='s'?(shared[Number(value)]||''):xmlDecode(value)
   }rows.push(row.map(x=>x||''))
  }
@@ -80,7 +80,7 @@ function objects(rows:string[][]){
  return rows.slice(1).filter(r=>r.some(x=>x.trim())).map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||'').trim().replace(/^'(?=[=+@-])/,'')])))
 }
 function splitList(s:string){return s.split(/[;,]/).map(x=>x.trim()).filter(Boolean)}
-function validate(r:Record<string,string>):Row|null{
+function validate(r:Record<string,string>):ImportRow|null{
  const name=r.name||'',phone=normalizePhone((r.phone||'').replace(/^'(?=[=+@-])/,''))
  if(!name||name.length>60||!phone)return null
  const notes=r.notes||'',category=r.category||'',tags=splitList(r.tags||''),preferredTime=r.preferredTime||'any',preferredDays=splitList(r.preferredDays||'').map(Number),preferredServices=splitList(r.preferredServices||''),preferredStaff=r.preferredStaff||''
@@ -89,7 +89,7 @@ function validate(r:Record<string,string>):Row|null{
 }
 function analyze(account:number,rows:string[][]){
  const input=objects(rows);if(input.length>5000)throw Error('Не более 5000 строк')
- const seen=new Set<string>(),out:Array<{row:number,value:Row|null,status:string,reason?:string}>=[]
+ const seen=new Set<string>(),out:Array<{row:number,value:ImportRow|null,status:string,reason?:string}>=[]
  for(let i=0;i<input.length;i++){const value=validate(input[i])
   if(!value){out.push({row:i+2,value:null,status:'invalid',reason:'Проверьте имя, телефон, заметки и предпочтения'});continue}
   if(seen.has(value.phone)){out.push({row:i+2,value,status:'duplicate',reason:'Телефон повторяется в файле'});continue}
