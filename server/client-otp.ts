@@ -3,6 +3,7 @@ import { normalizePhone } from '../shared/phone'
 import { sql } from './storage'
 import { sendSms } from './sms-provider'
 import { getSmsProviderId } from './sms-provider-settings'
+import { recordClientInteraction } from './client-interactions'
 
 export type ClientOtpPurpose = 'booking' | 'client_history'
 const OTP_TTL_MS = 5 * 60_000
@@ -108,6 +109,7 @@ export async function requestClientOtp(account: number, phoneInput: string, purp
     const result = await sendSms({ providerId, account, recipient: phone, message, idempotencyKey: 'otp-' + id })
     sql.prepare("UPDATE client_otp_challenges SET status='accepted',provider_id=?,provider_message_id=?,provider_cost_minor=?,provider_cost_currency=? WHERE id=? AND status='sending'")
       .run(result.providerId, result.providerMessageId, result.cost?.amountMinor ?? null, result.cost?.currency ?? null, id)
+    recordClientInteraction({ account, phone, eventType: purpose === 'booking' ? 'phone_verification_sms' : 'client_history_otp', channel: 'sms', direction: 'outbound', status: 'accepted', summary: purpose === 'booking' ? 'Отправлен SMS-код подтверждения телефона' : 'Отправлен SMS-код доступа к истории', provider: result.providerId, providerEventId: result.providerMessageId, metadata: { attempt: 1 } })
     return { challengeId: id, expiresInSeconds: OTP_TTL_MS / 1000, resendAfterSeconds: OTP_RESEND_MS / 1000 }
   } catch (error) {
     const details = error as Error & { httpStatus?: number }

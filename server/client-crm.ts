@@ -3,6 +3,7 @@ import {normalizePhone} from '../shared/phone'
 import {sql} from './storage'
 import {hasOption} from './plans'
 import {getClientCrmSettings,setClientSmsVerification} from './client-otp'
+import {listClientInteractions} from './client-interactions'
 
 type ClientEventType='booking_created'|'booking_updated'|'booking_cancelled'|'legacy_import'|'note_updated'
 sql.exec(`
@@ -40,6 +41,7 @@ export function upsertClient(account:number,name:string,rawPhone:string,appointm
    updated_at=excluded.updated_at`).run(account,phone,name.trim(),now,now)
  const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(account,phone) as {id:number}|undefined
  if(!client)return null
+ sql.prepare('UPDATE client_interactions SET client_id=? WHERE account=? AND phone=? AND client_id IS NULL').run(client.id,account,phone)
  sql.prepare('INSERT INTO client_events(account,client_id,appointment_id,type,payload,created_at) VALUES(?,?,?,?,?,?)')
   .run(account,client.id,appointmentId,type,JSON.stringify(payload),now)
  return client.id
@@ -93,7 +95,7 @@ export function registerClientCrmRoutes(app:Express){
   const history=events.map(({payload,...event})=>({...event,payload:JSON.parse(payload||'{}')}))
   const appointments=(sql.prepare('SELECT id,details FROM appointments WHERE account=? ORDER BY id DESC').all(account) as Array<{id:number,details:string}>)
    .flatMap(row=>{try{const d=JSON.parse(row.details);return d.clientId===id?[{id:row.id,day:d.day,start:d.start,name:d.name,phone:d.phone,service:d.service,staff:d.staff,branch:d.branch}]:[]}catch{return []}})
-  res.json({client,events:history,appointments})
+  res.json({client,events:history,interactions:listClientInteractions(account,id),appointments})
  })
  app.put('/api/private/clients/:id/notes',(req,res)=>{
   const account=res.locals.id,id=Number(req.params.id)
