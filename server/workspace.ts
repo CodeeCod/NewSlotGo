@@ -19,7 +19,8 @@ import type {TelegramTeamService} from './telegram'
 sql.exec(`CREATE TABLE IF NOT EXISTS staff_avatars(account INTEGER NOT NULL,staff INTEGER NOT NULL,filename TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(account,staff));
  CREATE TABLE IF NOT EXISTS branches(account INTEGER, id INTEGER, name TEXT, address TEXT, active INTEGER, PRIMARY KEY(account,id));
  CREATE TABLE IF NOT EXISTS staff_login(staff INTEGER PRIMARY KEY, account INTEGER, email TEXT UNIQUE, invite TEXT, until INTEGER, salt TEXT, pass BLOB, email_verified INTEGER NOT NULL DEFAULT 1);
- CREATE TABLE IF NOT EXISTS staff_session(key TEXT PRIMARY KEY, account INTEGER, staff INTEGER, expires INTEGER)`)
+ CREATE TABLE IF NOT EXISTS staff_session(key TEXT PRIMARY KEY, account INTEGER, staff INTEGER, expires INTEGER);
+ CREATE TABLE IF NOT EXISTS marketing_campaigns(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,name TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,UNIQUE(account,name))`)
 const staffLoginColumns=sql.prepare('PRAGMA table_info(staff_login)').all() as {name:string}[]
 if(!staffLoginColumns.some(c=>c.name==='email_verified'))sql.exec('ALTER TABLE staff_login ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1')
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex')
@@ -205,6 +206,33 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   })
  })
 
+
+ app.get('/api/private/marketing-campaigns',(_req,res)=>{
+  const account=res.locals.id
+  if(!hasOption(account,'reports')||!hasOption(account,'crm')){res.status(403).send('Управление кампаниями доступно при включённых CRM и отчётах.');return}
+  const page=sql.prepare('SELECT slug FROM booking_pages WHERE account=? AND enabled=1').get(account) as {slug:string}|undefined
+  const items=sql.prepare('SELECT id,name,active,created_at AS createdAt FROM marketing_campaigns WHERE account=? ORDER BY created_at DESC,id DESC').all(account)
+  res.json({items,bookingSlug:page?.slug||null})
+ })
+ app.post('/api/private/marketing-campaigns', (req,res)=>{
+  const account=res.locals.id
+  if(!hasOption(account,'reports')||!hasOption(account,'crm')){res.status(403).send('Управление кампаниями доступно при включённых CRM и отчётах.');return}
+  const parsed=z.object({name:z.string().trim().min(1).max(80)}).strict().safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Название кампании должно содержать от 1 до 80 символов.');return}
+  try{
+   const created=Date.now(),result=sql.prepare('INSERT INTO marketing_campaigns(account,name,active,created_at) VALUES(?,?,1,?)').run(account,parsed.data.name,created)
+   res.status(201).json({id:Number(result.lastInsertRowid),name:parsed.data.name,active:1,createdAt:created})
+  }catch{res.status(409).send('Кампания с таким названием уже существует.')}
+ })
+ app.post('/api/private/marketing-campaigns/:id/active',(req,res)=>{
+  const account=res.locals.id,id=Number(req.params.id),active=req.body?.active
+  if(!hasOption(account,'reports')||!hasOption(account,'crm')){res.status(403).send('Управление кампаниями доступно при включённых CRM и отчётах.');return}
+  if(!Number.isSafeInteger(id)||id<=0||typeof active!=='boolean'){res.status(400).send('Проверьте кампанию и её статус.');return}
+  const result=sql.prepare('UPDATE marketing_campaigns SET active=? WHERE account=? AND id=?').run(Number(active),account,id)
+  if(!result.changes){res.sendStatus(404);return}
+  res.json({ok:true,id,active})
+ })
+
  app.get('/api/private/client-analytics',(req,res)=>{
   const account=res.locals.id
   if(!hasOption(account,'reports')||!hasOption(account,'crm')){res.status(403).send('Аналитика клиентов доступна при включённых CRM и отчётах.');return}
@@ -276,6 +304,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   }
   const employees=Array.from(employeeMap.values()).map(row=>({staff:row.staff,name:row.name,completed:row.completed,noShows:row.noShows,noShowRate:row.completed+row.noShows?Math.round(row.noShows/(row.completed+row.noShows)*1000)/10:0,uniqueClients:row.clients.size,repeatClients:row.repeatClients.size,amount:row.amount,average:row.completed?Math.round(row.amount/row.completed):0})).sort((a,b)=>b.amount-a.amount||b.completed-a.completed)
   const sourceNames=(type:string,sourceId:number)=>{
+   if(type==='campaign')return (sql.prepare('SELECT name FROM marketing_campaigns WHERE account=? AND id=?').get(account,sourceId) as {name:string}|undefined)?.name||'Кампания №'+sourceId
    if(type==='organization')return 'QR организации'
    if(type==='branch')return locations.find(item=>item.id===sourceId)?.name||'Филиал №'+sourceId
    if(type==='staff')return people.find(item=>item.id===sourceId)?.name||'Сотрудник №'+sourceId
