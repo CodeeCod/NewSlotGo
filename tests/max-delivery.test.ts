@@ -126,7 +126,6 @@ test('MAX admin diagnostics exposes the unique webhook URL and verifies the live
     assert.equal(checked.subscribed,true)
     assert.equal(checked.createdAt,1798370000000)
     assert.deepEqual(checked.missingUpdateTypes,[])
-    db.close()
   } finally {
     if(previousKey===undefined)delete process.env.SLOTGO_KEY_FILE
     else process.env.SLOTGO_KEY_FILE=previousKey
