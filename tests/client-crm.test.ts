@@ -39,7 +39,8 @@ test('client profiles and append-only booking history are isolated by organizati
  const firstAccount=(sql.prepare('SELECT id FROM owners WHERE email=?').get('crm-a@example.test') as {id:number}).id
  const secondAccount=(sql.prepare('SELECT id FROM owners WHERE email=?').get('crm-b@example.test') as {id:number}).id
  const setPlan=(account:number,plan:string)=>sql.prepare('INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(?,?)').run(account,plan)
- // CRM is a tariff entitlement, not a default feature of every organization.
+ // New organizations start with a Professional trial; explicitly downgrade to verify the entitlement gate.
+ setPlan(firstAccount,'start')
  assert.equal((await api('/api/private/clients','GET',undefined,first.token)).status,403)
  setPlan(firstAccount,'professional');setPlan(secondAccount,'professional')
  const pricingRow=sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}
