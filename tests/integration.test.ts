@@ -183,6 +183,18 @@ test('owner registration, authentication, workspace and public booking flow', as
 
   const ownerHeaders = { 'X-Slot': token };
 
+  await t.test('owner billing endpoint returns the latest wallet after an administrator top-up', async () => {
+    const owner = sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number };
+    const { credit } = await import('../server/billing');
+    credit(owner.id, 50000, 'Суперадминистратор');
+    const response = await api('/api/private/billing', { headers: ownerHeaders });
+    assert.equal(response.status, 200);
+    const result = await response.json() as { wallet: { balanceKop: number }; ledger: Array<{ kind: string; amountKop: number }> };
+    assert.equal(result.wallet.balanceKop, 50000);
+    assert.equal(result.ledger[0]?.kind, 'topup');
+    assert.equal(result.ledger[0]?.amountKop, 50000);
+  });
+
   await t.test('rejects duplicate registration and incorrect password', async () => {
     const duplicate = await api('/api/account/register', json({
       email, password, owner: 'Другой владелец',
