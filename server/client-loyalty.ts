@@ -18,6 +18,7 @@ sql.exec(`
  CREATE TABLE IF NOT EXISTS loyalty_entitlements(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,client_id INTEGER NOT NULL,type TEXT NOT NULL CHECK(type IN ('subscription','certificate')),title TEXT NOT NULL,code TEXT NOT NULL,discount_percent INTEGER NOT NULL DEFAULT 0,total_uses INTEGER,remaining_uses INTEGER,expires_at INTEGER,status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','exhausted','expired','revoked')),issued_at INTEGER NOT NULL,UNIQUE(account,code));
  CREATE INDEX IF NOT EXISTS loyalty_entitlements_client_idx ON loyalty_entitlements(account,client_id,status,id DESC);
  CREATE TABLE IF NOT EXISTS loyalty_entitlement_redemptions(account INTEGER NOT NULL,entitlement_id INTEGER NOT NULL,client_id INTEGER NOT NULL,appointment_id INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(account,appointment_id));
+ CREATE TABLE IF NOT EXISTS loyalty_processed_visits(account INTEGER NOT NULL,client_id INTEGER NOT NULL,appointment_id INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(account,appointment_id));
 `)
 
 const now=()=>Date.now()
@@ -58,6 +59,8 @@ export function awardCompletedVisit(account:number,clientId:number,appointmentId
  if(settings&&!settings.enabled)return false
  const points=settings?.points??10
  return sql.transaction(()=>{
+  const claimed=sql.prepare('INSERT OR IGNORE INTO loyalty_processed_visits(account,client_id,appointment_id,created_at) VALUES(?,?,?,?)').run(account,clientId,appointmentId,now())
+  if(!claimed.changes)return false
   const awarded=points>0?addLedger(account,clientId,points,'Бонус за завершённое посещение','visit',appointmentId):false
   consumeSubscriptionOnVisit(account,clientId,appointmentId)
   return awarded
