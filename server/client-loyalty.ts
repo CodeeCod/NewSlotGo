@@ -4,7 +4,7 @@ import {sql} from './storage'
 import {hasOption} from './plans'
 import {normalizePhone} from '../shared/phone'
 
-sql.exec(\`
+sql.exec(`
  CREATE TABLE IF NOT EXISTS loyalty_settings(account INTEGER PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 1,points_per_visit INTEGER NOT NULL DEFAULT 10,updated_at INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS loyalty_levels(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,name TEXT NOT NULL,min_points INTEGER NOT NULL,discount_percent INTEGER NOT NULL DEFAULT 0,sort_order INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,UNIQUE(account,name));
  CREATE INDEX IF NOT EXISTS loyalty_levels_account_idx ON loyalty_levels(account,min_points DESC,id);
@@ -18,7 +18,7 @@ sql.exec(\`
  CREATE TABLE IF NOT EXISTS loyalty_entitlements(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,client_id INTEGER NOT NULL,type TEXT NOT NULL CHECK(type IN ('subscription','certificate')),title TEXT NOT NULL,code TEXT NOT NULL,discount_percent INTEGER NOT NULL DEFAULT 0,total_uses INTEGER,remaining_uses INTEGER,expires_at INTEGER,status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','exhausted','expired','revoked')),issued_at INTEGER NOT NULL,UNIQUE(account,code));
  CREATE INDEX IF NOT EXISTS loyalty_entitlements_client_idx ON loyalty_entitlements(account,client_id,status,id DESC);
  CREATE TABLE IF NOT EXISTS loyalty_entitlement_redemptions(account INTEGER NOT NULL,entitlement_id INTEGER NOT NULL,client_id INTEGER NOT NULL,appointment_id INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(account,appointment_id));
-\`)
+`)
 
 const now=()=>Date.now()
 const clientIdParam=z.coerce.number().int().positive()
@@ -39,8 +39,8 @@ function wallet(account:number,clientId:number){
 function addLedger(account:number,clientId:number,delta:number,reason:string,sourceType:string,sourceId:number|null){
  const result=sql.prepare('INSERT OR IGNORE INTO loyalty_ledger(account,client_id,delta,reason,source_type,source_id,created_at) VALUES(?,?,?,?,?,?,?)').run(account,clientId,delta,reason,sourceType,sourceId,now())
  if(!result.changes)return false
- sql.prepare(\`INSERT INTO loyalty_wallets(account,client_id,balance,lifetime_earned,updated_at) VALUES(?,?,?,?,?)
-  ON CONFLICT(account,client_id) DO UPDATE SET balance=MAX(0,loyalty_wallets.balance+excluded.balance),lifetime_earned=loyalty_wallets.lifetime_earned+MAX(0,excluded.lifetime_earned),updated_at=excluded.updated_at\`)
+ sql.prepare(`INSERT INTO loyalty_wallets(account,client_id,balance,lifetime_earned,updated_at) VALUES(?,?,?,?,?)
+  ON CONFLICT(account,client_id) DO UPDATE SET balance=MAX(0,loyalty_wallets.balance+excluded.balance),lifetime_earned=loyalty_wallets.lifetime_earned+MAX(0,excluded.lifetime_earned),updated_at=excluded.updated_at`)
   .run(account,clientId,delta,Math.max(0,delta),now())
  return true
 }
@@ -122,12 +122,12 @@ export function registerClientLoyaltyRoutes(app:Express){
  app.get('/api/private/loyalty/clients',(req,res)=>{
   const account=accountOf(res),q=typeof req.query.q==='string'?req.query.q.trim().slice(0,80):''
   const like='%'+q.replace(/[!%_]/g,'!$&')+'%'
-  const rows=sql.prepare(\`SELECT c.id,c.name,c.phone,COALESCE(w.balance,0) AS balance,COALESCE(w.lifetime_earned,0) AS lifetimeEarned,
+  const rows=sql.prepare(`SELECT c.id,c.name,c.phone,COALESCE(w.balance,0) AS balance,COALESCE(w.lifetime_earned,0) AS lifetimeEarned,
    d.discount_percent AS personalDiscount,d.expires_at AS discountExpiresAt,d.note AS discountNote
    FROM clients c LEFT JOIN loyalty_wallets w ON w.account=c.account AND w.client_id=c.id
    LEFT JOIN loyalty_discounts d ON d.account=c.account AND d.client_id=c.id
    WHERE c.account=? AND (?='' OR c.name LIKE ? ESCAPE '!' OR c.phone LIKE ?)
-   ORDER BY c.name COLLATE NOCASE,c.id LIMIT 100\`).all(account,q,like,like) as any[]
+   ORDER BY c.name COLLATE NOCASE,c.id LIMIT 100`).all(account,q,like,like) as any[]
   res.json({items:rows.map(row=>({...row,level:levelFor(account,row.lifetimeEarned)||null}))})
  })
  app.get('/api/private/loyalty/clients/:id/ledger',(req,res)=>{
@@ -160,9 +160,9 @@ export function registerClientLoyaltyRoutes(app:Express){
  })
  app.get('/api/private/loyalty/promos',(_req,res)=>{
   const account=accountOf(res)
-  const items=sql.prepare(\`SELECT p.id,p.code,p.kind,p.value,p.max_uses AS maxUses,p.starts_at AS startsAt,p.expires_at AS expiresAt,p.active,
+  const items=sql.prepare(`SELECT p.id,p.code,p.kind,p.value,p.max_uses AS maxUses,p.starts_at AS startsAt,p.expires_at AS expiresAt,p.active,
    (SELECT COUNT(*) FROM loyalty_promo_redemptions r WHERE r.account=p.account AND r.promo_id=p.id) AS used
-   FROM loyalty_promos p WHERE p.account=? ORDER BY p.created_at DESC,p.id DESC\`).all(account)
+   FROM loyalty_promos p WHERE p.account=? ORDER BY p.created_at DESC,p.id DESC`).all(account)
   res.json({items})
  })
  app.post('/api/private/loyalty/promos',(req,res)=>{
@@ -188,7 +188,7 @@ export function registerClientLoyaltyRoutes(app:Express){
   const account=accountOf(res),clientId=req.query.clientId==null?null:Number(req.query.clientId)
   const where=clientId===null?'e.account=?':'e.account=? AND e.client_id=?'
   const args=clientId===null?[account]:[account,clientId]
-  const items=sql.prepare(\`SELECT e.id,e.client_id AS clientId,c.name AS clientName,c.phone,e.type,e.title,e.code,e.discount_percent AS discountPercent,e.total_uses AS totalUses,e.remaining_uses AS remainingUses,e.expires_at AS expiresAt,e.status,e.issued_at AS issuedAt FROM loyalty_entitlements e JOIN clients c ON c.account=e.account AND c.id=e.client_id WHERE \${where} ORDER BY e.issued_at DESC,e.id DESC LIMIT 200\`).all(...args)
+  const items=sql.prepare(`SELECT e.id,e.client_id AS clientId,c.name AS clientName,c.phone,e.type,e.title,e.code,e.discount_percent AS discountPercent,e.total_uses AS totalUses,e.remaining_uses AS remainingUses,e.expires_at AS expiresAt,e.status,e.issued_at AS issuedAt FROM loyalty_entitlements e JOIN clients c ON c.account=e.account AND c.id=e.client_id WHERE ${where} ORDER BY e.issued_at DESC,e.id DESC LIMIT 200`).all(...args)
   res.json({items})
  })
  app.post('/api/private/loyalty/entitlements',(req,res)=>{
