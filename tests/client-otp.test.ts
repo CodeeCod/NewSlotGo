@@ -11,7 +11,6 @@ process.env.SLOTGO_DB=join(directory,'otp.sqlite')
 process.env.NODE_ENV='test'
 const {sql}=await import('../server/storage')
 const provider=await import('../server/sms-provider')
-const providerSettings=await import('../server/sms-provider-settings')
 const otp=await import('../server/client-otp')
 let lastMessage=''
 provider.registerSmsProvider({
