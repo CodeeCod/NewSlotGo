@@ -9,7 +9,9 @@ import { encryptPlatformSecret } from '../server/secret-storage'
 test('MAX webhook requires its secret, deduplicates updates and links a recipient only after explicit consent', async () => {
   const directory=await mkdtemp(join(tmpdir(),'slotgo-max-delivery-'))
   const previous=process.env.SLOTGO_KEY_FILE
+  const previousSite=process.env.SITE_URL
   process.env.SLOTGO_KEY_FILE=join(directory,'key')
+  process.env.SITE_URL='https://slotgo-test.example'
   const db=new Database(':memory:')
   try {
     const {createMaxService}=await import('../server/max')
@@ -54,6 +56,8 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
   } finally {
     if(previous===undefined)delete process.env.SLOTGO_KEY_FILE
     else process.env.SLOTGO_KEY_FILE=previous
+    if(previousSite===undefined)delete process.env.SITE_URL
+    else process.env.SITE_URL=previousSite
     await rm(directory,{recursive:true,force:true})
   }
 })
@@ -88,3 +92,73 @@ test('MAX reminders are queued when the worker resumes after the nominal reminde
   }
 })
 
+
+test('MAX admin diagnostics exposes the unique webhook URL and verifies the live subscription', async () => {
+  const directory=await mkdtemp(join(tmpdir(),'slotgo-max-webhook-check-'))
+  const previousKey=process.env.SLOTGO_KEY_FILE
+  const previousSite=process.env.SITE_URL
+  process.env.SLOTGO_KEY_FILE=join(directory,'key')
+  process.env.SITE_URL='https://slotgo-test.example'
+  const db=new Database(':memory:')
+  try {
+    const {createMaxService}=await import('../server/max')
+    const {createMaxDelivery}=await import('../server/max-delivery')
+    const bots=createMaxService(db)
+    bots.saveBot('platform',0,'platform-token','SlotGo')
+    let requestedUrl=''
+    const delivery=createMaxDelivery(db,async(url,init)=>{
+      requestedUrl=String(url)
+      assert.equal(init?.method,'GET')
+      assert.equal((init?.headers as any).Authorization,'platform-token')
+      return new Response(JSON.stringify({subscriptions:[{
+        url:'https://slotgo-test.example/api/max/webhook/unique-hook-key',
+        time:1798370000000,
+        update_types:['bot_started','bot_stopped','dialog_removed','message_created'],
+      }]}),{status:200})
+    })
+    db.prepare("UPDATE max_bots SET webhook_key='unique-hook-key' WHERE scope='platform' AND account=0").run()
+    const info=delivery.webhookInfo('platform',0)
+    assert.equal(info.url,'https://slotgo-test.example/api/max/webhook/unique-hook-key')
+    assert.equal(info.lastEventAt,null)
+    const checked=await delivery.checkSubscription('platform',0)
+    assert.equal(requestedUrl,'https://platform-api2.max.ru/subscriptions')
+    assert.equal(checked.ok,true)
+    assert.equal(checked.subscribed,true)
+    assert.equal(checked.createdAt,1798370000000)
+    assert.deepEqual(checked.missingUpdateTypes,[])
+  } finally {
+    if(previousKey===undefined)delete process.env.SLOTGO_KEY_FILE
+    else process.env.SLOTGO_KEY_FILE=previousKey
+    if(previousSite===undefined)delete process.env.SITE_URL
+    else process.env.SITE_URL=previousSite
+    db.close()
+    await rm(directory,{recursive:true,force:true})
+  }
+})
+
+test('MAX admin diagnostics reports a missing subscription event type', async () => {
+  const directory=await mkdtemp(join(tmpdir(),'slotgo-max-webhook-missing-'))
+  const previousKey=process.env.SLOTGO_KEY_FILE
+  process.env.SLOTGO_KEY_FILE=join(directory,'key')
+  const db=new Database(':memory:')
+  try {
+    const {createMaxService}=await import('../server/max')
+    const {createMaxDelivery}=await import('../server/max-delivery')
+    const bots=createMaxService(db)
+    bots.saveBot('organization',9,'org-token','Org')
+    const delivery=createMaxDelivery(db,async()=>new Response(JSON.stringify({subscriptions:[{
+      url:'https://slotgo-test.example/api/max/webhook/org-hook-key',
+      update_types:['bot_started','message_created'],
+    }]}),{status:200}))
+    db.prepare("UPDATE max_bots SET webhook_key='org-hook-key' WHERE scope='organization' AND account=9").run()
+    const checked=await delivery.checkSubscription('organization',9)
+    assert.equal(checked.ok,true)
+    assert.equal(checked.subscribed,false)
+    assert.deepEqual(checked.missingUpdateTypes,['bot_stopped','dialog_removed'])
+  } finally {
+    if(previousKey===undefined)delete process.env.SLOTGO_KEY_FILE
+    else process.env.SLOTGO_KEY_FILE=previousKey
+    db.close()
+    await rm(directory,{recursive:true,force:true})
+  }
+})
