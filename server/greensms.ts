@@ -416,12 +416,13 @@ export function queueGreenSms(
 type GreenSmsWebhookPayload = {
   type: string; uuid: string; dt?: string; status: string; status_code: number
 }
-type GreenSmsDeliveryStatus = 'delivered' | 'undelivered' | 'read' | 'failed'
+type GreenSmsDeliveryStatus = 'delivered' | 'undelivered' | 'read' | 'failed' | 'unknown'
 function mapGreenSmsDeliveryStatus(code: number): GreenSmsDeliveryStatus | null {
   if (code === 1) return 'delivered'
   if (code === 2) return 'undelivered'
   if (code === 3) return 'read'
-  if (code === 16 || code === 34) return 'failed'
+  if (code === 16) return 'failed'
+  if (code === 34) return 'unknown'
   return null
 }
 function clientSmsInteractionStatus(status: GreenSmsDeliveryStatus) {
@@ -430,6 +431,7 @@ function clientSmsInteractionStatus(status: GreenSmsDeliveryStatus) {
 function clientSmsInteractionSummary(status: ReturnType<typeof clientSmsInteractionStatus>) {
   return status === 'delivered' ? 'SMS доставлено'
     : status === 'read' ? 'Провайдер подтвердил прочтение SMS'
+    : status === 'unknown' ? 'GreenSMS не смог подтвердить итоговый статус SMS'
     : 'SMS не доставлено'
 }
 
@@ -621,7 +623,7 @@ export async function processGreenSmsQueue(now = Date.now()) {
         const canAdvance = accepted.status === 'accepted'
           || (accepted.status === 'delivered' && mapped === 'read')
         if (mapped && canAdvance) {
-          const detail = mapped === 'undelivered' || mapped === 'failed'
+          const detail = mapped === 'undelivered' || mapped === 'failed' || mapped === 'unknown'
             ? (typeof status.status === 'string' ? status.status.slice(0, 180) : null)
             : null
           const finalizedAt = Date.now()
