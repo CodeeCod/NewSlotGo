@@ -458,6 +458,8 @@ app.post('/api/private/password',async(req,res)=>{
   sql.transaction(()=>{
    if(yandexProof&&sql.prepare('DELETE FROM yandex_delete_grants WHERE token=? AND account=? AND expires>?').run(digest(parsed.data.proof!),id,Date.now()).changes!==1)throw new Error('yandex-delete-proof-consumed')
    if(tables.some(table=>table.name==='push_outbox')&&tables.some(table=>table.name==='push_subscriptions'))sql.prepare('DELETE FROM push_outbox WHERE subscription IN (SELECT id FROM push_subscriptions WHERE account=?)').run(id)
+   // CRM history references client profiles; remove child events before parent cards.
+   if(tables.some(table=>table.name==='client_events'))sql.prepare('DELETE FROM client_events WHERE account=?').run(id)
    for(const {name:table} of tables){
     const columns=sql.prepare('PRAGMA table_info("'+table.replace(/"/g,'""')+'")').all() as {name:string}[]
     if(columns.some(column=>column.name==='account'))sql.prepare('DELETE FROM "'+table.replace(/"/g,'""')+'" WHERE account=?').run(id)
