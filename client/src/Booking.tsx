@@ -267,5 +267,5 @@ export function Booking({slug}:{slug:string}){
  </div>}
  {error&&<p role="alert">{error}</p>}
  <button className="primary wide" disabled={busy||!times?.includes(start)||(!!info.smsVerificationEnabled&&!verificationToken)}>{busy?'Сохраняем…':'Подтвердить запись'}</button>
- </fieldset></form>}{info.crmEnabled&&<ClientHistoryAccess slug={slug}/ >}</div>
+ </fieldset></form>}{info.crmEnabled&&<ClientHistoryAccess slug={slug}/>}</div>
 }
