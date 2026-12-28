@@ -12,6 +12,30 @@ sql.exec(`
   notes TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(account,phone)
  );
  CREATE INDEX IF NOT EXISTS clients_account_name_idx ON clients(account,name COLLATE NOCASE,id);
+ CREATE TABLE IF NOT EXISTS client_tags(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE,
+  created_at INTEGER NOT NULL, UNIQUE(account,name)
+ );
+ CREATE TABLE IF NOT EXISTS client_tag_links(
+  account INTEGER NOT NULL, client_id INTEGER NOT NULL, tag_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, PRIMARY KEY(account,client_id,tag_id),
+  FOREIGN KEY(client_id) REFERENCES clients(id), FOREIGN KEY(tag_id) REFERENCES client_tags(id)
+ );
+ CREATE INDEX IF NOT EXISTS client_tag_links_tag_idx ON client_tag_links(account,tag_id,client_id);
+ CREATE TABLE IF NOT EXISTS client_categories(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE,
+  created_at INTEGER NOT NULL, UNIQUE(account,name)
+ );
+ CREATE TABLE IF NOT EXISTS client_category_links(
+  account INTEGER NOT NULL, client_id INTEGER NOT NULL, category_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, PRIMARY KEY(account,client_id),
+  FOREIGN KEY(client_id) REFERENCES clients(id), FOREIGN KEY(category_id) REFERENCES client_categories(id)
+ );
+ CREATE INDEX IF NOT EXISTS client_category_links_category_idx ON client_category_links(account,category_id,client_id);
+ CREATE TABLE IF NOT EXISTS client_preferences(
+  account INTEGER NOT NULL, client_id INTEGER NOT NULL, preferences TEXT NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL, PRIMARY KEY(account,client_id), FOREIGN KEY(client_id) REFERENCES clients(id)
+ );
  CREATE TABLE IF NOT EXISTS client_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, client_id INTEGER NOT NULL, appointment_id INTEGER,
   type TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, FOREIGN KEY(client_id) REFERENCES clients(id)
@@ -60,10 +84,65 @@ export function registerClientCrmRoutes(app:Express){
  const args=[account,q,'%'+escaped+'%','%'+phone+'%',digits,'%'+digits+'%',branch,branch,staff,staff]
  const total=(sql.prepare(`SELECT COUNT(*) AS total FROM clients c WHERE ${where}`).get(...args) as {total:number}).total
  const rows=sql.prepare(`SELECT c.id,c.name,c.phone,c.notes,c.created_at AS createdAt,c.updated_at AS updatedAt,
-  (SELECT COUNT(*) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id)+(SELECT COUNT(*) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id) AS interactions,
+  (SELECT COUNT(*) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id)+(SELECT COUNT(*) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id AND i.channel<>'payment') AS interactions,
   MAX(c.updated_at,COALESCE((SELECT MAX(e.created_at) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id),0),COALESCE((SELECT MAX(i.occurred_at) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id),0)) AS lastInteraction
   FROM clients c WHERE ${where} ORDER BY lastInteraction DESC,c.name COLLATE NOCASE,c.id LIMIT ? OFFSET ?`).all(...args,pageSize,(page-1)*pageSize)
   res.json({items:rows,total,page,pageSize,pages:Math.ceil(total/pageSize)})
+ })
+ app.get('/api/private/client-categories',(_req,res)=>{
+  const account=Number(res.locals.id)
+  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
+  const items=sql.prepare(`SELECT c.id,c.name,COUNT(l.client_id) AS clients FROM client_categories c LEFT JOIN client_category_links l ON l.account=c.account AND l.category_id=c.id WHERE c.account=? GROUP BY c.id,c.name ORDER BY c.name COLLATE NOCASE`).all(account)
+  res.json({items})
+ })
+ app.get('/api/private/clients/:id/category',(req,res)=>{
+  const account=Number(res.locals.id),id=Number(req.params.id)
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  const category=sql.prepare(`SELECT c.id,c.name FROM client_category_links l JOIN client_categories c ON c.id=l.category_id AND c.account=l.account WHERE l.account=? AND l.client_id=?`).get(account,id)||null
+  res.json({category})
+ })
+ app.put('/api/private/clients/:id/category',(req,res)=>{
+  const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.category
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  if(raw!==null&&raw!==undefined&&typeof raw!=='string'){res.status(400).send('Укажите название категории текстом.');return}
+  const name=typeof raw==='string'?raw.trim().replace(/\\s+/g,' '):''
+  if(name.length>32||Array.from(name).some(ch=>ch==='<'||ch==='>'||ch.charCodeAt(0)<32)){res.status(400).send('Категория должна содержать не более 32 допустимых символов.');return}
+  const save=sql.transaction(()=>{
+   sql.prepare('DELETE FROM client_category_links WHERE account=? AND client_id=?').run(account,id)
+   if(name){
+    sql.prepare('INSERT INTO client_categories(account,name,created_at) VALUES(?,?,?) ON CONFLICT(account,name) DO NOTHING').run(account,name,Date.now())
+    const category=sql.prepare('SELECT id,name FROM client_categories WHERE account=? AND name=?').get(account,name) as {id:number,name:string}
+    sql.prepare('INSERT INTO client_category_links(account,client_id,category_id,created_at) VALUES(?,?,?,?)').run(account,id,category.id,Date.now())
+    return category
+   }
+   return null
+  })
+  res.json({ok:true,category:save()})
+ })
+ app.get('/api/private/clients/:id/preferences',(req,res)=>{
+  const account=Number(res.locals.id),id=Number(req.params.id)
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  const row=sql.prepare('SELECT preferences FROM client_preferences WHERE account=? AND client_id=?').get(account,id) as {preferences:string}|undefined
+  try{res.json({preferences:JSON.parse(row?.preferences||'{}')})}catch{res.json({preferences:{}})}
+ })
+ app.put('/api/private/clients/:id/preferences',(req,res)=>{
+  const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.preferences
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)){res.status(400).send('Укажите объект предпочтений.');return}
+  const allowed=['preferredTime','preferredDays','preferredServices','preferredStaff']
+  if(Object.keys(raw).some(key=>!allowed.includes(key))){res.status(400).send('Неизвестное поле предпочтений.');return}
+  const time=raw.preferredTime??'any'
+  if(!['any','morning','afternoon','evening'].includes(time)){res.status(400).send('Проверьте предпочтительное время.');return}
+  const days=raw.preferredDays??[]
+  if(!Array.isArray(days)||days.length>7||days.some((v:unknown)=>!Number.isInteger(v)||Number(v)<0||Number(v)>6)){res.status(400).send('Дни недели должны быть числами от 0 до 6.');return}
+  const services=raw.preferredServices??[]
+  if(!Array.isArray(services)||services.length>10||services.some((v:unknown)=>typeof v!=='string'||!v.trim()||v.trim().length>80)){res.status(400).send('Укажите не более 10 услуг длиной до 80 символов.');return}
+  const staff=raw.preferredStaff??''
+  if(typeof staff!=='string'||staff.length>80){res.status(400).send('Предпочитаемый сотрудник: не более 80 символов.');return}
+  const preferences={preferredTime:time,preferredDays:Array.from(new Set(days as number[])).sort((a,b)=>a-b),preferredServices:Array.from(new Set((services as string[]).map(v=>v.trim()))),preferredStaff:staff.trim()}
+  sql.prepare(`INSERT INTO client_preferences(account,client_id,preferences,updated_at) VALUES(?,?,?,?)
+   ON CONFLICT(account,client_id) DO UPDATE SET preferences=excluded.preferences,updated_at=excluded.updated_at`).run(account,id,JSON.stringify(preferences),Date.now())
+  res.json({ok:true,preferences})
  })
  app.get('/api/private/clients/:id/timeline',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
@@ -71,7 +150,7 @@ export function registerClientCrmRoutes(app:Express){
   const page=intParam(req.query.page,1,1,1000000),pageSize=intParam(req.query.pageSize,30,1,100)
   const channel=typeof req.query.channel==='string'?req.query.channel.slice(0,24):'',type=typeof req.query.type==='string'?req.query.type.slice(0,64):''
   const from=dayStart(req.query.from),to=dayEnd(req.query.to)
-  const clauses:string[]=['account=?','client_id=?'];const args:any[]=[account,id]
+  const clauses:string[]=['account=?','client_id=?',"channel<>'payment'"];const args:any[]=[account,id]
   if(channel){clauses.push('channel=?');args.push(channel)}
   if(type){clauses.push('event_type=?');args.push(type)}
   if(from!==null){clauses.push('occurred_at>=?');args.push(from)}
@@ -107,4 +186,35 @@ export function registerClientCrmRoutes(app:Express){
   sql.prepare('INSERT INTO client_events(account,client_id,type,payload,created_at) VALUES(?,?,\'note_updated\',?,?)').run(account,id,JSON.stringify({length:notes.length}),Date.now())
   res.json({ok:true,notes})
  })
+
+ app.get('/api/private/client-tags',(_req,res)=>{
+  const account=Number(res.locals.id)
+  const rows=sql.prepare(`SELECT t.id,t.name,COUNT(l.client_id) AS clients FROM client_tags t LEFT JOIN client_tag_links l ON l.account=t.account AND l.tag_id=t.id WHERE t.account=? GROUP BY t.id,t.name ORDER BY t.name COLLATE NOCASE`).all(account)
+  res.json({items:rows})
+ })
+ app.get('/api/private/clients/:id/tags',(req,res)=>{
+  const account=Number(res.locals.id),id=Number(req.params.id)
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  const items=sql.prepare(`SELECT t.id,t.name FROM client_tag_links l JOIN client_tags t ON t.id=l.tag_id AND t.account=l.account WHERE l.account=? AND l.client_id=? ORDER BY t.name COLLATE NOCASE`).all(account,id)
+  res.json({items})
+ })
+ app.put('/api/private/clients/:id/tags',(req,res)=>{
+  const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.tags
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  if(!Array.isArray(raw)||raw.length>10||raw.some((v:unknown)=>typeof v!=='string')){res.status(400).send('Укажите не более 10 меток.');return}
+  const names=Array.from(new Set(raw.map((v:string)=>v.trim().replace(/\s+/g,' ')).filter(Boolean).map((v:string)=>v.slice(0,24).toLocaleLowerCase('ru-RU'))))
+  if(names.some((v:string)=>v.length<1||/[<>\u0000-\u001f]/.test(v))){res.status(400).send('Метка содержит недопустимые символы.');return}
+  const save=sql.transaction(()=>{
+   sql.prepare('DELETE FROM client_tag_links WHERE account=? AND client_id=?').run(account,id)
+   for(const name of names){
+    sql.prepare('INSERT INTO client_tags(account,name,created_at) VALUES(?,?,?) ON CONFLICT(account,name) DO NOTHING').run(account,name,Date.now())
+    const tag=sql.prepare('SELECT id FROM client_tags WHERE account=? AND name=?').get(account,name) as {id:number}
+    sql.prepare('INSERT INTO client_tag_links(account,client_id,tag_id,created_at) VALUES(?,?,?,?)').run(account,id,tag.id,Date.now())
+   }
+  })
+  save()
+  const items=sql.prepare(`SELECT t.id,t.name FROM client_tag_links l JOIN client_tags t ON t.id=l.tag_id AND t.account=l.account WHERE l.account=? AND l.client_id=? ORDER BY t.name COLLATE NOCASE`).all(account,id)
+  res.json({ok:true,items})
+ })
+
 }
