@@ -19,11 +19,16 @@ if(branchLimitsMigrated){storedDocument.revision++;sql.prepare('UPDATE pricing S
 const systemOptions = [
  {id:'push',name:'Push-уведомления'},
  {id:'telegram',name:'Telegram-бот SlotGo'},
- {id:'sms',name:'SMS через GreenSMS'}
+ {id:'sms',name:'SMS через GreenSMS'},
+ {id:'crm',name:'CRM и история клиентов',enabled:true}
 ]
 const missingOptions = systemOptions.filter(option=>!storedDocument.options.some(item=>item.id===option.id))
-if(missingOptions.length){
- storedDocument.options.push(...missingOptions)
+let optionsMigrated=missingOptions.length>0
+if(missingOptions.length)storedDocument.options.push(...missingOptions)
+// CRM is globally available after migration; the superadministrator can disable it later.
+const crmOption=storedDocument.options.find(item=>item.id==='crm')
+if(crmOption&&crmOption.enabled===undefined){crmOption.enabled=true;optionsMigrated=true}
+if(optionsMigrated){
  storedDocument.revision++
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))
 }
@@ -36,7 +41,7 @@ for(const required of requiredPlans){
  else if(required.id==='professional'&&existing.status!=='active'){existing.status='active';existing.description=required.description;plansMigrated=true}
 }
 if(plansMigrated){storedDocument.revision++;sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))}
-const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram','sms'])
+const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram','sms','crm'])
 export function pricing():Pricing{
  return JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
 }
@@ -53,7 +58,8 @@ export function activeBranchCount(account:number):number{
 export function assignedPlan(account:number,c=pricing()){
  const row=sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}|undefined
  const plan=c.plans.find(p=>p.id===(row?.plan??'start'))!
- return {...plan,optionLimits:{branches:Math.max(0,Number(plan.optionLimits?.branches)||0)}}
+ const enabledOptions=new Set(c.options.filter(option=>option.enabled!==false).map(option=>option.id))
+ return {...plan,options:plan.options.filter(option=>enabledOptions.has(option)),optionLimits:{branches:Math.max(0,Number(plan.optionLimits?.branches)||0)}}
 }
 export function assign(account:number,id:string){
  sql.prepare('INSERT OR REPLACE INTO subscriptions VALUES(?,?)').run(account,id)
@@ -73,7 +79,7 @@ export function activeEmployeeCount(account:number):number{
 const id=z.string().regex(/^[a-z0-9-]{1,50}$/)
 const title=z.string().trim().min(1)
 const schema=z.object({
- revision:z.number().int(),options:z.array(z.object({id,name:title.max(90)})).max(60),
+ revision:z.number().int(),options:z.array(z.object({id,name:title.max(90),enabled:z.boolean().optional()})).max(60),
  plans:z.array(z.object({id,name:title.max(40),price:z.number().int().min(0).max(9999999),
  description:z.string().trim().max(180),limit:z.number().int().min(0).max(10000),
  online:z.boolean(),status:z.enum(['active','soon','hidden']),options:z.array(id).max(60),optionLimits:z.object({branches:z.number().int().min(0).max(10000).optional()}).optional()})).min(1).max(30)
