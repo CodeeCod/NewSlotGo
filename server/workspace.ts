@@ -204,6 +204,106 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
    sources:Array.from(sources.values()).sort((a,b)=>b.visits-a.visits||b.bookings-a.bookings||a.label.localeCompare(b.label,'ru')).map(item=>({...item,conversion:rate(item.bookings,item.visits)}))
   })
  })
+
+ app.get('/api/private/client-analytics',(req,res)=>{
+  const account=res.locals.id
+  if(!hasOption(account,'reports')||!hasOption(account,'crm')){res.status(403).send('Аналитика клиентов доступна при включённых CRM и отчётах.');return}
+  const parsed=z.object({
+   from:z.string().date(),to:z.string().date(),
+   branch:z.coerce.number().int().min(-1).optional().default(-1),
+   staff:z.coerce.number().int().positive().optional(),
+   lostAfterDays:z.coerce.number().int().min(30).max(365).optional().default(90)
+  }).safeParse(req.query)
+  if(!parsed.success){res.status(400).send('Проверьте параметры аналитики.');return}
+  const {from,to,branch,staff,lostAfterDays}=parsed.data
+  if(to<from||Date.parse(to)-Date.parse(from)>365*86400000){res.status(400).send('Выберите период от 1 до 366 дней.');return}
+  const biz=res.locals.biz,items=catalog(account,biz),people=team(account),locations=branches(account)
+  const clientRows=sql.prepare('SELECT id,name,phone,created_at AS createdAt FROM clients WHERE account=? ORDER BY id').all(account) as Array<{id:number,name:string,phone:string,createdAt:number}>
+  const clientById=new Map(clientRows.map(client=>[client.id,client]))
+  const appointmentRows=sql.prepare('SELECT id,details FROM appointments WHERE account=?').all(account) as Array<{id:number,details:string}>
+  const allVisits=appointmentRows.flatMap(row=>{
+   try{
+    const d=JSON.parse(row.details),clientId=Number(d.clientId)
+    if(!Number.isSafeInteger(clientId)||!clientById.has(clientId)||typeof d.day!=='string')return []
+    const service=items[Number(d.service)],person=people.find(p=>p.id===Number(d.staff))
+    const amount=Number.isSafeInteger(d.finalPrice)&&d.finalPrice>=0?d.finalPrice:service?.price??0
+    return [{id:row.id,clientId,day:d.day as string,staff:Number(d.staff),branch:Number(d.branch??person?.branch??0),service:Number(d.service),status:String(d.visitStatus||'scheduled'),amount}]
+   }catch{return []}
+  })
+  const inFilters=(v:typeof allVisits[number])=>(branch<0||v.branch===branch)&&(staff===undefined||v.staff===staff)
+  const completed=allVisits.filter(v=>v.status==='completed')
+  const period=completed.filter(v=>v.day>=from&&v.day<=to&&inFilters(v))
+  const previousDays=Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000)+1
+  const previousTo=new Date(Date.parse(from+'T00:00:00Z')-86400000).toISOString().slice(0,10)
+  const previousFrom=new Date(Date.parse(previousTo+'T00:00:00Z')-(previousDays-1)*86400000).toISOString().slice(0,10)
+  const previous=completed.filter(v=>v.day>=previousFrom&&v.day<=previousTo&&inFilters(v))
+  const currentClients=new Set(period.map(v=>v.clientId)),previousClients=new Set(previous.map(v=>v.clientId))
+  const returning=new Set([...currentClients].filter(id=>previousClients.has(id)))
+  const counts=new Map<number,number>()
+  for(const visit of period)counts.set(visit.clientId,(counts.get(visit.clientId)||0)+1)
+  const repeatClients=Array.from(counts.values()).filter(count=>count>=2).length
+  const totalAmount=period.reduce((sum,v)=>sum+v.amount,0)
+  const lifetimeByClient=new Map<number,{visits:number,amount:number,lastVisit:string}>()
+  for(const visit of completed.filter(inFilters)){
+   const current=lifetimeByClient.get(visit.clientId)||{visits:0,amount:0,lastVisit:''}
+   current.visits++;current.amount+=visit.amount
+   if(visit.day>current.lastVisit)current.lastVisit=visit.day
+   lifetimeByClient.set(visit.clientId,current)
+  }
+  const lifetimeTotal=Array.from(lifetimeByClient.values()).reduce((sum,v)=>sum+v.amount,0)
+  const cutoff=new Date(Date.parse(to+'T00:00:00Z')-lostAfterDays*86400000).toISOString().slice(0,10)
+  const lost=Array.from(lifetimeByClient.entries()).filter(([,v])=>v.lastVisit<=cutoff).map(([clientId,v])=>{
+   const client=clientById.get(clientId)!
+   const daysSince=Math.max(0,Math.floor((Date.parse(to+'T00:00:00Z')-Date.parse(v.lastVisit+'T00:00:00Z'))/86400000))
+   return {clientId,name:client.name,phone:client.phone,lastVisit:v.lastVisit,daysSince,visits:v.visits,lifetimeValue:v.amount}
+  }).sort((a,b)=>b.daysSince-a.daysSince||b.lifetimeValue-a.lifetimeValue).slice(0,100)
+  const employeeMap=new Map<number,{staff:number,name:string,completed:number,noShows:number,clients:Set<number>,repeatClients:Set<number>,amount:number}>()
+  const relevant=allVisits.filter(v=>v.day>=from&&v.day<=to&&inFilters(v)&&(v.status==='completed'||v.status==='no_show'))
+  for(const visit of relevant){
+   const person=people.find(p=>p.id===visit.staff)
+   if(!person)continue
+   const row=employeeMap.get(visit.staff)||{staff:visit.staff,name:person.name,completed:0,noShows:0,clients:new Set<number>(),repeatClients:new Set<number>(),amount:0}
+   if(visit.status==='completed'){row.completed++;row.amount+=visit.amount;row.clients.add(visit.clientId)}
+   else row.noShows++
+   employeeMap.set(visit.staff,row)
+  }
+  for(const row of employeeMap.values()){
+   const clientCounts=new Map<number,number>()
+   for(const visit of period.filter(v=>v.staff===row.staff))clientCounts.set(visit.clientId,(clientCounts.get(visit.clientId)||0)+1)
+   row.repeatClients=new Set(Array.from(clientCounts.entries()).filter(([,count])=>count>=2).map(([id])=>id))
+  }
+  const employees=Array.from(employeeMap.values()).map(row=>({staff:row.staff,name:row.name,completed:row.completed,noShows:row.noShows,noShowRate:row.completed+row.noShows?Math.round(row.noShows/(row.completed+row.noShows)*1000)/10:0,uniqueClients:row.clients.size,repeatClients:row.repeatClients.size,amount:row.amount,average:row.completed?Math.round(row.amount/row.completed):0})).sort((a,b)=>b.amount-a.amount||b.completed-a.completed)
+  const sourceNames=(type:string,sourceId:number)=>{
+   if(type==='organization')return 'QR организации'
+   if(type==='branch')return locations.find(item=>item.id===sourceId)?.name||'Филиал №'+sourceId
+   if(type==='staff')return people.find(item=>item.id===sourceId)?.name||'Сотрудник №'+sourceId
+   return type==='direct'?'Прямая ссылка':type+' · '+sourceId
+  }
+  const marketing=new Map<string,{sourceType:string,sourceId:number,name:string,views:number,starts:number,bookings:number,completed:number,amount:number}>()
+  const getSource=(type:string,sourceId:number)=>{
+   const key=type+':'+sourceId
+   let row=marketing.get(key)
+   if(!row){row={sourceType:type,sourceId,name:sourceNames(type,sourceId),views:0,starts:0,bookings:0,completed:0,amount:0};marketing.set(key,row)}
+   return row
+  }
+  const fromAt=Date.parse(from+'T00:00:00+03:00'),toAt=Date.parse(to+'T23:59:59.999+03:00')
+  const events=sql.prepare('SELECT event_type,source_type,source_id FROM qr_analytics_events WHERE account=? AND occurred BETWEEN ? AND ?').all(account,fromAt,toAt) as Array<{event_type:string,source_type:string,source_id:number}>
+  for(const event of events){const row=getSource(event.source_type,event.source_id);if(event.event_type==='page_view')row.views++;if(event.event_type==='booking_start')row.starts++}
+  const attribution=sql.prepare('SELECT appointment_id,source_type,source_id FROM qr_booking_attribution WHERE account=? AND created BETWEEN ? AND ?').all(account,fromAt,toAt) as Array<{appointment_id:number,source_type:string,source_id:number}>
+  const byAppointment=new Map(allVisits.map(v=>[v.id,v]))
+  for(const item of attribution){
+   const row=getSource(item.source_type,item.source_id);row.bookings++
+   const visit=byAppointment.get(item.appointment_id)
+   if(visit?.status==='completed'){row.completed++;row.amount+=visit.amount}
+  }
+  const marketingRows=Array.from(marketing.values()).map(row=>({...row,bookingConversion:row.views?Math.round(row.bookings/row.views*1000)/10:0,completionRate:row.bookings?Math.round(row.completed/row.bookings*1000)/10:0})).sort((a,b)=>b.completed-a.completed||b.bookings-a.bookings)
+  res.json({
+   period:{from,to,previousFrom,previousTo,lostAfterDays},
+   totals:{completedVisits:period.length,activeClients:currentClients.size,repeatClients,repeatRate:currentClients.size?Math.round(repeatClients/currentClients.size*1000)/10:0,returningClients:returning.size,previousClients:previousClients.size,retentionRate:previousClients.size?Math.round(returning.size/previousClients.size*1000)/10:0,newClients:Array.from(currentClients).filter(id=>!lifetimeByClient.has(id)||lifetimeByClient.get(id)!.lastVisit>=from).length,amount:totalAmount,averageCheck:period.length?Math.round(totalAmount/period.length):0,lifetimeValueTotal:lifetimeTotal,lifetimeValueAverage:lifetimeByClient.size?Math.round(lifetimeTotal/lifetimeByClient.size):0,lostClients:lost.length},
+   employees,lost,marketing:marketingRows
+  })
+ })
+
  app.post('/api/private/access',async(req,res)=>{
   const {id}=res.locals
   const p=z.discriminatedUnion('action',[z.object({action:z.literal('invite'),staff:staffId,email}),z.object({action:z.literal('revoke'),staff:staffId})]).safeParse(req.body)
