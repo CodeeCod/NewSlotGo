@@ -102,6 +102,53 @@ export function BookingSettings({a}:{a:Account}){
  </details></div>}</div></>}
  </section>
 }
+function ClientHistoryAccess({slug}:{slug:string}){
+ const api='book/'+encodeURIComponent(slug)
+ const [phone,setPhone]=useState(''),[challenge,setChallenge]=useState(''),[code,setCode]=useState(''),[session,setSession]=useState(''),[history,setHistory]=useState<any>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('')
+ async function requestCode(){
+  const normalized=normalizePhone(phone)
+  if(!normalized){setError('Укажите корректный номер телефона.');return}
+  setBusy(true);setError('');setNotice('');setHistory(null);setSession('')
+  try{
+   const response=await fetch(API_BASE+'/api/'+api+'/otp/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:normalized,purpose:'client_history'})})
+   if(!response.ok)throw new Error(await response.text())
+   const result=await response.json() as {challengeId?:string}
+   setChallenge(result.challengeId||'')
+   setNotice('Если этот номер связан с клиентской карточкой организации, SMS-код будет отправлен.')
+  }catch(e:any){setError(e.message||'Не удалось запросить код.')}
+  finally{setBusy(false)}
+ }
+ async function verifyCode(){
+  const normalized=normalizePhone(phone)
+  if(!challenge||!/^\\d{6}$/.test(code)){setError('Введите шестизначный код из SMS.');return}
+  setBusy(true);setError('')
+  try{
+   const response=await fetch(API_BASE+'/api/'+api+'/otp/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:normalized,purpose:'client_history',challengeId:challenge,code})})
+   if(!response.ok)throw new Error(await response.text())
+   const result=await response.json() as {sessionToken:string}
+   setSession(result.sessionToken)
+   const data=await fetch(API_BASE+'/api/'+api+'/client/history',{headers:{Authorization:'Bearer '+result.sessionToken}})
+   if(!data.ok)throw new Error(await data.text())
+   setHistory(await data.json());setNotice('Телефон подтверждён. Ниже показана ваша история записей.')
+  }catch(e:any){setError(e.message||'Не удалось открыть историю.')}
+  finally{setBusy(false)}
+ }
+ return <section className="paper clientHistoryAccess">
+  <h2>История ваших записей</h2>
+  <p>Введите номер телефона, указанный при записи, и подтвердите его одноразовым SMS-кодом. Сам по себе номер не открывает историю.</p>
+  <label>Телефон<input type="tel" autoComplete="tel" value={phone} onChange={e=>{setPhone(e.target.value);setChallenge('');setCode('');setSession('');setHistory(null)}} placeholder="+7 999 000-00-00"/></label>
+  <button type="button" className="border wide" disabled={busy||!phone.trim()} onClick={requestCode}>{busy?'Отправка…':'Получить код доступа'}</button>
+  {challenge&&<><label>Код из SMS<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\\D/g,'').slice(0,6))} placeholder="000000"/></label><button type="button" className="primary wide" disabled={busy||code.length!==6} onClick={verifyCode}>{busy?'Проверка…':'Открыть историю'}</button></>}
+  {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
+  {history&&<div className="clientHistoryResults">
+   <h3>{history.client.name}</h3><p>{history.client.phone}</p>
+   <h4>Ваши записи</h4>
+   {!history.appointments.length?<p>Активных записей сейчас нет.</p>:history.appointments.map((item:any)=><p key={item.id}>{item.day} · {String(Math.floor(item.start/60)).padStart(2,'0')}:{String(item.start%60).padStart(2,'0')}</p>)}
+   <h4>История</h4>
+   {!history.events.length?<p>История пока пуста.</p>:history.events.map((event:any)=><p key={event.id}>{event.type==='booking_created'?'Запись создана':event.type==='booking_updated'?'Запись изменена':event.type==='booking_cancelled'?'Запись отменена':event.type==='legacy_import'?'История перенесена':event.type} · {new Date(event.createdAt).toLocaleString('ru-RU')}</p>)}
+  </div>}
+ </section>
+}
 export function Booking({slug}:{slug:string}){
  const api='book/'+encodeURIComponent(slug)
  const [info,set]=useState<Info>(),[si,S]=useState(0),[pi,P]=useState(0),[day,D]=useState(today),[start,T]=useState(-1),[times,L]=useState<number[]|null>(null),[error,E]=useState(''),[busy,B]=useState(false),[done,F]=useState(false),[rev,R]=useState(0),[telegramLink,setTelegramLink]=useState<TelegramLink|null>(null)
@@ -218,8 +265,7 @@ export function Booking({slug}:{slug:string}){
   </>:<p role="status">Телефон подтверждён <Check/></p>}
   {otpNotice&&<small role="status">{otpNotice}</small>}
  </div>}
- <small>Телефон будет сохранён в международном формате, например +79998882211.</small>
  {error&&<p role="alert">{error}</p>}
  <button className="primary wide" disabled={busy||!times?.includes(start)||(!!info.smsVerificationEnabled&&!verificationToken)}>{busy?'Сохраняем…':'Подтвердить запись'}</button>
- </fieldset></form>}</div>
+ </fieldset></form>}<ClientHistoryAccess slug={slug}/></div>
 }
