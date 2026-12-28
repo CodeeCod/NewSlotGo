@@ -15,8 +15,7 @@ const {ensureWallet,billingSummary}=await import('../server/billing')
 const {encryptPlatformSecret}=await import('../server/secret-storage')
 const {registerYooKassaWebhookRoutes,isAllowedYooKassaIp}=await import('../server/yookassa')
 const originalFetch=globalThis.fetch
-let server:ReturnType<typeof express> extends never?never:any
-let localFetch:typeof fetch=originalFetch
+let server:any
 after(async()=>{
  globalThis.fetch=originalFetch
  if(server)await new Promise<void>(resolve=>server.close(()=>resolve()))
