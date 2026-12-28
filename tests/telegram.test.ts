@@ -18,10 +18,11 @@ function setup() {
   `)
   db.exec(`CREATE TABLE booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE,enabled INTEGER); INSERT INTO booking_pages VALUES(7,'salon-name',1); CREATE TABLE booking_page_aliases(slug TEXT PRIMARY KEY,account INTEGER);`)
   const sent: Array<{ chatId: number; text: string; replyMarkup?: { inline_keyboard: Array<Array<{ text: string; url?: string; callback_data?: string }>> } }> = []
+  const interactions: Array<Record<string, unknown>> = []
   const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', publicUrl: 'https://slotgo.ru', enabled: true }, async (chatId, text, replyMarkup) => {
     sent.push({ chatId, text, replyMarkup })
-  })
-  return { db, service, sent }
+  }, undefined, undefined, () => true, (interaction) => { interactions.push(interaction); return interactions.length })
+  return { db, service, sent, interactions }
 }
 
 
@@ -157,6 +158,14 @@ test('new booking notification is queued and sent only to a linked client', asyn
   assert.match(sent[sent.length - 1].text, /запись подтверждена/i)
   assert.match(sent[sent.length - 1].text, /Тестовая организация/)
   assert.match(sent[sent.length - 1].text, /Консультация/)
+  assert.equal(interactions.length, 1)
+  assert.deepEqual(interactions[0], {
+    account: 7, phone: '+7 999 123-45-67', eventType: 'telegram_created',
+    channel: 'telegram', direction: 'outbound', status: 'accepted',
+    summary: 'Уведомление Telegram принято', provider: 'telegram',
+    providerEventId: 'telegram:booking:7:41:created:accepted',
+    occurredAt: 3000, metadata: { appointmentId: 41, template: 'created' },
+  })
   db.close()
 })
 
