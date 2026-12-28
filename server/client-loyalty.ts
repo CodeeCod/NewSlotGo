@@ -128,6 +128,12 @@ export function registerClientLoyaltyRoutes(app:Express){
    ORDER BY c.name COLLATE NOCASE,c.id LIMIT 100\`).all(account,q,like,like) as any[]
   res.json({items:rows.map(row=>({...row,level:levelFor(account,row.lifetimeEarned)||null}))})
  })
+ app.get('/api/private/loyalty/clients/:id/ledger',(req,res)=>{
+  const account=accountOf(res),id=clientIdParam.safeParse(req.params.id)
+  if(!id.success||!ensureClient(account,id.data)){res.sendStatus(404);return}
+  const items=sql.prepare('SELECT id,delta,reason,source_type AS sourceType,source_id AS sourceId,created_at AS createdAt FROM loyalty_ledger WHERE account=? AND client_id=? ORDER BY created_at DESC,id DESC LIMIT 100').all(account,id.data)
+  res.json({items})
+ })
  app.post('/api/private/loyalty/clients/:id/points',(req,res)=>{
   const account=accountOf(res),id=clientIdParam.safeParse(req.params.id)
   const parsed=z.object({delta:z.number().int().min(-1000000).max(1000000).refine(v=>v!==0),reason:z.string().trim().min(3).max(160)}).strict().safeParse(req.body)
