@@ -36,7 +36,7 @@ INSERT OR IGNORE INTO yookassa_settings(id,enabled,shop_id,secret_encrypted,mode
 type Settings = { enabled:number; shop_id:string; secret_encrypted:string; mode:string; updated_at:number; last_event:string|null; last_event_at:number|null }
 type Payment = { id:string; account:number; amount_kop:number; currency:string; idempotence_key:string; yookassa_id:string|null; status:string; confirmation_url:string|null; description:string; credited_at:number|null }
 const settings = () => sql.prepare('SELECT * FROM yookassa_settings WHERE id=1').get() as Settings
-const publicSettings = () => { const s=settings(); return {enabled:!!s.enabled,shopId:s.shop_id,secretSaved:!!s.secret_encrypted,mode:s.mode,updatedAt:s.updated_at,lastEvent:s.last_event,lastEventAt:s.last_event_at,webhookUrl:(publicSite.url||'')+'/api/webhooks/yookassa'} }
+const publicSettings = () => { const s=settings(); return {enabled:!!s.enabled,shopId:s.shop_id,secretSaved:!!s.secret_encrypted,mode:s.mode,updatedAt:s.updated_at,lastEvent:s.last_event,lastEventAt:s.last_event_at,webhookUrl:publicSite.url?publicSite.url+'/api/webhooks/yookassa':''} }
 function credentials() {
  const s=settings()
  if(!s.shop_id || !s.secret_encrypted) throw new Error('YooKassa не настроена: укажите Shop ID и Secret Key.')
@@ -52,7 +52,7 @@ async function apiRequest(path:string, init:RequestInit={}) {
  if(!response.ok) throw Object.assign(new Error(data.description||'Ошибка API YooKassa.'),{status:response.status,code:data.code||'api_error'})
  return data
 }
-function allowedIp(value:string) {
+export function isAllowedYooKassaIp(value:string) {
  try {
   const address=ipaddr.process(value)
   return WEBHOOK_IPS.some(cidr=>{const [network,bits]=ipaddr.parseCIDR(cidr);return address.kind()===network.kind()&&address.match(network,bits)})
@@ -127,7 +127,7 @@ export function registerYooKassaOwnerRoutes(app:Express) {
 export function registerYooKassaWebhookRoutes(app:Express) {
  app.post('/api/webhooks/yookassa',async(req,res)=>{
   const source=req.ip||req.socket.remoteAddress||''
-  if(!allowedIp(source)){res.sendStatus(403);return}
+  if(!isAllowedYooKassaIp(source)){res.sendStatus(403);return}
   const event=typeof req.body?.event==='string'?req.body.event:''
   const objectId=typeof req.body?.object?.id==='string'?req.body.object.id:''
   if(req.body?.type!=='notification'||!/^payment\.(succeeded|waiting_for_capture|canceled)$/.test(event)||!objectId){res.sendStatus(400);return}
@@ -153,6 +153,11 @@ export function registerYooKassaAdminRoutes(app:Express,audit:(event:string,deta
   const old=settings(),shopId=parsed.data.shopId,secret=parsed.data.secretKey?.trim()
   if(parsed.data.enabled&&(!shopId||(!secret&&!old.secret_encrypted))){res.status(400).send('Для включения YooKassa укажите Shop ID и Secret Key.');return}
   const encrypted=secret?encryptPlatformSecret(secret):old.secret_encrypted
+  const credentialsChanged=shopId!==old.shop_id||(!!secret&&encryptPlatformSecret(secret)!==old.secret_encrypted)
+  if(credentialsChanged){
+   const unsettled=sql.prepare("SELECT count(*) AS count FROM yookassa_payments WHERE status IN ('pending','waiting_for_capture','unknown') AND credited_at IS NULL").get() as {count:number}
+   if(unsettled.count){res.status(409).send('Нельзя менять реквизиты магазина, пока есть незавершённые платежи. Сначала завершите или сверьте их.');return}
+  }
   sql.prepare('UPDATE yookassa_settings SET enabled=?,shop_id=?,secret_encrypted=?,mode=?,updated_at=? WHERE id=1').run(+parsed.data.enabled,shopId,encrypted,parsed.data.mode,Date.now())
   audit(parsed.data.enabled?'Включена YooKassa':'Отключена YooKassa','Режим: '+parsed.data.mode+' · Shop ID: '+(shopId||'не указан'))
   res.json(publicSettings())
