@@ -49,9 +49,11 @@ function xlsxRead(base64:string){
  if(end<0)throw Error('Повреждённый XLSX')
  let off=b.readUInt32LE(end+16);const count=b.readUInt16LE(end+10),files=new Map<string,Buffer>();let total=0
  for(let i=0;i<count;i++){const method=b.readUInt16LE(off+10),size=b.readUInt32LE(off+20),unpacked=b.readUInt32LE(off+24),nl=b.readUInt16LE(off+28),el=b.readUInt16LE(off+30),cl=b.readUInt16LE(off+32),loc=b.readUInt32LE(off+42),name=b.toString('utf8',off+46,off+46+nl),start=loc+30+b.readUInt16LE(loc+26)+b.readUInt16LE(loc+28),packed=b.subarray(start,start+size)
-  total+=unpacked;if(total>15*1024*1024)throw Error('Распакованный XLSX слишком велик')
+  if(unpacked>15*1024*1024-total)throw Error('Распакованный XLSX слишком велик')
   if(method!==0&&method!==8)throw Error('Неподдерживаемый тип сжатия XLSX')
-  files.set(name,method===0?Buffer.from(packed):inflateRawSync(packed));off+=46+nl+el+cl
+  const data=method===0?Buffer.from(packed):inflateRawSync(packed,{maxOutputLength:15*1024*1024-total});total+=data.length
+  if(total>15*1024*1024)throw Error('Распакованный XLSX слишком велик')
+  files.set(name,data);off+=46+nl+el+cl
  }
  const sheet=files.get('xl/worksheets/sheet1.xml')?.toString('utf8')||'';if(!sheet)throw Error('В XLSX не найден первый лист')
  const sharedXml=files.get('xl/sharedStrings.xml')?.toString('utf8')||'',shared=[...sharedXml.matchAll(/<si[^>]*>([\s\S]*?)<\/si>/g)].map(m=>[...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>xmlDecode(x[1])).join(''))
