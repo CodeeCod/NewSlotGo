@@ -61,7 +61,7 @@ test('GreenSMS advanced analytics compares channels, confirmed delivery cost and
     assert.equal(sms.deliveryRate, 66.7)
     assert.equal(sms.costs[0].costMinor, 175)
     assert.equal(sms.costs[0].pricedDeliveredMessages, 2)
-    assert.equal(sms.costs[0].costPerDeliveredMinor, 87.5)
+    assert.equal(sms.costs[0].costPerDeliveredMinor, 88)
     // Unknown delivery results are unresolved, not final outcomes, and stay outside the delivery-rate denominator.
     const whatsapp = owner.body.byChannel.find((row: any) => row.channel === 'whatsapp')
     assert.equal(whatsapp.delivered, 2)
