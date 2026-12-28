@@ -656,6 +656,12 @@ app.post('/api/private/password',async(req,res)=>{
   if(!cancel&&!phone){res.status(400).send('Укажите корректный номер телефона.');return}
   if(phone)details.phone=phone
  const result=sql.transaction(()=>{
+  if(u.id){
+   const existing=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(id,u.id) as {details:string}|undefined
+   if(!existing)return {status:409 as const,message:undefined}
+   try{if(JSON.parse(existing.details).visitStatus)return {status:409 as const,message:'Посещение уже отмечено; завершённую запись нельзя перенести или отменить.'}}
+   catch{return {status:409 as const,message:'Не удалось проверить состояние записи.'}}
+  }
   const rows=visits(id)
   const employee=team(id).find(e=>e.id===details.staff)
   const u={...details,branch:employee?.branch??0}
