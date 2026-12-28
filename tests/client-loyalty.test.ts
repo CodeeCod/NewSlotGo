@@ -97,6 +97,15 @@ test('loyalty points, levels, discounts, promos and issued entitlements stay wit
  const details=JSON.parse((sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(account,bookingId) as {details:string}).details)
  assert.equal(details.promo.code,'BOOK10')
  assert.equal(details.promo.discountValue,Math.floor(bookingInfo.services[0].price*0.1))
+ const quote=await api('/api/book/'+slug+'/loyalty/quote','POST',{phone:'+79990001122'})
+ assert.equal(quote.status,200)
+ assert.equal(((await quote.json() as any).discount.discountPercent),15)
+ const personalBooking=await api('/api/book/'+slug,'POST',{day,staff:staffId,service:0,start:720,name:'Клиент с персональной скидкой',phone:'+79990001122',branch:0},undefined,{'Idempotency-Key':'loyalty-personal-booking-0001'})
+ assert.equal(personalBooking.status,201)
+ const personalId=(await personalBooking.json() as {id:number}).id
+ const personalDetails=JSON.parse((sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(account,personalId) as {details:string}).details)
+ assert.equal(personalDetails.loyaltyDiscount.discountPercent,15)
+
 
  const issued=await api('/api/private/loyalty/entitlements','POST',{clientId:client,type:'subscription',title:'5 посещений',code:'PASS-0001',totalUses:5,discountPercent:0},owner.token)
  assert.equal(issued.status,201)
