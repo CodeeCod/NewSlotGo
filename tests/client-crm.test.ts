@@ -71,6 +71,15 @@ test('client profiles and append-only booking history are isolated by organizati
  assert.equal(clients.length,1)
  assert.equal(clients[0].phone,'+79991234567')
  assert.equal(clients[0].interactions,1)
+ const phoneSearch=await api('/api/private/clients?q=999123&page=1&pageSize=1','GET',undefined,first.token)
+ const phoneSearchPage=await phoneSearch.json() as {items:Array<{id:number}>,total:number,pageSize:number}
+ assert.equal(phoneSearchPage.total,1);assert.equal(phoneSearchPage.pageSize,1)
+ const branchFilters=await api('/api/private/clients?branch=0&staff='+staffA,'GET',undefined,first.token)
+ const branchPage=await branchFilters.json() as {items:Array<{id:number}>,total:number}
+ assert.equal(branchPage.total,1);assert.equal(branchPage.items[0].id,clients[0].id)
+ const timelinePage=await api('/api/private/clients/'+clients[0].id+'/timeline?page=1&pageSize=2','GET',undefined,first.token)
+ const timeline=await timelinePage.json() as {items:Array<{kind:string}>,total:number,page:number,pages:number}
+ assert.equal(timeline.items.length,2);assert.ok(timeline.total>=2);assert.equal(timeline.page,1)
  const detail=await api('/api/private/clients/'+clients[0].id,'GET',undefined,first.token)
  assert.equal(detail.status,200)
  const history=await detail.json() as {client:{phone:string};events:Array<{type:string,appointmentId:number|null}>;appointments:Array<{id:number}>}
