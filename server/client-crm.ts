@@ -2,7 +2,8 @@ import type {Express} from 'express'
 import {normalizePhone} from '../shared/phone'
 import {sql} from './storage'
 import {hasOption} from './plans'
-import {getClientCrmSettings,setClientSmsVerification} from './client-otp'\nimport {listClientInteractions} from './client-interactions'
+import {getClientCrmSettings,setClientSmsVerification} from './client-otp'
+import {listClientInteractions} from './client-interactions'
 
 type ClientEventType='booking_created'|'booking_updated'|'booking_cancelled'|'legacy_import'|'note_updated'
 sql.exec(`
