@@ -20,8 +20,8 @@ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
 const address=server.address()
 assert.ok(address&&typeof address!=='string')
 const base='http://127.0.0.1:'+address.port
-async function api(path:string,method='GET',body?:unknown,token?:string){
- return fetch(base+path,{method,headers:{...(body===undefined?{}:{'content-type':'application/json'}),...(token?{'X-Slot':token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})})
+async function api(path:string,method='GET',body?:unknown,token?:string,extraHeaders:Record<string,string>={}){
+ return fetch(base+path,{method,headers:{...(body===undefined?{}:{'content-type':'application/json'}),...(token?{'X-Slot':token}:{}),...extraHeaders},...(body===undefined?{}:{body:JSON.stringify(body)})})
 }
 after(async()=>{
  await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()))
@@ -89,12 +89,14 @@ test('loyalty points, levels, discounts, promos and issued entitlements stay wit
  const bookingDay=new Date();bookingDay.setUTCDate(bookingDay.getUTCDate()+21)
  while([0,6].includes(bookingDay.getUTCDay()))bookingDay.setUTCDate(bookingDay.getUTCDate()+1)
  const day=bookingDay.toISOString().slice(0,10)
- const booking=await api('/api/book/'+slug,'POST',{day,staff:staffId,service:0,start:600,name:'Клиент с промокодом',phone:'+79990002233',branch:0,promoCode:'BOOK10'},undefined)
+ const publicInfo=await api('/api/book/'+slug)
+ const bookingInfo=await publicInfo.json() as {services:Array<{price:number}>}
+ const booking=await api('/api/book/'+slug,'POST',{day,staff:staffId,service:0,start:600,name:'Клиент с промокодом',phone:'+79990002233',branch:0,promoCode:'BOOK10'},undefined,{'Idempotency-Key':'loyalty-booking-idempotency-0001'})
  assert.equal(booking.status,201)
  const bookingId=(await booking.json() as {id:number}).id
  const details=JSON.parse((sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(account,bookingId) as {details:string}).details)
  assert.equal(details.promo.code,'BOOK10')
- assert.equal(details.promo.discountValue,Math.floor(1000*0.1))
+ assert.equal(details.promo.discountValue,Math.floor(bookingInfo.services[0].price*0.1))
 
  const issued=await api('/api/private/loyalty/entitlements','POST',{clientId:client,type:'subscription',title:'5 посещений',code:'PASS-0001',totalUses:5,discountPercent:0},owner.token)
  assert.equal(issued.status,201)
