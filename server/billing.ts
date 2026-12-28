@@ -95,15 +95,19 @@ export function processDueSubscriptions(now=Date.now()){
  return {charged,debts,downgraded,processed:accounts.length}
 }
 export function credit(account:number,amountKop:number,actor:string,now=Date.now()){
+ if(!Number.isSafeInteger(account)||account<=0)throw new Error('Некорректный аккаунт для пополнения.')
+ if(!Number.isSafeInteger(amountKop)||amountKop<=0)throw new Error('Сумма пополнения должна быть положительным целым числом копеек.')
  ensureWallet(account,now)
- return sql.transaction(()=>{
-  const wallet=sql.prepare('SELECT balance_kop,debt_kop FROM billing_wallets WHERE account=?').get(account) as any
+ sql.transaction(()=>{
+  const wallet=sql.prepare('SELECT balance_kop,debt_kop FROM billing_wallets WHERE account=?').get(account) as {balance_kop:number,debt_kop:number}|undefined
+  if(!wallet)throw new Error('Балансовый счёт организации не найден.')
   const debtPayment=Math.min(wallet.debt_kop,amountKop),balanceCredit=amountKop-debtPayment
   sql.prepare('UPDATE billing_wallets SET balance_kop=balance_kop+?,debt_kop=debt_kop-?,updated_at=? WHERE account=?').run(balanceCredit,debtPayment,now,account)
   sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,actor,created_at) VALUES(?,?,'topup',?,?,?)").run(account,amountKop,'Ручное пополнение баланса',actor,now)
   if(debtPayment)sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,actor,created_at) VALUES(?,?,'debt_payment',?,?,?)").run(account,-debtPayment,'Погашение задолженности',actor,now)
-  return billingSummary(account)
  }).immediate()
+ // Read the committed wallet only after the transaction has completed.
+ return billingSummary(account,now)
 }
 
 export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
