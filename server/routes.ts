@@ -10,6 +10,7 @@ import {registerGreenSmsRoutes} from './greensms'
 import {registerMaxRoutes} from './max'
 import {registerGreenSmsAdvancedAnalyticsRoutes} from './greensms-advanced-analytics'
 import {registerGreenSmsFinancialRoutes} from './greensms-financial'
+import {registerSmsProviderSettingsRoutes} from './sms-provider-settings'
 import {audit} from './admin'
 import {registerYooKassaWebhookRoutes} from './yookassa'
 const input=z.object({id:z.number().int().nonnegative(),biz:z.number().int().min(0).max(profiles.length-1),staff:z.number().int().min(0).max(3),service:z.number().int().min(0).max(3),start:z.number().int().min(540).max(1170).multipleOf(30),day:z.string().date(),name:z.string().trim().min(1).max(48),phone:z.string().max(22),cancel:z.boolean()})
@@ -19,6 +20,7 @@ export async function registerRoutes(server:Server,app:Express){
  registerYooKassaWebhookRoutes(app)
  registerMaxRoutes(app,audit)
  registerGreenSmsRoutes(app,audit)
+ registerSmsProviderSettingsRoutes(app,audit)
  registerGreenSmsAdvancedAnalyticsRoutes(app)
  registerGreenSmsFinancialRoutes(app)
  pushRoutes(app)
