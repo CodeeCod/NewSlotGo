@@ -133,7 +133,7 @@ export function registerClientCrmRoutes(app:Express){
   const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.tags
   if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
   if(!Array.isArray(raw)||raw.length>10||raw.some((v:unknown)=>typeof v!=='string')){res.status(400).send('Укажите не более 10 меток.');return}
-  const names=[...new Set(raw.map((v:string)=>v.trim().replace(/\s+/g,' ')).filter(Boolean).map((v:string)=>v.slice(0,24).toLocaleLowerCase('ru-RU')))]
+  const names=Array.from(new Set(raw.map((v:string)=>v.trim().replace(/\s+/g,' ')).filter(Boolean).map((v:string)=>v.slice(0,24).toLocaleLowerCase('ru-RU'))))
   if(names.some((v:string)=>v.length<1||/[<>\u0000-\u001f]/.test(v))){res.status(400).send('Метка содержит недопустимые символы.');return}
   const save=sql.transaction(()=>{
    sql.prepare('DELETE FROM client_tag_links WHERE account=? AND client_id=?').run(account,id)
