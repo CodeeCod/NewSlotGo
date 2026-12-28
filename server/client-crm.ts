@@ -84,7 +84,7 @@ export function registerClientCrmRoutes(app:Express){
  const args=[account,q,'%'+escaped+'%','%'+phone+'%',digits,'%'+digits+'%',branch,branch,staff,staff]
  const total=(sql.prepare(`SELECT COUNT(*) AS total FROM clients c WHERE ${where}`).get(...args) as {total:number}).total
  const rows=sql.prepare(`SELECT c.id,c.name,c.phone,c.notes,c.created_at AS createdAt,c.updated_at AS updatedAt,
-  (SELECT COUNT(*) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id)+(SELECT COUNT(*) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id) AS interactions,
+  (SELECT COUNT(*) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id)+(SELECT COUNT(*) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id AND i.channel<>'payment') AS interactions,
   MAX(c.updated_at,COALESCE((SELECT MAX(e.created_at) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id),0),COALESCE((SELECT MAX(i.occurred_at) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id),0)) AS lastInteraction
   FROM clients c WHERE ${where} ORDER BY lastInteraction DESC,c.name COLLATE NOCASE,c.id LIMIT ? OFFSET ?`).all(...args,pageSize,(page-1)*pageSize)
   res.json({items:rows,total,page,pageSize,pages:Math.ceil(total/pageSize)})
@@ -150,7 +150,7 @@ export function registerClientCrmRoutes(app:Express){
   const page=intParam(req.query.page,1,1,1000000),pageSize=intParam(req.query.pageSize,30,1,100)
   const channel=typeof req.query.channel==='string'?req.query.channel.slice(0,24):'',type=typeof req.query.type==='string'?req.query.type.slice(0,64):''
   const from=dayStart(req.query.from),to=dayEnd(req.query.to)
-  const clauses:string[]=['account=?','client_id=?'];const args:any[]=[account,id]
+  const clauses:string[]=['account=?','client_id=?',"channel<>'payment'"];const args:any[]=[account,id]
   if(channel){clauses.push('channel=?');args.push(channel)}
   if(type){clauses.push('event_type=?');args.push(type)}
   if(from!==null){clauses.push('occurred_at>=?');args.push(from)}
