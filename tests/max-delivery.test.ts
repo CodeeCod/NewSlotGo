@@ -20,6 +20,12 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     db.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,company TEXT)')
     db.prepare('INSERT INTO owners(id,company) VALUES(7,?)').run('Test company')
     db.exec("CREATE TABLE clients(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,phone TEXT NOT NULL,name TEXT NOT NULL DEFAULT '',UNIQUE(account,phone))")
+    db.exec(`CREATE TABLE client_interactions(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,client_id INTEGER,phone TEXT NOT NULL,event_type TEXT NOT NULL,
+      channel TEXT NOT NULL,direction TEXT NOT NULL,status TEXT NOT NULL,summary TEXT NOT NULL,provider TEXT,provider_event_id TEXT,
+      metadata TEXT NOT NULL DEFAULT '{}',occurred_at INTEGER NOT NULL,created_at INTEGER NOT NULL,
+      UNIQUE(account,channel,provider,provider_event_id)
+    )`)
     db.prepare("INSERT INTO clients(account,phone,name) VALUES(7,'+79990000000','Test client')").run()
     bots.saveBot('organization',7,'org-token','Org bot')
     let sends=0
