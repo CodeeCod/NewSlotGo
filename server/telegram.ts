@@ -8,6 +8,7 @@ import { assigned } from '../shared/model'
 import { working } from '../shared/team'
 import { hasOption } from './plans'
 import { getMessageTemplate } from './message-templates'
+import { recordClientInteraction } from './client-interactions'
 
 type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
 type TelegramUpdate = {
@@ -1067,7 +1068,7 @@ export function createTelegramClientService(
       const row = db.prepare(`SELECT * FROM telegram_notification_outbox
         WHERE due_at<=? AND next_attempt<=? ORDER BY due_at,id LIMIT 1`).get(now, now) as {
           id: number; event: TelegramEvent; account: number; appointment_id: number
-          phone: string; payload: string; attempts: number
+          phone: string; payload: string; attempts: number; dedupe_key: string
         } | undefined
       if (!row) return 'empty'
       if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id); return 'sent' }
@@ -1097,6 +1098,13 @@ export function createTelegramClientService(
       }
       try {
         await trackedSendMessage(Number(client.chat_id), appointmentText(row.account, appointment, row.event), row.event)
+        recordClientInteraction({
+          account: row.account, phone: row.phone, eventType: 'telegram_' + row.event,
+          channel: 'telegram', direction: 'outbound', status: 'accepted',
+          summary: 'Уведомление Telegram принято',
+          provider: 'telegram', providerEventId: 'telegram:' + row.dedupe_key + ':accepted',
+          occurredAt: Date.now(), metadata: { appointmentId: row.appointment_id, template: row.event },
+        })
         db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
         return 'sent'
       } catch {
