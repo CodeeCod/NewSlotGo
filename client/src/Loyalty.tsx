@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useState,type FormEvent} from 'react'
 import {Gift,Star,Ticket,Search,Plus,Check,RefreshCw} from 'lucide-react'
 import {API_BASE} from './lib/queryClient'
 
@@ -25,7 +25,7 @@ export function Loyalty({token}:{token:string}){
  async function run(fn:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await fn()}catch(err:any){setError(err.message||'Ошибка. Повторите попытку.')}finally{setBusy(false)}}
  const refresh=()=>run(load)
  const filtered=clients.filter(c=>(c.name+' '+c.phone).toLowerCase().includes(query.trim().toLowerCase()))
- async function saveSettings(event:React.FormEvent<HTMLFormElement>){event.preventDefault();await run(async()=>{await api('private/loyalty/settings',token,'PUT',{enabled:(event.currentTarget.elements.namedItem('enabled') as HTMLInputElement).checked,pointsPerVisit:Number((event.currentTarget.elements.namedItem('points') as HTMLInputElement).value)});await load();setNotice('Настройки программы сохранены.')})}
+ async function saveSettings(event:FormEvent<HTMLFormElement>){event.preventDefault();await run(async()=>{await api('private/loyalty/settings',token,'PUT',{enabled:(event.currentTarget.elements.namedItem('enabled') as HTMLInputElement).checked,pointsPerVisit:Number((event.currentTarget.elements.namedItem('points') as HTMLInputElement).value)});await load();setNotice('Настройки программы сохранены.')})}
  async function adjustPoints(event:React.FormEvent<HTMLFormElement>){event.preventDefault();if(!selected)return;await run(async()=>{await api('private/loyalty/clients/'+selected.id+'/points',token,'POST',{delta:Number(points),reason});await load();setSelected(clients.find(c=>c.id===selected.id)||selected);setNotice('Бонусный счёт обновлён.')})}
  async function saveDiscount(event:React.FormEvent<HTMLFormElement>){event.preventDefault();if(!selected)return;await run(async()=>{await api('private/loyalty/clients/'+selected.id+'/discount',token,'PUT',{discountPercent:Number(discount||0),note:discountNote});await load();setNotice('Персональная скидка сохранена.')})}
  async function addLevel(event:React.FormEvent<HTMLFormElement>){event.preventDefault();await run(async()=>{await api('private/loyalty/levels',token,'POST',{name:levelName,minPoints:Number(levelPoints),discountPercent:Number(levelDiscount)});setLevelName('');setLevelPoints('');setLevelDiscount('0');await load();setNotice('Уровень постоянных клиентов добавлен.')})}
