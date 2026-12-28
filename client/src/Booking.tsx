@@ -135,7 +135,7 @@ function ClientHistoryAccess({slug}:{slug:string}){
  return <section className="paper clientHistoryAccess">
   <h2>История ваших записей</h2>
   <p>Введите номер телефона, указанный при записи, и подтвердите его одноразовым SMS-кодом. Сам по себе номер не открывает историю.</p>
-  <label>Телефон<input type="tel" autoComplete="tel" value={phone} onChange={e=>{setPhone(e.target.value);setChallenge('');setCode('');setSession('');setHistory(null)}} placeholder="+7 999 000-00-00"/></label>
+  <label>Телефон<input type="tel" autoComplete="tel" value={phone} onChange={e=>{setPhone(e.target.value);setChallenge('');setCode('');setHistory(null)}} placeholder="+7 999 000-00-00"/></label>
   <button type="button" className="border wide" disabled={busy||!phone.trim()} onClick={requestCode}>{busy?'Отправка…':'Получить код доступа'}</button>
   {challenge&&<><label>Код из SMS<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\\D/g,'').slice(0,6))} placeholder="000000"/></label><button type="button" className="primary wide" disabled={busy||code.length!==6} onClick={verifyCode}>{busy?'Проверка…':'Открыть историю'}</button></>}
   {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
