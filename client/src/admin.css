@@ -324,3 +324,8 @@
 .loyaltyPage .settingsHeading{display:flex;align-items:flex-start;gap:12px}
 .loyaltyPage .settingsHeading>svg{flex:none;color:var(--blue);margin-top:3px}
 @media(max-width:700px){.loyaltyClients>button,.loyaltyPromo{align-items:flex-start;flex-direction:column}.loyaltyPage .row{align-items:flex-start;flex-wrap:wrap}}
+
+.loyaltyLedger{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.loyaltyLedger h4{margin:0 0 8px}
+.loyaltyLedger p{display:flex;justify-content:space-between;gap:12px;padding:8px 0;margin:0;border-bottom:1px solid var(--line);font-size:13px}
+.loyaltyLedger p span{min-width:0}
