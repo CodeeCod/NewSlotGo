@@ -80,9 +80,6 @@ test('client profiles and append-only booking history are isolated by organizati
  const branchFilters=await api('/api/private/clients?branch=0&staff='+staffA,'GET',undefined,first.token)
  const branchPage=await branchFilters.json() as {items:Array<{id:number}>,total:number}
  assert.equal(branchPage.total,1);assert.equal(branchPage.items[0].id,clients[0].id)
- const timelinePage=await api('/api/private/clients/'+clients[0].id+'/timeline?page=1&pageSize=2','GET',undefined,first.token)
- const timeline=await timelinePage.json() as {items:Array<{kind:string}>,total:number,page:number,pages:number}
- assert.equal(timeline.items.length,2);assert.ok(timeline.total>=2);assert.equal(timeline.page,1)
  const detail=await api('/api/private/clients/'+clients[0].id,'GET',undefined,first.token)
  assert.equal(detail.status,200)
  const history=await detail.json() as {client:{phone:string};events:Array<{type:string,appointmentId:number|null}>;appointments:Array<{id:number}>}
@@ -95,6 +92,14 @@ test('client profiles and append-only booking history are isolated by organizati
  const updatedDetail=await updated.json() as {client:{notes:string};events:Array<{type:string}>}
  assert.equal(updatedDetail.client.notes,'Предпочитает утренние часы.')
  assert.ok(updatedDetail.events.some(event=>event.type==='note_updated'))
+
+ const timelinePage1=await api('/api/private/clients/'+clients[0].id+'/timeline?page=1&pageSize=1','GET',undefined,first.token)
+ const timeline1=await timelinePage1.json() as {items:Array<{kind:string,type:string}>,total:number,page:number,pages:number}
+ assert.equal(timeline1.items.length,1);assert.equal(timeline1.total,2);assert.equal(timeline1.page,1);assert.equal(timeline1.pages,2)
+ const timelinePage2=await api('/api/private/clients/'+clients[0].id+'/timeline?page=2&pageSize=1','GET',undefined,first.token)
+ const timeline2=await timelinePage2.json() as {items:Array<{kind:string,type:string}>,total:number,page:number,pages:number}
+ assert.equal(timeline2.items.length,1);assert.equal(timeline2.total,2);assert.equal(timeline2.page,2);assert.equal(timeline2.pages,2)
+ assert.notEqual(timeline1.items[0].type,timeline2.items[0].type)
 
  const ownerCreated=await api('/api/private/visits','POST',{id:0,biz:0,staff:staffA,service:0,start:660,day,name:'Клиент CRM',phone,cancel:false},first.token)
  assert.equal(ownerCreated.status,200)
