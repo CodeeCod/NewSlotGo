@@ -55,6 +55,40 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       return {ok:true as const}
     } catch { return {ok:false as const,error:'Не удалось отключить Webhook в MAX.'} }
   }
+  function webhookInfo(scope: Scope, account: number) {
+    const bot = db.prepare('SELECT id,webhook_key FROM max_bots WHERE scope=? AND account=?').get(scope, account) as any
+    const origin = publicUrl()
+    const url = bot?.webhook_key && origin.startsWith('https://') ? origin + '/api/max/webhook/' + bot.webhook_key : ''
+    const last = bot ? db.prepare('SELECT MAX(received_at) AS stamp FROM max_webhook_events WHERE bot_id=?').get(bot.id) as any : null
+    return { url, lastEventAt: last?.stamp ? Number(last.stamp) : null }
+  }
+  async function checkSubscription(scope: Scope, account: number) {
+    const bot = db.prepare('SELECT id,token_encrypted,webhook_key FROM max_bots WHERE scope=? AND account=?').get(scope, account) as any
+    const info = webhookInfo(scope, account)
+    if (!bot?.webhook_key || !info.url) return { ok: false as const, subscribed: false, url: info.url, lastEventAt: info.lastEventAt, error: 'Webhook ещё не создан. Сохраните подключение или восстановите подписку.' }
+    try {
+      const response = await fetcher(API + '/subscriptions', {
+        method: 'GET', headers: { Authorization: decryptPlatformSecret(bot.token_encrypted), Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000),
+      })
+      let body: any = null
+      try { body = await response.json() } catch {}
+      if (!response.ok) return { ok: false as const, subscribed: false, url: info.url, lastEventAt: info.lastEventAt,
+        error: response.status === 401 ? 'MAX отклонил токен при проверке подписки.' : response.status === 429 ? 'MAX ограничил частоту запросов. Повторите позже.' : 'MAX не вернул список Webhook-подписок.' }
+      const subscriptions = Array.isArray(body?.subscriptions) ? body.subscriptions : Array.isArray(body) ? body : []
+      const found = subscriptions.find((item: any) => item?.url === info.url)
+      const expected = ['bot_started', 'bot_stopped', 'dialog_removed', 'message_created']
+      const actual = Array.isArray(found?.update_types) ? found.update_types.filter((value: unknown): value is string => typeof value === 'string') : []
+      const missing = expected.filter(value => !actual.includes(value))
+      return { ok: true as const, subscribed: !!found && missing.length === 0, url: info.url,
+        createdAt: Number.isFinite(found?.time) ? Number(found.time) : null, lastEventAt: info.lastEventAt,
+        updateTypes: actual, expectedUpdateTypes: expected, missingUpdateTypes: missing,
+        error: !found ? 'Подписка с ожидаемым URL не найдена в MAX.' : missing.length ? 'В подписке отсутствуют обязательные типы событий.' : '' }
+    } catch {
+      return { ok: false as const, subscribed: false, url: info.url, lastEventAt: info.lastEventAt,
+        error: 'Не удалось получить список подписок MAX. Проверьте сетевое подключение сервера.' }
+    }
+  }
   async function subscribe(scope: Scope, account: number) {
     const bot = db.prepare('SELECT id,token_encrypted,webhook_key,webhook_secret_encrypted FROM max_bots WHERE scope=? AND account=? AND enabled=1').get(scope, account) as any
     if (!bot) return { ok: false as const, error: 'Бот MAX не подключён или отключён.' }
@@ -237,7 +271,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       }
     }
   }
-  return { subscribe, unsubscribe, receive, drain, issueLink, queueAppointment, scheduleReminders }
+  return { subscribe, unsubscribe, webhookInfo, checkSubscription, receive, drain, issueLink, queueAppointment, scheduleReminders }
 }
 let delivery: ReturnType<typeof createMaxDelivery> | null = null
 function getDelivery() { return delivery || (delivery = createMaxDelivery()) }
@@ -268,3 +302,6 @@ export function registerMaxLinkRoute(app:Express) {
     res.json(result)
   })
 }
+
+export function getMaxWebhookInfo(scope: Scope, account: number) { return getDelivery().webhookInfo(scope, account) }
+export async function checkMaxWebhookSubscription(scope: Scope, account: number) { return getDelivery().checkSubscription(scope, account) }

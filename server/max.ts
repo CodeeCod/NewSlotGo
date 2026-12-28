@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { sql } from './storage'
-import { registerMaxDeliveryRoutes, registerMaxLinkRoute, ensureMaxWebhook, removeMaxWebhook } from './max-delivery'
+import { registerMaxDeliveryRoutes, registerMaxLinkRoute, ensureMaxWebhook, removeMaxWebhook, getMaxWebhookInfo, checkMaxWebhookSubscription } from './max-delivery'
 
 const API_BASE = 'https://platform-api2.max.ru'
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>
@@ -155,8 +155,39 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
   }).strict()
 
   app.get('/api/admin/max', (_req, res) => {
-    res.json({ enabled: service.moduleEnabled(), platformBot: service.getBot('platform', 0),
-      organizationBots: service.listOrganizationBots(), apiBase: API_BASE })
+    const platformBot = service.getBot('platform', 0)
+    const platformWebhook = getMaxWebhookInfo('platform', 0)
+    const organizationBots = service.listOrganizationBots().map(bot => ({
+      ...bot, webhookUrl: getMaxWebhookInfo('organization', bot.account).url,
+      webhookLastEventAt: getMaxWebhookInfo('organization', bot.account).lastEventAt,
+    }))
+    res.json({ enabled: service.moduleEnabled(),
+      platformBot: platformBot ? { ...platformBot, webhookUrl: platformWebhook.url, webhookLastEventAt: platformWebhook.lastEventAt } : null,
+      organizationBots, apiBase: API_BASE })
+  })
+
+  const webhookCheckInput = z.object({ scope: z.enum(['platform', 'organization']), account: z.number().int().nonnegative() }).strict()
+  app.post('/api/admin/max/webhook/check', async (req, res) => {
+    const parsed = webhookCheckInput.safeParse(req.body)
+    if (!parsed.success || (parsed.data.scope === 'platform' && parsed.data.account !== 0) ||
+      (parsed.data.scope === 'organization' && parsed.data.account <= 0)) {
+      res.status(400).json({ error: 'Укажите корректного MAX-бота для проверки Webhook.' }); return
+    }
+    const result = await checkMaxWebhookSubscription(parsed.data.scope, parsed.data.account)
+    audit('Проверена Webhook-подписка MAX', parsed.data.scope === 'platform' ? 'Центральный бот SlotGo' : 'Организация № ' + parsed.data.account)
+    res.json(result)
+  })
+  app.post('/api/admin/max/webhook/repair', async (req, res) => {
+    const parsed = webhookCheckInput.safeParse(req.body)
+    if (!parsed.success || (parsed.data.scope === 'platform' && parsed.data.account !== 0) ||
+      (parsed.data.scope === 'organization' && parsed.data.account <= 0)) {
+      res.status(400).json({ error: 'Укажите корректного MAX-бота для восстановления Webhook.' }); return
+    }
+    const subscribed = await ensureMaxWebhook(parsed.data.scope, parsed.data.account)
+    if (!subscribed.ok) { res.status(502).json({ ok: false, webhook: subscribed, subscription: null }); return }
+    const subscription = await checkMaxWebhookSubscription(parsed.data.scope, parsed.data.account)
+    audit('Восстановлена Webhook-подписка MAX', parsed.data.scope === 'platform' ? 'Центральный бот SlotGo' : 'Организация № ' + parsed.data.account)
+    res.json({ ok: true, webhook: subscribed, subscription })
   })
 
   app.post('/api/admin/max/module', async (req, res) => {
