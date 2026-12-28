@@ -71,6 +71,7 @@ test('YooKassa creates idempotent payments and verifies webhook before one-time 
  assert.equal(local.idempotence_key,sentIdempotenceKey)
  assert.equal(local.yookassa_id,'pay-1')
  assert.equal(local.amount_kop,12500)
+ assert.equal(billingSummary(1).balanceKop,0)
  sql.prepare('UPDATE yookassa_settings SET enabled=0 WHERE id=1').run()
  remote['pay-1'].status='succeeded'
  const webhookUrl=root+'/api/webhooks/yookassa'
@@ -87,6 +88,12 @@ test('YooKassa creates idempotent payments and verifies webhook before one-time 
  remote['pay-2']={id:'pay-2',status:'succeeded',amount:{value:'124.99',currency:'RUB'},metadata:{slotgo_payment_id:'local-2',slotgo_account_id:'1'}}
  const invalid=await send('pay-2')
  assert.equal(invalid.status,503)
+ assert.equal(billingSummary(1).balanceKop,12500)
+ const nowMetadata=Date.now()
+ sql.prepare("INSERT INTO yookassa_payments(id,account,amount_kop,currency,idempotence_key,yookassa_id,status,description,created_at,updated_at) VALUES('local-3',1,12500,'RUB','idem-3','pay-3','pending','Invalid metadata',?,?)").run(nowMetadata,nowMetadata)
+ remote['pay-3']={id:'pay-3',status:'succeeded',amount:{value:'125.00',currency:'RUB'},metadata:{slotgo_payment_id:'local-3',slotgo_account_id:'2'}}
+ const invalidMetadata=await send('pay-3')
+ assert.equal(invalidMetadata.status,503)
  assert.equal(billingSummary(1).balanceKop,12500)
  const payment=sql.prepare('SELECT status,credited_at FROM yookassa_payments WHERE id=?').get(created.id) as {status:string,credited_at:number}
  assert.equal(payment.status,'succeeded')
