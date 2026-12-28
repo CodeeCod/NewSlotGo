@@ -9,8 +9,8 @@ const directory=await mkdtemp(join(tmpdir(),'newslotgo-client-tags-'))
 process.env.SLOTGO_DB=join(directory,'clients.sqlite');process.env.NODE_ENV='test'
 const {registerRoutes}=await import('../server/routes')
 const {sql}=await import('../server/storage')
+const {recordClientInteraction}=await import('../server/client-interactions')
 import {registerVerifiedOwner} from './verified-owner'
-import {recordClientInteraction} from '../server/client-interactions'
 const app=express();app.use(express.json());const server=createServer(app);await registerRoutes(server,app)
 await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
 const address=server.address();assert.ok(address&&typeof address!=='string')
