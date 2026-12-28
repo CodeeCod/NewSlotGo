@@ -67,6 +67,7 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     assert.deepEqual({channel:bookingNotification.channel,direction:bookingNotification.direction,status:bookingNotification.status,provider:bookingNotification.provider},
       {channel:'max',direction:'outbound',status:'accepted',provider:'max'})
     assert.equal(bookingNotification.summary, 'Уведомление MAX о создании записи принято')
+    assert.ok(!['delivered','read','opened','clicked'].includes(bookingNotification.status))
     assert.equal(JSON.stringify(outbound).includes('Test company:'), false)
     const inbound={update_type:'message_created',timestamp:1798370000000,chat_id:55,user:{user_id:55},message:{body:{text:'Привет'}}}
     assert.deepEqual(delivery.receive('hook-key','webhook-secret',inbound),{ok:true,duplicate:false})
