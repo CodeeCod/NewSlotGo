@@ -104,8 +104,9 @@ export function registerClientCrmRoutes(app:Express){
  app.put('/api/private/clients/:id/category',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.category
   if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
-  if(raw!==null&&raw!==undefined&&(typeof raw!=='string'||raw.trim().length>32||/[<>\\u0000-\\u001f]/.test(raw))){res.status(400).send('Категория должна содержать не более 32 допустимых символов.');return}
+  if(raw!==null&&raw!==undefined&&typeof raw!=='string'){res.status(400).send('Укажите название категории текстом.');return}
   const name=typeof raw==='string'?raw.trim().replace(/\\s+/g,' '):''
+  if(name.length>32||Array.from(name).some(ch=>ch==='<'||ch==='>'||ch.charCodeAt(0)<32)){res.status(400).send('Категория должна содержать не более 32 допустимых символов.');return}
   const save=sql.transaction(()=>{
    sql.prepare('DELETE FROM client_category_links WHERE account=? AND client_id=?').run(account,id)
    if(name){
