@@ -29,7 +29,7 @@ export function MaxAdminSettings({token}:{token:string}){
    {result&&<div className="maxWebhookDetails">
     {result.createdAt&&<small>Подписка создана в MAX: {stamp(result.createdAt)}</small>}
     {result.updateTypes&&<small>Типы событий: {result.updateTypes.join(', ')||'не указаны'}</small>}
-    {result.missingUpdateTypes?.length>0&&<small>Не хватает событий: {result.missingUpdateTypes.join(', ')}</small>}
+    {result.missingUpdateTypes && result.missingUpdateTypes.length > 0 && <small>Не хватает событий: {result.missingUpdateTypes.join(', ')}</small>}
     {result.error&&<small className="maxWebhookError">{result.error}</small>}
    </div>}
    <div className="maxActions"><button type="button" className="border" disabled={busy} onClick={()=>checkWebhook(scope,account)}><RefreshCw/>Проверить подписку</button><button type="button" className="primary" disabled={busy} onClick={()=>repairWebhook(scope,account)}><ShieldCheck/>Восстановить Webhook</button></div>
