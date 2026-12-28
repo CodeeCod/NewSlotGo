@@ -40,6 +40,7 @@ export function upsertClient(account:number,name:string,rawPhone:string,appointm
    updated_at=excluded.updated_at`).run(account,phone,name.trim(),now,now)
  const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(account,phone) as {id:number}|undefined
  if(!client)return null
+ sql.prepare('UPDATE client_interactions SET client_id=? WHERE account=? AND phone=? AND client_id IS NULL').run(client.id,account,phone)
  sql.prepare('INSERT INTO client_events(account,client_id,appointment_id,type,payload,created_at) VALUES(?,?,?,?,?,?)')
   .run(account,client.id,appointmentId,type,JSON.stringify(payload),now)
  return client.id
