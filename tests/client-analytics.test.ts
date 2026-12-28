@@ -73,6 +73,7 @@ test('customer analytics calculates repeat visits, retention, LTV, lost customer
  assert.equal(data.totals.completedVisits,2)
  assert.equal(data.totals.activeClients,1)
  assert.equal(data.totals.repeatClients,1)
+ assert.equal(data.totals.repeatVisits,1)
  assert.equal(data.totals.returningClients,1)
  assert.equal(data.totals.previousClients,1)
  assert.equal(data.totals.retentionRate,100)
