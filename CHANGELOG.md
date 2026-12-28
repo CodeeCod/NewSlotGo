@@ -1,6 +1,6 @@
 ## 2026-12-28 — CRM: подтверждённые статусы доставки по каналам
 
-- GreenSMS: SMS callback и polling обрабатывают provider-confirmed delivered, failed и read; после delivered выполняется более редкий polling для отдельного receipt прочтения в ограниченном окне.
+- GreenSMS: SMS callback и polling обрабатывают provider-confirmed delivered, failed и read; код 34 (истёк срок запроса статуса) остаётся unknown, а не ошибочно считается недоставкой; после delivered выполняется более редкий polling для отдельного receipt прочтения в ограниченном окне.
 - Запоздавшие статусы не могут понизить уже подтверждённый результат; delivered может перейти только в подтверждённый read.
 - Haskimail: opened, clicked и complained отражаются отдельными статусами; открытие описывается как событие трекинга, а жалоба на спам не маскируется под недоставку.
 - SMTP, MAX, Telegram и Push не получают статусы delivered/read без соответствующего подтверждения провайдера.
