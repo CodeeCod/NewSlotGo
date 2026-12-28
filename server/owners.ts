@@ -35,7 +35,7 @@ type AnalyticsSource={sourceType:'direct'|'organization'|'branch'|'staff'|'campa
 function analyticsSource(account:number,raw:any):AnalyticsSource{
  const type=raw?.sourceType??(raw?.sg_campaign!==undefined||raw?.campaignId!==undefined?'campaign':raw?.sg_source==='qr'?raw?.sg_qr:raw?.staff!==undefined?'staff':raw?.branch!==undefined?'branch':'direct')
  if(type==='campaign'){
-  const id=Number(raw?.campaignId??raw?.sg_campaign)
+  const id=Number(raw?.campaignId??raw?.sg_campaign??raw?.sourceId)
   if(Number.isSafeInteger(id)&&id>0&&sql.prepare('SELECT 1 FROM marketing_campaigns WHERE account=? AND id=? AND active=1').get(account,id))return {sourceType:'campaign',sourceId:id,branch:null,staff:null}
  }
  if(type==='organization')return {sourceType:'organization',sourceId:0,branch:null,staff:null}
