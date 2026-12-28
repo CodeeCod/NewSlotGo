@@ -103,7 +103,7 @@ function exportRows(account:number){
  return [columns,...rows.map(c=>{let p:any={};try{p=JSON.parse(c.preferences||'{}')}catch{}return[c.name,c.phone,c.notes,c.category||'',c.tags||'',p.preferredTime||'any',(p.preferredDays||[]).join(';'),(p.preferredServices||[]).join(';'),p.preferredStaff||'']})]
 }
 function csvCell(v:string){const safe=/^[=+@-]/.test(v)?"'"+v:v;return '"'+safe.replace(/"/g,'""')+'"'}
-function saveClient(account:number,v:Row){
+function saveClient(account:number,v:ImportRow){
  const now=Date.now();sql.prepare('INSERT INTO clients(account,phone,name,notes,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(account,v.phone,v.name,v.notes,now,now)
  const c=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(account,v.phone) as {id:number}
  if(v.category){sql.prepare('INSERT INTO client_categories(account,name,created_at) VALUES(?,?,?) ON CONFLICT(account,name) DO NOTHING').run(account,v.category,now);const x=sql.prepare('SELECT id FROM client_categories WHERE account=? AND name=?').get(account,v.category) as {id:number};sql.prepare('INSERT INTO client_category_links(account,client_id,category_id,created_at) VALUES(?,?,?,?)').run(account,c.id,x.id,now)}
