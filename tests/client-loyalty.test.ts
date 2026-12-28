@@ -74,6 +74,28 @@ test('loyalty points, levels, discounts, promos and issued entitlements stay wit
  const redemption=redeemPromoForBooking(account,promoRow!,client,992,1000)
  assert.equal(redemption.discountValue,150)
  assert.equal(previewPromoForBooking(account,'WELCOME15','+79990001122'),null)
+ const autoPass=await api('/api/private/loyalty/entitlements','POST',{clientId:client,type:'subscription',title:'2 посещения',code:'PASS-AUTO',totalUses:2,discountPercent:0},owner.token)
+ assert.equal(autoPass.status,201)
+ const autoId=(await autoPass.json() as {id:number}).id
+ awardCompletedVisit(account,client,993)
+ let autoRows=await api('/api/private/loyalty/entitlements','GET',undefined,owner.token)
+ let autoItems=(await autoRows.json() as any).items as any[]
+ assert.equal(autoItems.find((item:any)=>item.id===autoId).remainingUses,1)
+ const bookingPromo=await api('/api/private/loyalty/promos','POST',{code:'BOOK10',kind:'percent',value:10,maxUses:2,active:true},owner.token)
+ assert.equal(bookingPromo.status,201)
+ const staffResponse=await api('/api/private/team','POST',{id:0,name:'Мастер лояльности',role:'Мастер',days:[0,1,2,3,4,5,6],from:540,to:1200,active:true},owner.token)
+ assert.equal(staffResponse.status,200)
+ const staffId=((await staffResponse.json() as any[]).find((item:any)=>item.name==='Мастер лояльности')).id
+ const bookingDay=new Date();bookingDay.setUTCDate(bookingDay.getUTCDate()+21)
+ while([0,6].includes(bookingDay.getUTCDay()))bookingDay.setUTCDate(bookingDay.getUTCDate()+1)
+ const day=bookingDay.toISOString().slice(0,10)
+ const booking=await api('/api/book/'+slug,'POST',{day,staff:staffId,service:0,start:600,name:'Клиент с промокодом',phone:'+79990002233',branch:0,promoCode:'BOOK10'},undefined)
+ assert.equal(booking.status,201)
+ const bookingId=(await booking.json() as {id:number}).id
+ const details=JSON.parse((sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(account,bookingId) as {details:string}).details)
+ assert.equal(details.promo.code,'BOOK10')
+ assert.equal(details.promo.discountValue,Math.floor(1000*0.1))
+
  const issued=await api('/api/private/loyalty/entitlements','POST',{clientId:client,type:'subscription',title:'5 посещений',code:'PASS-0001',totalUses:5,discountPercent:0},owner.token)
  assert.equal(issued.status,201)
  const {id}=await issued.json() as {id:number}
