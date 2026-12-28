@@ -112,7 +112,7 @@ export function registerClientCrmRoutes(app:Express){
  app.post('/api/private/client-segments',(req,res)=>{
   const account=Number(res.locals.id),name=typeof req.body?.name==='string'?req.body.name.trim():'' ,raw=req.body?.filters||{}
   if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
-  if(!name||name.length>50||name.split('').some(ch=>ch.charCodeAt(0)<32)){res.status(400).send('Название сегмента должно содержать от 1 до 50 символов.');return}
+  if(!name||name.length>50||name.split('').some((ch:string)=>ch.charCodeAt(0)<32)){res.status(400).send('Название сегмента должно содержать от 1 до 50 символов.');return}
   if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).some(key=>!['q','branch','staff','category','tag'].includes(key))){res.status(400).send('Проверьте фильтры сегмента.');return}
   const filters={q:typeof raw.q==='string'?raw.q.trim().slice(0,80):'',branch:raw.branch==null||raw.branch===''?null:intParam(raw.branch,-1,0,1000000),staff:raw.staff==null||raw.staff===''?null:intParam(raw.staff,-1,0,1000000),category:raw.category==null||raw.category===''?null:intParam(raw.category,-1,1,1000000),tag:typeof raw.tag==='string'?raw.tag.trim().slice(0,24):''}
   if(filters.branch===-1||filters.staff===-1||filters.category===-1){res.status(400).send('Проверьте числовые фильтры сегмента.');return}
