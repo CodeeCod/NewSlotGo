@@ -107,7 +107,7 @@ function QrAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from:string,to:
   <p>Сканирование QR учитывается как открытие специальной QR-ссылки, а переходы и действия — как уникальные сессии браузера для каждого источника. SlotGo не использует IP-адрес для идентификации клиента и не записывает имя или телефон в аналитические события. Повторная отправка одной записи не увеличивает счётчик созданных записей.</p>
  </div>
 }
-export function Report({a}:{a:Account}){
+export function Report({a,crmEnabled=false}:{a:Account,crmEnabled?:boolean}){
  const [from,F]=useState(today),[to,T]=useState(shift(today(),6)),[branch,B]=useState(-1),[staff,S]=useState(''),[service,V]=useState(''),[data,set]=useState<ReportData>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0),[tab,setTab]=useState<'bookings'|'qr'|'clients'>('bookings')
  useEffect(()=>{
   let live=true;set(undefined);fail('')
@@ -136,7 +136,7 @@ export function Report({a}:{a:Account}){
  }
  const totals=data?.totals
  return <section className="workPanel"><div className="row"><h1>Статистика и отчёты</h1><div className="row"><button className="border" disabled={busy} onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button>{tab==='bookings'&&<button className="primary" disabled={!data} onClick={exportCsv}>Скачать CSV для Excel</button>}</div></div>
- <div className="toggle"><button className={tab==='bookings'?'on':''} onClick={()=>setTab('bookings')}>Записи</button><button className={tab==='qr'?'on':''} onClick={()=>setTab('qr')}>QR-коды и источники</button><button className={tab==='clients'?'on':''} onClick={()=>setTab('clients')}>Клиенты и маркетинг</button></div>
+ <div className="toggle"><button className={tab==='bookings'?'on':''} onClick={()=>setTab('bookings')}>Записи</button><button className={tab==='qr'?'on':''} onClick={()=>setTab('qr')}>QR-коды и источники</button>{crmEnabled&&<button className={tab==='clients'?'on':''} onClick={()=>setTab('clients')}>Клиенты и маркетинг</button>}</div>
  <div className="reportFilter"><label>С<input type="date" value={from} onChange={e=>F(e.target.value)}/></label><label>По<input type="date" value={to} onChange={e=>T(e.target.value)}/></label>
  <label>Филиал<select value={branch} onChange={e=>B(+e.target.value)}><option value={-1}>Все филиалы</option>{a.branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
  <label>Сотрудник<select value={staff} onChange={e=>S(e.target.value)}><option value="">Все сотрудники</option>{a.team.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
@@ -290,7 +290,7 @@ export function ClientAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from
    <div className="workCard"><h2>Маркетинговые кампании</h2><p>Создайте отдельную ссылку для каждой рекламной кампании. Созданные по ней записи будут связаны с кампанией.</p><div className="row"><input aria-label="Название кампании" placeholder="Например, Реклама ВКонтакте — декабрь" maxLength={80} value={campaignName} onChange={e=>setCampaignName(e.target.value)}/><button className="primary" type="button" disabled={!campaignName.trim()||campaignBusy} onClick={addCampaign}>{campaignBusy?'Создание…':'Создать кампанию'}</button></div>{campaignError&&<p role="alert">{campaignError}</p>}{campaigns.length?campaigns.map(item=>{const url=bookingSlug?window.location.origin+'/book/'+bookingSlug+'?sg_campaign='+item.id:'';return <div className="loadLine" key={item.id}><div><b>{item.name}</b><small>{item.active?'Активна':'Отключена'}</small>{url?<input aria-label={'Ссылка кампании '+item.name} readOnly value={url}/>:<small>Включите публичную онлайн-запись, чтобы получить ссылку.</small>}</div><div className="row">{url&&<button className="border" type="button" onClick={()=>void navigator.clipboard?.writeText(url)}>Копировать ссылку</button>}<button className="border" type="button" onClick={()=>toggleCampaign(item)}>{item.active?'Отключить':'Включить'}</button></div></div>}):<p>Кампании ещё не созданы.</p>}</div>
    <div className="workCard"><h2>Эффективность маркетинговых источников</h2>
     {data.marketing.length?data.marketing.map(row=><div className="loadLine" key={row.sourceType+':'+row.sourceId}><div><b>{row.name}</b><small>{row.views} переходов · {row.starts} начали запись · конверсия {row.bookingConversion}%</small></div><span>{row.bookings} записей · {row.completed} завершено ({row.completionRate}%)</span><b>{money(row.amount)}</b></div>):<p>Нет данных об источниках привлечения за выбранный период.</p>}
-    <small>Эффективность оценивается по атрибуции публичной записи: переходы, начало оформления, созданные записи и завершённые посещения. Сейчас доступны источники: прямая ссылка, QR организации, филиалы и сотрудники.</small>
+    <small>Эффективность оценивается по атрибуции публичной записи: переходы, начало оформления, созданные записи и завершённые посещения. Доступны прямая ссылка, QR организации, филиалы, сотрудники и именованные кампании.</small>
    </div>
    <p>Суммы основаны на сохранённой цене услуги (или фактической сумме, если она зафиксирована в записи). Это оценка стоимости оказанных услуг, а не сведения об оплатах или кассовой выручке. SlotGo не принимает платежи клиентов организаций. Для аналитики используется карточка клиента; email не требуется.</p>
   </>}
