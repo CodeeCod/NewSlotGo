@@ -11,7 +11,7 @@ type TimelineItem={id:number,kind:'interaction'|'event',type:string,channel:stri
 const date=(value:number)=>new Date(value).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'})
 const channelName=(channel:string)=>({booking:'Запись',sms:'SMS',email:'Email',max:'MAX',telegram:'Telegram',push:'Push',system:'Система'} as Record<string,string>)[channel]||channel
 const statusName=(status:string)=>({created:'Создано',queued:'В очереди',accepted:'Принято провайдером',delivered:'Доставлено',read:'Прочитано',opened:'Открытие зафиксировано',clicked:'Переход по ссылке',complained:'Жалоба на спам',failed:'Ошибка',cancelled:'Отменено',unknown:'Статус неизвестен',completed:'Завершено'} as Record<string,string>)[status]||status
-const eventName=(type:string)=>({booking_created:'Запись создана',booking_updated:'Запись изменена',booking_cancelled:'Запись отменена',legacy_import:'История перенесена',note_updated:'Заметка обновлена'} as Record<string,string>)[type]||type
+const eventName=(type:string)=>({booking_created:'Запись создана',booking_updated:'Запись изменена',booking_cancelled:'Запись отменена',legacy_import:'История перенесена',note_updated:'Заметка обновлена',client_imported:'Клиент импортирован'} as Record<string,string>)[type]||type
 const visitStatusName=(status?:string|null)=>({arrived:'Клиент пришёл',no_show:'Неявка',completed:'Услуга завершена'} as Record<string,string>)[status||'']||'Ожидает посещения'
 async function api<T>(path:string,token:string,body?:unknown,method?:'GET'|'PUT'|'POST'|'DELETE'):Promise<T>{
  const requestMethod=method||(body?'PUT':'GET')
