@@ -4,9 +4,9 @@ import { normalizePhone } from '../shared/phone'
 
 export type ClientInteractionChannel = 'booking' | 'sms' | 'email' | 'max' | 'telegram' | 'push' | 'payment' | 'system'
 export type ClientInteractionDirection = 'inbound' | 'outbound' | 'internal'
-export type ClientInteractionStatus = 'created' | 'queued' | 'accepted' | 'delivered' | 'read' | 'failed' | 'cancelled' | 'unknown' | 'completed'
+export type ClientInteractionStatus = 'created' | 'queued' | 'accepted' | 'delivered' | 'read' | 'opened' | 'clicked' | 'complained' | 'failed' | 'cancelled' | 'unknown' | 'completed'
 
-sql.exec(`
+const clientInteractionsTableSql = `
   CREATE TABLE IF NOT EXISTS client_interactions(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     account INTEGER NOT NULL,
@@ -15,7 +15,7 @@ sql.exec(`
     event_type TEXT NOT NULL,
     channel TEXT NOT NULL CHECK(channel IN ('booking','sms','email','max','telegram','push','payment','system')),
     direction TEXT NOT NULL CHECK(direction IN ('inbound','outbound','internal')),
-    status TEXT NOT NULL CHECK(status IN ('created','queued','accepted','delivered','read','failed','cancelled','unknown','completed')),
+    status TEXT NOT NULL CHECK(status IN ('created','queued','accepted','delivered','read','opened','clicked','complained','failed','cancelled','unknown','completed')),
     summary TEXT NOT NULL,
     provider TEXT,
     provider_event_id TEXT,
@@ -24,9 +24,23 @@ sql.exec(`
     created_at INTEGER NOT NULL,
     UNIQUE(account,channel,provider,provider_event_id)
   );
-  CREATE INDEX IF NOT EXISTS client_interactions_client_idx ON client_interactions(account,client_id,occurred_at DESC,id DESC);
-  CREATE INDEX IF NOT EXISTS client_interactions_phone_idx ON client_interactions(account,phone,occurred_at DESC);
-`)
+`
+sql.exec(clientInteractionsTableSql)
+const existingInteractionSchema = (sql.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='client_interactions'").get() as {sql:string}|undefined)?.sql || ''
+if (!["'opened'","'clicked'","'complained'"].every(status => existingInteractionSchema.includes(status))) {
+  sql.transaction(() => {
+    sql.exec('DROP INDEX IF EXISTS client_interactions_client_idx; DROP INDEX IF EXISTS client_interactions_phone_idx;')
+    sql.exec('ALTER TABLE client_interactions RENAME TO client_interactions_status_v1')
+    sql.exec(clientInteractionsTableSql)
+    sql.exec(`INSERT INTO client_interactions(id,account,client_id,phone,event_type,channel,direction,status,summary,provider,provider_event_id,metadata,occurred_at,created_at)
+      SELECT id,account,client_id,phone,event_type,channel,direction,status,summary,provider,provider_event_id,metadata,occurred_at,created_at
+      FROM client_interactions_status_v1`)
+    sql.exec('DROP TABLE client_interactions_status_v1')
+    sql.exec('CREATE INDEX client_interactions_client_idx ON client_interactions(account,client_id,occurred_at DESC,id DESC); CREATE INDEX client_interactions_phone_idx ON client_interactions(account,phone,occurred_at DESC);')
+  }).immediate()
+} else {
+  sql.exec('CREATE INDEX IF NOT EXISTS client_interactions_client_idx ON client_interactions(account,client_id,occurred_at DESC,id DESC); CREATE INDEX IF NOT EXISTS client_interactions_phone_idx ON client_interactions(account,phone,occurred_at DESC);')
+}
 
 const allowedMetadataKeys = new Set(['appointmentId','amountMinor','currency','service','staff','branch','template','attempt','reasonCode'])
 function safeMetadata(input: Record<string, unknown> = {}) {
