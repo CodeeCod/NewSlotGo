@@ -182,7 +182,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    if(!exists){res.json({ok:true});return}
   }
   try{
-   const result=await requestClientOtp(id,parsed.data.phone,parsed.data.purpose)
+   const result=await requestClientOtp(id,parsed.data.phone,parsed.data.purpose,req.ip||'')
    res.json({ok:true,...result})
   }catch(error){
    const details=error as Error&{httpStatus?:number}
