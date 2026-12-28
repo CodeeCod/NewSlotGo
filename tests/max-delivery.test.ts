@@ -179,7 +179,8 @@ test('MAX webhook URL remains available when MAX rejects subscription registrati
     const result=await delivery.subscribe('platform',0)
     assert.equal(result.ok,false)
     const info=delivery.webhookInfo('platform',0)
-    assert.match(info.url,/^https:\/\/slotgo-test\.example\/api\/max\/webhook\/[a-f0-9]{48}$/)
+    assert.ok(info.url.startsWith('https://slotgo-test.example/api/max/webhook/'))
+    assert.match(info.url.split('/').at(-1)??'',/^[a-f0-9]{48}$/)
     const stored=db.prepare("SELECT webhook_key,webhook_secret_encrypted FROM max_bots WHERE scope='platform' AND account=0").get() as any
     assert.ok(stored.webhook_key)
     assert.ok(stored.webhook_secret_encrypted)
