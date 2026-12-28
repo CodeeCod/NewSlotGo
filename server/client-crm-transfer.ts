@@ -75,7 +75,7 @@ function objects(rows:string[][]){
  if(!rows.length)throw Error('Нет строки заголовков')
  const keys=rows[0].map(x=>{const k=x.trim().toLowerCase().replace(/[\s_-]/g,'');return aliases[k]||k})
  if(!keys.includes('name')||!keys.includes('phone'))throw Error('Нужны колонки name и phone (Имя и Телефон)')
- return rows.slice(1).filter(r=>r.some(x=>x.trim())).map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||'').trim()])))
+ return rows.slice(1).filter(r=>r.some(x=>x.trim())).map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||'').trim().replace(/^'(?=[=+\\-@])/,'')])))
 }
 function splitList(s:string){return s.split(/[;,]/).map(x=>x.trim()).filter(Boolean)}
 function validate(r:Record<string,string>):Row|null{
