@@ -56,6 +56,7 @@ test('saved CRM segments filter by tags and categories and remain tenant-scoped'
 
 test('manual calls and messages are recorded without sending and without false delivery claims',async()=>{
  const owner=await registerVerifiedOwner(base,'interactions@example.test','Client-interactions-password-2026','Владелец','Организация')
+ const other=await registerVerifiedOwner(base,'interactions-other@example.test','Client-interactions-password-2026','Другой владелец','Другая организация')
  const account=(sql.prepare('SELECT id FROM owners WHERE email=?').get('interactions@example.test') as {id:number}).id
  sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(?,'professional')").run(account)
  const pricingRow=sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}
@@ -64,6 +65,7 @@ test('manual calls and messages are recorded without sending and without false d
  const now=Date.now()
  sql.prepare('INSERT INTO clients(account,phone,name,created_at,updated_at) VALUES(?,?,?,?,?)').run(account,'+79990000002','Клиент',now,now)
  const client=(sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(account,'+79990000002') as {id:number}).id
+ assert.equal((await api('/api/private/clients/'+client+'/interactions','POST',{kind:'call',channel:'system',direction:'outbound',summary:'Чужая карточка'},other.token)).status,404)
  const call=await api('/api/private/clients/'+client+'/interactions','POST',{kind:'call',channel:'system',direction:'outbound',summary:'Согласовали дату следующего визита'},owner.token)
  assert.equal(call.status,201);assert.equal((await call.json() as any).status,'completed')
  const message=await api('/api/private/clients/'+client+'/interactions','POST',{kind:'message',channel:'sms',direction:'outbound',summary:'Вручную отметили отправку напоминания'},owner.token)
