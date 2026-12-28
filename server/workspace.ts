@@ -250,6 +250,8 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
    if(visit.day>current.lastVisit)current.lastVisit=visit.day
    lifetimeByClient.set(visit.clientId,current)
   }
+  const firstVisitByClient=new Map<number,string>()
+  for(const visit of completed.filter(inFilters)){const first=firstVisitByClient.get(visit.clientId);if(!first||visit.day<first)firstVisitByClient.set(visit.clientId,visit.day)}
   const lifetimeTotal=Array.from(lifetimeByClient.values()).reduce((sum,v)=>sum+v.amount,0)
   const cutoff=new Date(Date.parse(to+'T00:00:00Z')-lostAfterDays*86400000).toISOString().slice(0,10)
   const lost=Array.from(lifetimeByClient.entries()).filter(([,v])=>v.lastVisit<=cutoff).map(([clientId,v])=>{
@@ -294,12 +296,12 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   for(const item of attribution){
    const row=getSource(item.source_type,item.source_id);row.bookings++
    const visit=byAppointment.get(item.appointment_id)
-   if(visit?.status==='completed'){row.completed++;row.amount+=visit.amount}
+   if(visit?.status==='completed'&&visit.day>=from&&visit.day<=to&&inFilters(visit)){row.completed++;row.amount+=visit.amount}
   }
   const marketingRows=Array.from(marketing.values()).map(row=>({...row,bookingConversion:row.views?Math.round(row.bookings/row.views*1000)/10:0,completionRate:row.bookings?Math.round(row.completed/row.bookings*1000)/10:0})).sort((a,b)=>b.completed-a.completed||b.bookings-a.bookings)
   res.json({
    period:{from,to,previousFrom,previousTo,lostAfterDays},
-   totals:{completedVisits:period.length,activeClients:currentClients.size,repeatClients,repeatRate:currentClients.size?Math.round(repeatClients/currentClients.size*1000)/10:0,returningClients:returning.size,previousClients:previousClients.size,retentionRate:previousClients.size?Math.round(returning.size/previousClients.size*1000)/10:0,newClients:Array.from(currentClients).filter(id=>!lifetimeByClient.has(id)||lifetimeByClient.get(id)!.lastVisit>=from).length,amount:totalAmount,averageCheck:period.length?Math.round(totalAmount/period.length):0,lifetimeValueTotal:lifetimeTotal,lifetimeValueAverage:lifetimeByClient.size?Math.round(lifetimeTotal/lifetimeByClient.size):0,lostClients:lost.length},
+   totals:{completedVisits:period.length,activeClients:currentClients.size,repeatClients,repeatRate:currentClients.size?Math.round(repeatClients/currentClients.size*1000)/10:0,returningClients:returning.size,previousClients:previousClients.size,retentionRate:previousClients.size?Math.round(returning.size/previousClients.size*1000)/10:0,newClients:Array.from(currentClients).filter(id=>firstVisitByClient.get(id)!==undefined&&firstVisitByClient.get(id)!>=from&&firstVisitByClient.get(id)!<=to).length,amount:totalAmount,averageCheck:period.length?Math.round(totalAmount/period.length):0,lifetimeValueTotal:lifetimeTotal,lifetimeValueAverage:lifetimeByClient.size?Math.round(lifetimeTotal/lifetimeByClient.size):0,lostClients:lost.length},
    employees,lost,marketing:marketingRows
   })
  })
