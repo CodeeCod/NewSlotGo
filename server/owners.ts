@@ -242,13 +242,17 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    return {status:200 as const,response:JSON.parse(previous.response),replayed:true}
   }
   if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
+  const promo=promoCode?previewPromoForBooking(id,promoCode,u.phone):null
+  if(promoCode&&!promo)return {status:409 as const,message:'Промокод недействителен, уже использован или больше не действует.'}
   const branch=team(id).find(e=>e.id===u.staff)!.branch??0
   if(u.branch!==undefined&&u.branch!==branch)return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
   if(hasOption(id,'crm')&&getClientCrmSettings(id).smsVerificationEnabled&&!consumeClientPhoneVerification(id,u.phone,verificationToken||''))return {status:403 as const,message:'Сначала подтвердите номер телефона по SMS.'}
   const bookingSource={...source,branch,staff:u.staff}
   const appointmentId=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...bookingData,biz,branch})).lastInsertRowid)
   const clientId=upsertClient(id,bookingData.name,bookingData.phone,appointmentId,'booking_created',{day:bookingData.day,start:bookingData.start,service:bookingData.service,staff:bookingData.staff,branch})
-  if(clientId)sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...bookingData,biz,branch,clientId}),id,appointmentId)
+  const promoSnapshot=promo&&clientId?redeemPromoForBooking(id,promo,clientId,appointmentId,catalog(id,biz)[bookingData.service]?.price||0):null
+  const loyaltyDiscount=clientId?clientDiscountSnapshot(id,clientId):null
+  if(clientId)sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...bookingData,biz,branch,clientId,...(promoSnapshot?{promo:promoSnapshot}:{}),...(loyaltyDiscount?{loyaltyDiscount}:{})}),id,appointmentId)
   const response={ok:true,id:appointmentId}
   sql.prepare('INSERT INTO booking_idempotency(account,key,request_hash,response,created) VALUES(?,?,?,?,?)')
    .run(id,key,requestHash,JSON.stringify(response),Date.now())
