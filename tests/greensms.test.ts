@@ -215,7 +215,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const expiredJob=db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,
       provider_request_id,created_at,updated_at,channel
-    ) VALUES(7,'platform','79990000006','Expired status','SlotGo','created','expired-status-test',?,'accepted',1,0,?,?,?,'sms')`)
+    ) VALUES(9,'platform','79990000008','Expired status','SlotGo','created','expired-status-test',?,'accepted',1,0,?,?,?,'sms')`)
       .run(secrets.encryptPlatformSecret('platform-secret'),expiredRequestId,Date.now(),Date.now())
     assert.equal(green.processGreenSmsWebhook({type:'onSMSStatus',uuid:expiredRequestId,status:'Status request expired',status_code:34}).matched,true)
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(expiredJob.lastInsertRowid)) as any).status,'unknown')
@@ -259,7 +259,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const readPollJob=db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,
       provider_request_id,created_at,updated_at,status_checked_at,channel
-    ) VALUES(7,'platform','79990000006','Read poll','SlotGo','created','read-poll-test',?,'delivered',1,0,?,?,?,?,'sms')`)
+    ) VALUES(9,'platform','79990000009','Read poll','SlotGo','created','read-poll-test',?,'delivered',1,0,?,?,?,?,'sms')`)
       .run(secrets.encryptPlatformSecret('platform-secret'),readPollRequestId,readPollNow-10*60_000,readPollNow-10*60_000,readPollNow-6*60_000)
     globalThis.fetch=(async(input:string|URL|Request)=>{
       assert.equal(new URL(String(input)).pathname,'/sms/status')
@@ -267,7 +267,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     }) as typeof fetch
     assert.equal(await green.processGreenSmsQueue(readPollNow),'polled')
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(readPollJob.lastInsertRowid)) as any).status,'read')
-    assert.equal((db.prepare("SELECT status FROM client_interactions WHERE account=7 AND phone='+79990000006' AND provider_event_id=?").get('greensms:'+readPollRequestId+':read') as any).status,'read')
+    assert.equal((db.prepare("SELECT status FROM client_interactions WHERE account=9 AND phone='+79990000009' AND provider_event_id=?").get('greensms:'+readPollRequestId+':read') as any).status,'read')
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
       if (url.pathname === '/sms/send') {
