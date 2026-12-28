@@ -21,11 +21,12 @@ export function Clients({token}:{token:string}){
  const [page,setPage]=useState(1),[pages,setPages]=useState(1),[total,setTotal]=useState(0),[branch,setBranch]=useState(''),[staff,setStaff]=useState(''),[filterOptions,setFilterOptions]=useState<{branches:number[],staff:number[]}>({branches:[],staff:[]})
  const [timeline,setTimeline]=useState<TimelineItem[]>([]),[timelinePage,setTimelinePage]=useState(1),[timelinePages,setTimelinePages]=useState(1),[timelineTotal,setTimelineTotal]=useState(0),[timelineChannel,setTimelineChannel]=useState(''),[timelineType,setTimelineType]=useState(''),[timelineFrom,setTimelineFrom]=useState(''),[timelineTo,setTimelineTo]=useState('')
  const [smsVerificationEnabled,setSmsVerificationEnabled]=useState(false),[settingsBusy,setSettingsBusy]=useState(false)
+ const [clientTags,setClientTags]=useState<Array<{id:number,name:string}>>([]),[tagDraft,setTagDraft]=useState('')
  const [smsProviders,setSmsProviders]=useState<any>({providers:[],providerId:'greensms',override:null}),[providerOverride,setProviderOverride]=useState('')
  async function load(){setError('');try{const params=new URLSearchParams({page:String(page),pageSize:'25'});if(query)params.set('q',query);if(branch)params.set('branch',branch);if(staff)params.set('staff',staff);const [clients,settings,providers,filters]=await Promise.all([api<Page<ClientRow>>('clients?'+params.toString(),token),api<{smsVerificationEnabled:boolean}>('clients/settings',token),api<any>('sms/provider',token),api<{branches:number[],staff:number[]}>('clients/filters',token)]);setRows(clients.items);setTotal(clients.total);setPages(Math.max(1,clients.pages));setFilterOptions(filters);setSmsVerificationEnabled(settings.smsVerificationEnabled);setSmsProviders(providers);setProviderOverride(providers.override||'')}catch(e:any){setError(e.message)}}
  useEffect(()=>{void load()},[token,query,page,branch,staff])
  async function loadTimeline(id:number,nextPage=1){const params=new URLSearchParams({page:String(nextPage),pageSize:'30'});if(timelineChannel)params.set('channel',timelineChannel);if(timelineType)params.set('type',timelineType);if(timelineFrom)params.set('from',timelineFrom);if(timelineTo)params.set('to',timelineTo);const result=await api<Page<TimelineItem>>('clients/'+id+'/timeline?'+params.toString(),token);setTimeline(result.items);setTimelinePage(result.page);setTimelinePages(Math.max(1,result.pages));setTimelineTotal(result.total)}
- async function open(id:number){setBusy(true);setError('');try{const value=await api<ClientDetail>('clients/'+id,token);setSelected(value);setNotes(value.client.notes||'');await loadTimeline(id,1)}catch(e:any){setError(e.message)}finally{setBusy(false)}}
+ async function open(id:number){setBusy(true);setError('');try{const value=await api<ClientDetail>('clients/'+id,token);setSelected(value);setNotes(value.client.notes||'');const tags=await api<{items:Array<{id:number,name:string}>}>('clients/'+id+'/tags',token);setClientTags(tags.items);setTagDraft(tags.items.map(x=>x.name).join(', '));await loadTimeline(id,1)}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  useEffect(()=>{if(selected)void loadTimeline(selected.client.id,1).catch((e:any)=>setError(e.message))},[timelineChannel,timelineType,timelineFrom,timelineTo])
  async function saveVisitStatus(appointmentId:number,status:'arrived'|'no_show'|'completed'){
   if(!selected)return
@@ -34,6 +35,7 @@ export function Clients({token}:{token:string}){
   catch(e:any){setError(e.message)}
   finally{setBusy(false)}
  }
+ async function saveClientTags(){if(!selected)return;setBusy(true);setError('');try{const result=await api<{items:Array<{id:number,name:string}>}>('clients/'+selected.client.id+'/tags',token,{tags:tagDraft.split(',').map(v=>v.trim()).filter(Boolean)});setClientTags(result.items);setTagDraft(result.items.map(x=>x.name).join(', '))}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  async function saveNotes(){if(!selected)return;setBusy(true);setError('');try{await api('clients/'+selected.client.id+'/notes',token,{notes});setSelected({...selected,client:{...selected.client,notes}})}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  async function saveSmsVerification(next:boolean){setSettingsBusy(true);setError('');try{await api('clients/settings',token,{smsVerificationEnabled:next});setSmsVerificationEnabled(next)}catch(e:any){setError(e.message)}finally{setSettingsBusy(false)}}
  async function saveSmsProvider(){setSettingsBusy(true);setError('');try{const result=await api<any>('sms/provider',token,{providerId:providerOverride||null});setSmsProviders((old:any)=>({...old,...result}));setProviderOverride(result.override||'')}catch(e:any){setError(e.message)}finally{setSettingsBusy(false)}}
@@ -53,6 +55,9 @@ export function Clients({token}:{token:string}){
   {selected?<><button className="border" onClick={()=>setSelected(null)}><ArrowLeft/>К списку клиентов</button>
    <article className="settingsCard"><div className="settingsHeading"><UsersRound/><div><h2>{selected.client.name}</h2><p><Phone size={14}/> {selected.client.phone}</p></div></div>
     <p>Событий в хронологии: {timelineTotal} · Текущих записей: {selected.appointments.length}</p>
+    <label>Метки клиента (через запятую, до 10 меток)<input maxLength={260} value={tagDraft} onChange={e=>setTagDraft(e.target.value)} placeholder="Постоянный, VIP, предпочитает утро"/></label>
+    <div className="row" style={{gap:6,flexWrap:'wrap'}}>{clientTags.map(tag=><span className="badge" key={tag.id}>{tag.name}</span>)}</div>
+    <button type="button" className="border" disabled={busy} onClick={saveClientTags}>Сохранить метки</button>
     <label>Заметки организации<textarea rows={4} maxLength={4000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Предпочтения, важные детали обслуживания…"/></label>
     <button className="primary" disabled={busy} onClick={saveNotes}><Save/>Сохранить заметки</button>
    </article>
