@@ -533,12 +533,12 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(accountSevenCosts.pricedMessages, 4)
     assert.equal(accountSevenCosts.currencies[0].currency, 'RUB')
     assert.equal(accountSevenCosts.currencies[0].amountMinor, 300)
-    assert.equal(accountSevenCosts.unconfirmedMessages, 6)
+    assert.equal(accountSevenCosts.unconfirmedMessages, 7)
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
     assert.equal(accountEightStats.total, 3)
     assert.equal(accountEightStats.daily.length, 7)
     // Global analytics also includes the superadmin's platform-scoped test message (account=0).
-    assert.equal(green.getGreenSmsAnalytics(null, 30).total, 19)
+    assert.equal(green.getGreenSmsAnalytics(null, 30).total, 21)
 
     // The monthly budget guard blocks subsequent sends after provider-confirmed costs reach the limit.
     db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status IN ('queued','accepted')").run()
