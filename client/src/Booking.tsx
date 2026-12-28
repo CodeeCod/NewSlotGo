@@ -104,11 +104,11 @@ export function BookingSettings({a}:{a:Account}){
 }
 function ClientHistoryAccess({slug}:{slug:string}){
  const api='book/'+encodeURIComponent(slug)
- const [phone,setPhone]=useState(''),[challenge,setChallenge]=useState(''),[code,setCode]=useState(''),[,setSession]=useState(''),[history,setHistory]=useState<any>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('')
+ const [phone,setPhone]=useState(''),[challenge,setChallenge]=useState(''),[code,setCode]=useState(''),[history,setHistory]=useState<any>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('')
  async function requestCode(){
   const normalized=normalizePhone(phone)
   if(!normalized){setError('Укажите корректный номер телефона.');return}
-  setBusy(true);setError('');setNotice('');setHistory(null);setSession('')
+  setBusy(true);setError('');setNotice('');setHistory(null)
   try{
    const response=await fetch(API_BASE+'/api/'+api+'/otp/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:normalized,purpose:'client_history'})})
    if(!response.ok)throw new Error(await response.text())
@@ -126,7 +126,6 @@ function ClientHistoryAccess({slug}:{slug:string}){
    const response=await fetch(API_BASE+'/api/'+api+'/otp/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:normalized,purpose:'client_history',challengeId:challenge,code})})
    if(!response.ok)throw new Error(await response.text())
    const result=await response.json() as {sessionToken:string}
-   setSession(result.sessionToken)
    const data=await fetch(API_BASE+'/api/'+api+'/client/history',{headers:{Authorization:'Bearer '+result.sessionToken}})
    if(!data.ok)throw new Error(await data.text())
    setHistory(await data.json());setNotice('Телефон подтверждён. Ниже показана ваша история записей.')
