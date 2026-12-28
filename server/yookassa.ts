@@ -60,7 +60,7 @@ export function isAllowedYooKassaIp(value:string) {
 }
 function paymentRow(id:string){return sql.prepare('SELECT * FROM yookassa_payments WHERE id=?').get(id) as Payment|undefined}
 function saveStatus(id:string,status:string,yookassaId?:string|null,confirmationUrl?:string|null,errorCode?:string|null) {
- sql.prepare('UPDATE yookassa_payments SET status=CASE WHEN credited_at IS NULL THEN ? ELSE 'succeeded' END,yookassa_id=coalesce(?,yookassa_id),confirmation_url=coalesce(?,confirmation_url),error_code=CASE WHEN credited_at IS NULL THEN ? ELSE NULL END,updated_at=? WHERE id=?')
+ sql.prepare("UPDATE yookassa_payments SET status=CASE WHEN credited_at IS NULL THEN ? ELSE 'succeeded' END,yookassa_id=coalesce(?,yookassa_id),confirmation_url=coalesce(?,confirmation_url),error_code=CASE WHEN credited_at IS NULL THEN ? ELSE NULL END,updated_at=? WHERE id=?")
   .run(status,yookassaId||null,confirmationUrl||null,errorCode||null,Date.now(),id)
 }
 function mapStatus(status:string) {
