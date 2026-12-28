@@ -47,12 +47,14 @@ test('CRM phone verification is disabled by default and can be enabled per organ
 })
 
 test('booking OTP is tenant- and purpose-bound, expires, limits attempts and is one-time',async()=>{
+ sql.exec('CREATE TABLE clients(id INTEGER PRIMARY KEY,account INTEGER NOT NULL,phone TEXT NOT NULL,name TEXT NOT NULL,UNIQUE(account,phone))')
+ sql.prepare('INSERT INTO clients(id,account,phone,name) VALUES(1,77,?,?)').run('+79991234567','Клиент OTP')
  const issued=await otp.requestClientOtp(77,'8 (999) 123-45-67','booking')
  const code=codeFromMessage()
  assert.ok(issued.challengeId)
  assert.match(lastMessage,/Никому не сообщайте/)
  const timeline=sql.prepare('SELECT channel,direction,status,summary,metadata FROM client_interactions WHERE account=77 AND client_id=1').get() as {channel:string;direction:string;status:string;summary:string;metadata:string}
- assert.equal(timeline.channel,'sms');assert.equal(timeline.direction,'outbound');assert.equal(timeline.status,'accepted');assert.match(timeline.summary,/SMS-код/);assert.equal(timeline.metadata,'{}');assert.equal(JSON.stringify(timeline).includes(code),false)
+ assert.equal(timeline.channel,'sms');assert.equal(timeline.direction,'outbound');assert.equal(timeline.status,'accepted');assert.match(timeline.summary,/SMS-код/);assert.equal(timeline.metadata,'{"attempt":1}');assert.equal(JSON.stringify(timeline).includes(code),false)
  assert.throws(()=>otp.verifyClientOtp(78,'+79991234567','booking',issued.challengeId,code),/недействителен|истёк/)
  const wrong=code==='000000'?'000001':'000000'
  assert.throws(()=>otp.verifyClientOtp(77,'+79991234567','booking',issued.challengeId,wrong),/Неверный код/)
