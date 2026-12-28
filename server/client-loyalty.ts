@@ -69,6 +69,16 @@ export function registerClientLoyaltyRoutes(app:Express){
    .run(accountOf(res),Number(parsed.data.enabled),parsed.data.pointsPerVisit,now())
   res.json({ok:true})
  })
+ app.post('/api/private/loyalty/levels',(req,res)=>{
+  const account=accountOf(res)
+  const parsed=z.object({name:z.string().trim().min(2).max(40),minPoints:z.number().int().min(0).max(100000000),discountPercent:z.number().int().min(0).max(100)}).strict().safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Проверьте название, порог баллов и скидку уровня.');return}
+  const p=parsed.data
+  try{
+   const id=Number(sql.prepare('INSERT INTO loyalty_levels(account,name,min_points,discount_percent,sort_order,created_at) VALUES(?,?,?,?,?,?)').run(account,p.name,p.minPoints,p.discountPercent,p.minPoints,now()).lastInsertRowid)
+   res.status(201).json({id})
+  }catch{res.status(409).send('Уровень с таким названием уже существует.');}
+ })
  app.get('/api/private/loyalty/clients',(req,res)=>{
   const account=accountOf(res),q=typeof req.query.q==='string'?req.query.q.trim().slice(0,80):''
   const like='%'+q.replace(/[!%_]/g,'!$&')+'%'
