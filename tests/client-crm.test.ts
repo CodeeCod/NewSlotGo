@@ -36,6 +36,20 @@ test('client profiles and append-only booking history are isolated by organizati
   const team=await response.json() as Array<{id:number,name:string}>
   const member=team.find(item=>item.name===name);assert.ok(member);return member.id
  }
+ const firstAccount=(sql.prepare('SELECT id FROM owners WHERE email=?').get('crm-a@example.test') as {id:number}).id
+ const secondAccount=(sql.prepare('SELECT id FROM owners WHERE email=?').get('crm-b@example.test') as {id:number}).id
+ const setPlan=(account:number,plan:string)=>sql.prepare('INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(?,?)').run(account,plan)
+ // CRM is a tariff entitlement, not a default feature of every organization.
+ assert.equal((await api('/api/private/clients','GET',undefined,first.token)).status,403)
+ setPlan(firstAccount,'professional');setPlan(secondAccount,'professional')
+ const pricingRow=sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}
+ const pricing=JSON.parse(pricingRow.document);const crmOption=pricing.options.find((item:{id:string})=>item.id==='crm')
+ assert.ok(crmOption);crmOption.enabled=false
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing))
+ assert.equal((await api('/api/private/clients','GET',undefined,first.token)).status,403)
+ crmOption.enabled=true
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing))
+ assert.equal((await api('/api/private/clients','GET',undefined,first.token)).status,200)
  const staffA=await addStaff(first.token,'Мастер А')
  const staffB=await addStaff(second.token,'Мастер Б')
  const page=await api('/api/private/page','GET',undefined,first.token)
