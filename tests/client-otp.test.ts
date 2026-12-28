@@ -52,7 +52,7 @@ test('booking OTP is tenant- and purpose-bound, expires, limits attempts and is 
  assert.throws(()=>otp.verifyClientOtp(78,'+79991234567','booking',issued.challengeId,code),/недействителен|истёк/)
  const wrong=code==='000000'?'000001':'000000'
  assert.throws(()=>otp.verifyClientOtp(77,'+79991234567','booking',issued.challengeId,wrong),/Неверный код/)
- const verified=otp.verifyClientOtp(77,'+79991234567','booking',issued.challengeId,code)
+ const verified=otp.verifyClientOtp(77,'+79991234567','booking',issued.challengeId,code) as {ok:boolean;verificationToken:string}
  assert.equal(verified.ok,true)
  assert.equal(otp.consumeClientPhoneVerification(78,'+79991234567',verified.verificationToken),false)
  assert.equal(otp.consumeClientPhoneVerification(77,'+79990000000',verified.verificationToken),false)
@@ -64,7 +64,7 @@ test('booking OTP is tenant- and purpose-bound, expires, limits attempts and is 
 test('OTP resend is rate-limited and client history gets a separate scoped session',async()=>{
  const issued=await otp.requestClientOtp(77,'+79991234567','client_history')
  await assert.rejects(otp.requestClientOtp(77,'+79991234567','client_history'),(error:Error&{httpStatus?:number})=>error.httpStatus===429)
- const verified=otp.verifyClientOtp(77,'+79991234567','client_history',issued.challengeId,codeFromMessage())
+ const verified=otp.verifyClientOtp(77,'+79991234567','client_history',issued.challengeId,codeFromMessage()) as {ok:boolean;sessionToken:string}
  assert.equal(otp.getClientHistorySession(77,verified.sessionToken),'+79991234567')
  assert.equal(otp.getClientHistorySession(78,verified.sessionToken),null)
 })
