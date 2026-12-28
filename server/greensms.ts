@@ -416,6 +416,22 @@ export function queueGreenSms(
 type GreenSmsWebhookPayload = {
   type: string; uuid: string; dt?: string; status: string; status_code: number
 }
+type GreenSmsDeliveryStatus = 'delivered' | 'undelivered' | 'read' | 'failed'
+function mapGreenSmsDeliveryStatus(code: number): GreenSmsDeliveryStatus | null {
+  if (code === 1) return 'delivered'
+  if (code === 2) return 'undelivered'
+  if (code === 3) return 'read'
+  if (code === 16 || code === 34) return 'failed'
+  return null
+}
+function clientSmsInteractionStatus(status: GreenSmsDeliveryStatus) {
+  return status === 'undelivered' || status === 'failed' ? 'failed' : status
+}
+function clientSmsInteractionSummary(status: ReturnType<typeof clientSmsInteractionStatus>) {
+  return status === 'delivered' ? 'SMS доставлено'
+    : status === 'read' ? 'Провайдер подтвердил прочтение SMS'
+    : 'SMS не доставлено'
+}
 
 export function processGreenSmsWebhook(input: unknown) {
   const parsed = z.object({
@@ -439,27 +455,27 @@ export function processGreenSmsWebhook(input: unknown) {
   if (!row) return { accepted: true as const, matched: false as const, duplicate: false }
   const eventKey = createHash('sha256').update([event.type,event.uuid,event.status_code,event.dt || '',event.status].join('|')).digest('hex')
   const now = Date.now()
-  const mapped = event.status_code === 1 ? 'delivered'
-    : event.status_code === 2 ? 'undelivered'
-    : event.status_code === 16 || event.status_code === 34 ? 'failed' : null
+  const mapped = mapGreenSmsDeliveryStatus(event.status_code)
   const apply = sql.transaction(() => {
     const inserted = sql.prepare(`INSERT OR IGNORE INTO greensms_webhook_events
       (event_key,outbox_id,account,channel,provider_request_id,provider_status,status_code,provider_at,received_at)
       VALUES(?,?,?,?,?,?,?,?,?)`)
       .run(eventKey,row.id,row.account,channel,event.uuid,event.status,event.status_code,event.dt || null,now)
     if (!inserted.changes) return { accepted: true as const, matched: true as const, duplicate: true }
-    // A callback can only settle a message still awaiting delivery. It cannot
-    // reopen or downgrade a terminal state, nor alter an unrelated outbox row.
-    if (mapped && (row.status === 'accepted' || row.status === 'unknown')) {
-      const updated = sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
-        .run(mapped, mapped === 'delivered' ? null : event.status.slice(0,180), now, row.id)
+    // Provider status may advance accepted/unknown to a final state, and
+    // delivered to read. A late callback must never downgrade read or another
+    // terminal result.
+    const canAdvance = row.status === 'accepted' || row.status === 'unknown'
+      || (row.status === 'delivered' && mapped === 'read')
+    if (mapped && canAdvance) {
+      const updated = sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND (status IN ('accepted','unknown') OR (status='delivered' AND ?='read'))")
+        .run(mapped, mapped === 'delivered' || mapped === 'read' ? null : event.status.slice(0,180), now, row.id, mapped)
       if (updated.changes && channel === 'sms') {
-        const interactionStatus = mapped === 'delivered' ? 'delivered' : 'failed'
-        const recipient = row.recipient
+        const interactionStatus = clientSmsInteractionStatus(mapped)
         recordClientInteraction({
-          account: row.account, phone: recipient, eventType: 'sms_delivery_' + interactionStatus,
+          account: row.account, phone: row.recipient, eventType: 'sms_delivery_' + interactionStatus,
           channel: 'sms', direction: 'outbound', status: interactionStatus,
-          summary: mapped === 'delivered' ? 'SMS доставлено' : 'SMS не доставлено',
+          summary: clientSmsInteractionSummary(interactionStatus),
           provider: 'greensms', providerEventId: 'greensms:' + event.uuid + ':' + interactionStatus,
           occurredAt: event.dt ? Date.parse(event.dt) || now : now,
           metadata: { reasonCode: String(event.status_code) },
@@ -553,7 +569,7 @@ export function getGreenSmsReliability(account: number | null, now = Date.now())
     SUM(CASE WHEN status='accepted' AND created_at<=? THEN 1 ELSE 0 END) AS awaitingProviderStatus,
     SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS requiresReview,
     MIN(CASE WHEN status IN ('queued','budget_blocked') THEN created_at END) AS oldestPendingAt,
-    AVG(CASE WHEN status IN ('delivered','undelivered','failed') THEN MAX(0,updated_at-created_at) END) AS averageFinalizationMs
+    AVG(CASE WHEN status IN ('delivered','read','undelivered','failed') THEN MAX(0,updated_at-created_at) END) AS averageFinalizationMs
     FROM greensms_outbox WHERE 1=1${scope}`).get(...(account === null ? [now - 10 * 60_000, now - 15 * 60_000] : [now - 10 * 60_000, now - 15 * 60_000, account])) as any
   const oldestPendingAt = row?.oldestPendingAt == null ? null : Number(row.oldestPendingAt)
   return {
@@ -576,14 +592,19 @@ export async function processGreenSmsQueue(now = Date.now()) {
   try {
     recoverStaleGreenSmsSending(now)
     enqueueDueGreenSmsReminders(now)
-    const accepted = sql.prepare("SELECT * FROM greensms_outbox WHERE status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?) ORDER BY id LIMIT 1")
-      .get(now - 60_000) as (GreenSmsOutboxRow & { provider_request_id: string }) | undefined
+    const accepted = sql.prepare(`SELECT * FROM greensms_outbox
+      WHERE (status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?))
+         OR (status='delivered' AND created_at>=? AND (status_checked_at IS NULL OR status_checked_at<=?))
+      ORDER BY CASE WHEN status='accepted' THEN 0 ELSE 1 END,id LIMIT 1`)
+      .get(now - 60_000, now - 24 * 60 * 60_000, now - 5 * 60_000) as (GreenSmsOutboxRow & { provider_request_id: string }) | undefined
     if (accepted) {
-      // Claim the polling slot atomically. Multiple Amvera instances may run the
-      // worker at once; only one may query a provider status for this message.
+      // Accepted messages are checked every minute. A delivered message is
+      // checked less often for a possible provider-confirmed read receipt.
+      // Claiming a poll must not change the actual delivery timestamp.
+      const pollInterval = accepted.status === 'delivered' ? 5 * 60_000 : 60_000
       const pollClaim = sql.prepare(
-        "UPDATE greensms_outbox SET status_checked_at=?,updated_at=? WHERE id=? AND status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?)",
-      ).run(now, now, accepted.id, now - 60_000)
+        "UPDATE greensms_outbox SET status_checked_at=? WHERE id=? AND status=? AND (status_checked_at IS NULL OR status_checked_at<=?)",
+      ).run(now, accepted.id, accepted.status, now - pollInterval)
       if (pollClaim.changes) {
       try {
         const token = decryptPlatformSecret(accepted.secret_snapshot)
@@ -594,24 +615,28 @@ export async function processGreenSmsQueue(now = Date.now()) {
         // Some provider responses expose the final charge only during status lookup.
         recordProviderCost(accepted.id, status)
         const code = Number(status.status_code)
-        const mapped = code === 1 ? 'delivered' : code === 2 ? 'undelivered' : code === 16 || code === 34 ? 'failed' : 'accepted'
-        const detail = mapped === 'undelivered' || mapped === 'failed'
-          ? (typeof status.status === 'string' ? status.status.slice(0, 180) : null)
-          : null
-        // A webhook may finalize this message while the status request is in flight.
-        // Never let a stale polling response overwrite that terminal callback state.
-        const finalizedAt = Date.now()
-        const finalized = sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='accepted'")
-          .run(mapped, detail, finalizedAt, accepted.id)
-        if (finalized.changes && (accepted.channel || 'sms') === 'sms' && mapped !== 'accepted') {
-          const interactionStatus = mapped === 'delivered' ? 'delivered' : 'failed'
-          recordClientInteraction({
-            account: accepted.account, phone: accepted.recipient, eventType: 'sms_delivery_' + interactionStatus,
-            channel: 'sms', direction: 'outbound', status: interactionStatus,
-            summary: mapped === 'delivered' ? 'SMS доставлено' : 'SMS не доставлено',
-            provider: 'greensms', providerEventId: 'greensms:' + accepted.provider_request_id + ':' + interactionStatus,
-            occurredAt: finalizedAt, metadata: { reasonCode: String(code) },
-          })
+        const mapped = mapGreenSmsDeliveryStatus(code)
+        // Polling can advance accepted to a provider-confirmed result, or
+        // delivered to read. Unknown/intermediate codes leave the known state intact.
+        const canAdvance = accepted.status === 'accepted'
+          || (accepted.status === 'delivered' && mapped === 'read')
+        if (mapped && canAdvance) {
+          const detail = mapped === 'undelivered' || mapped === 'failed'
+            ? (typeof status.status === 'string' ? status.status.slice(0, 180) : null)
+            : null
+          const finalizedAt = Date.now()
+          const finalized = sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status=?")
+            .run(mapped, detail, finalizedAt, accepted.id, accepted.status)
+          if (finalized.changes && (accepted.channel || 'sms') === 'sms') {
+            const interactionStatus = clientSmsInteractionStatus(mapped)
+            recordClientInteraction({
+              account: accepted.account, phone: accepted.recipient, eventType: 'sms_delivery_' + interactionStatus,
+              channel: 'sms', direction: 'outbound', status: interactionStatus,
+              summary: clientSmsInteractionSummary(interactionStatus),
+              provider: 'greensms', providerEventId: 'greensms:' + accepted.provider_request_id + ':' + interactionStatus,
+              occurredAt: finalizedAt, metadata: { reasonCode: String(code) },
+            })
+          }
         }
         return 'polled' as const
       } catch {
