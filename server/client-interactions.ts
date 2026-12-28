@@ -1,3 +1,4 @@
+import type Database from 'better-sqlite3'
 import { sql } from './storage'
 import { normalizePhone } from '../shared/phone'
 
@@ -50,13 +51,13 @@ export function recordClientInteraction(input: {
   providerEventId?: string | null
   occurredAt?: number
   metadata?: Record<string, unknown>
-}) {
+}, db: InstanceType<typeof Database> = sql) {
   const phone = normalizePhone(input.phone)
   if (!phone || !Number.isSafeInteger(input.account) || input.account <= 0) return null
   const now = Date.now()
-  const clientsTable = sql.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clients'").get()
-  const client = clientsTable ? sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(input.account, phone) as { id: number } | undefined : undefined
-  const result = sql.prepare(`INSERT OR IGNORE INTO client_interactions
+  const clientsTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clients'").get()
+  const client = clientsTable ? db.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(input.account, phone) as { id: number } | undefined : undefined
+  const result = db.prepare(`INSERT OR IGNORE INTO client_interactions
     (account,client_id,phone,event_type,channel,direction,status,summary,provider,provider_event_id,metadata,occurred_at,created_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(input.account, client?.id ?? null, phone, input.eventType.slice(0, 64), input.channel, input.direction,
