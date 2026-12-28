@@ -536,7 +536,7 @@ function enqueueDueGreenSmsReminders(now: number) {
 type GreenSmsOutboxRow = {
   id: number; account: number; account_scope: 'platform' | 'organization'
   recipient: string; message: string; sender: string; event_type: string
-  secret_snapshot: string; attempts: number; next_attempt: number
+  secret_snapshot: string; attempts: number; next_attempt: number; status: string
   channel?: GreenSmsChannel | 'sms'; channel_options?: string
 }
 
