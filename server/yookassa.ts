@@ -84,7 +84,7 @@ async function verifyAndApply(yookassaId:string,eventName:string) {
    sql.prepare('UPDATE billing_wallets SET balance_kop=balance_kop+?,debt_kop=debt_kop-?,updated_at=? WHERE account=?').run(balanceCredit,debtPayment,now,fresh.account)
    sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,actor,created_at) VALUES(?,?,'topup',?,'YooKassa',?)").run(fresh.account,fresh.amount_kop,'Пополнение баланса через YooKassa · '+fresh.id,now)
    if(debtPayment)sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,actor,created_at) VALUES(?,?,'debt_payment',?,'YooKassa',?)").run(fresh.account,-debtPayment,'Погашение задолженности через YooKassa · '+fresh.id,now)
-   sql.prepare('UPDATE yookassa_payments SET status=\'succeeded\',credited_at=?,updated_at=?,error_code=NULL WHERE id=? AND credited_at IS NULL').run(remote.id,now,now,fresh.id)
+   sql.prepare("UPDATE yookassa_payments SET status='succeeded',yookassa_id=coalesce(yookassa_id,?),credited_at=?,updated_at=?,error_code=NULL WHERE id=? AND credited_at IS NULL").run(remote.id,now,now,fresh.id)
   }).immediate()
  } else saveStatus(local.id,status,remote.id,null,status==='unknown'?'unsupported_status':null)
  sql.prepare('UPDATE yookassa_settings SET last_event=?,last_event_at=? WHERE id=1').run(eventName,Date.now())
