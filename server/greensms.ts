@@ -9,6 +9,7 @@ import { getGreenSmsReconciliation, importGreenSmsStatement, recordGreenSmsBalan
 import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChannel } from './greensms-channels'
 import { getMessageTemplate, type MessageEvent } from './message-templates'
 import { getGreenSmsCallCostSummary, registerGreenSmsCallRoutes } from './greensms-call'
+import { registerSmsProvider } from './sms-provider'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
@@ -832,6 +833,65 @@ export function resolveGreenSmsAccount(account: number) {
     sender: platform.sender,
   }
 }
+
+
+// GreenSMS is an adapter for the provider-neutral transactional SMS contract.
+// CRM/OTP callers never depend on GreenSMS request formats or channel routing.
+registerSmsProvider({
+  id: 'greensms',
+  name: 'GreenSMS',
+  async send({ account, recipient, message, idempotencyKey }) {
+    assertGreenSmsModuleEnabled()
+    const resolved = resolveGreenSmsAccount(account)
+    if (!resolved.available) {
+      throw Object.assign(new Error('SMS-аккаунт организации недоступен.'), { httpStatus: 503 })
+    }
+    if (getGreenSmsBudgetStatus(account).limitExceeded) {
+      throw Object.assign(new Error('Отправка SMS остановлена: месячный лимит расходов исчерпан.'), { httpStatus: 409 })
+    }
+    const existing = sql.prepare("SELECT id,status,provider_request_id,provider_cost_minor,provider_cost_currency FROM greensms_outbox WHERE account=? AND event_type='client_otp' AND event_key=?")
+      .get(account, idempotencyKey) as { id: number; status: string; provider_request_id: string | null; provider_cost_minor: number | null; provider_cost_currency: string | null } | undefined
+    if (existing) {
+      if (existing.status === 'accepted' && existing.provider_request_id) {
+        return {
+          providerId: 'greensms',
+          providerMessageId: existing.provider_request_id,
+          status: 'accepted' as const,
+          cost: existing.provider_cost_minor === null || !existing.provider_cost_currency ? null : { amountMinor: existing.provider_cost_minor, currency: existing.provider_cost_currency },
+        }
+      }
+      throw Object.assign(new Error('Результат предыдущей отправки SMS ещё не подтверждён; повторная отправка запрещена.'), { httpStatus: 409 })
+    }
+    const now = Date.now()
+    const inserted = sql.prepare("INSERT INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at,channel,channel_options) VALUES(?,?,?,?,?,'client_otp',?,?,'sending',1,0,?,?, 'sms','{}')")
+      .run(account, resolved.scope, recipient.replace(/^\\+/, ''), 'SlotGo: одноразовый SMS-код (содержимое скрыто).', resolved.sender, idempotencyKey, encryptPlatformSecret(resolved.token), now, now)
+    const outboxId = Number(inserted.lastInsertRowid)
+    try {
+      const result = await greenSmsRequest(resolved.token, '/sms/send', {
+        to: recipient.replace(/^\\+/, ''),
+        txt: message,
+        ...(resolved.sender ? { from: resolved.sender } : {}),
+        tag: idempotencyKey.slice(0, 36),
+      }, 'POST')
+      const providerMessageId = typeof result.request_id === 'string' ? result.request_id : ''
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(providerMessageId)) {
+        sql.prepare("UPDATE greensms_outbox SET status='unknown',error=?,updated_at=? WHERE id=? AND status='sending'")
+          .run('GreenSMS не вернул корректный ID; результат OTP отправки требует сверки.', Date.now(), outboxId)
+        throw Object.assign(new Error('GreenSMS не вернул корректный идентификатор SMS.'), { httpStatus: 502 })
+      }
+      recordProviderCost(outboxId, result)
+      sql.prepare("UPDATE greensms_outbox SET status='accepted',provider_request_id=?,error=NULL,updated_at=? WHERE id=? AND status='sending'")
+        .run(providerMessageId, Date.now(), outboxId)
+      return { providerId: 'greensms', providerMessageId, status: 'accepted' as const, cost: readProviderCost(result) }
+    } catch (error) {
+      const details = error as Error & { httpStatus?: number }
+      const definitive = [400, 401, 402, 403, 422].includes(details.httpStatus || 0)
+      sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='sending'")
+        .run(definitive ? 'failed' : 'unknown', (error instanceof Error ? error.message : 'Не удалось подтвердить отправку SMS-кода.').slice(0, 240), Date.now(), outboxId)
+      throw error
+    }
+  },
+})
 
 
 export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 = 30, now = Date.now()) {

@@ -518,6 +518,8 @@ function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mo
 
 export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [config, setConfig] = useState<any>(null)
+  const [platformSmsProviders, setPlatformSmsProviders] = useState<any>({ providers: [], providerId: 'greensms' })
+  const [platformSmsProviderId, setPlatformSmsProviderId] = useState('greensms')
   const [messages, setMessages] = useState<any[]>([])
   const [analytics, setAnalytics] = useState<any>(null)
   const [costAnalytics, setCostAnalytics] = useState<any>(null)
@@ -553,11 +555,22 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const isServicePage = ['sms', 'viber', 'whatsapp', 'calls', 'incoming', 'hlr'].includes(activeSection)
   const currentServiceTab = isServicePage ? serviceTabs[activeSection as GreenSmsServiceKey] : 'overview'
   async function load() {
-    const [value, history, stats, channels, costs, reconcile, module] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token), request('admin/greensms/reconciliation', token), request('admin/greensms/module', token)])
+    const [value, history, stats, channels, costs, reconcile, module, smsProviders] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token), request('admin/greensms/reconciliation', token), request('admin/greensms/module', token), request('admin/sms/providers', token)])
     setModuleEnabled(module.enabled !== false)
+    setPlatformSmsProviders(smsProviders); setPlatformSmsProviderId(smsProviders.providerId || 'greensms')
     setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setReconciliation(reconcile); if (reconcile.latestBalance) { setBalance(reconcile.latestBalance.balance); setBalanceCheckedAt(reconcile.latestBalance.checked_at) }; setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability({ viberEnabled: !!channels.viberEnabled, whatsappEnabled: !!channels.whatsappEnabled, hlrEnabled: !!channels.hlrEnabled, callPasswordEnabled: !!channels.callPasswordEnabled, incomingCallEnabled: !!channels.incomingCallEnabled })
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token, days])
+  async function savePlatformSmsProvider() {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request('admin/sms/providers', token, { providerId: platformSmsProviderId })
+      setPlatformSmsProviders((old: any) => ({ ...old, ...result }))
+      setNotice('Основной SMS-провайдер SlotGo изменён на ' + result.providerId + '.')
+      await load()
+    } catch (e: any) { setError(e.message || 'Не удалось изменить основной SMS-провайдер.') }
+    finally { setBusy(false) }
+  }
   async function saveModuleEnabled(nextEnabled: boolean) {
     if (nextEnabled === moduleEnabled) return
     if (!nextEnabled && !window.confirm('Полностью отключить GreenSMS? Все ожидающие отправки будут отменены. Настройки и история сохранятся.')) return
@@ -724,7 +737,17 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         <div><b>Входящие звонки</b><span className={channelAvailability.incomingCallEnabled ? 'isAvailable' : 'isUnavailable'}>{channelAvailability.incomingCallEnabled ? 'Разрешены' : 'Не разрешены'}</span></div>
         <div><b>HLR</b><span className={channelAvailability.hlrEnabled ? 'isAvailable' : 'isUnavailable'}>{channelAvailability.hlrEnabled ? 'Разрешён' : 'Не разрешён'}</span></div>
       </section>
-      <div hidden={activeSection !== 'settings'}><h2 className="greenSmsAccountTitle">Общий аккаунт SlotGo</h2>
+      <div hidden={activeSection !== 'settings'}>
+      <section className="greenSmsAnalytics">
+        <h3>Основной SMS-провайдер SlotGo</h3>
+        <p>CRM и транзакционные коды используют отдельный SMS-контракт. Выбранный провайдер не меняет маршрутизацию обычных уведомлений GreenSMS, Viber или WhatsApp.</p>
+        <label>Провайдер<select value={platformSmsProviderId} onChange={event => setPlatformSmsProviderId(event.target.value)}>
+          {(platformSmsProviders.providers || []).map((provider: any) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+        </select></label>
+        <button type="button" className="primary" disabled={busy} onClick={savePlatformSmsProvider}>Сохранить основной SMS-провайдер</button>
+        <small>В списке отображаются только зарегистрированные адаптеры с серверной реализацией.</small>
+      </section>
+      <h2 className="greenSmsAccountTitle">Общий аккаунт SlotGo</h2>
       <section className="greenSmsAnalytics" aria-labelledby="greensms-webhook-title">
         <h3 id="greensms-webhook-title">Webhook статусов доставки</h3>
         <p>Укажите этот адрес в личном кабинете GreenSMS в настройках callback/webhook. GreenSMS будет отправлять сюда изменения статусов SMS, Viber и WhatsApp. Адрес автоматически соответствует текущему домену SlotGo.</p>
