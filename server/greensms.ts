@@ -1005,7 +1005,7 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
       delivered: number('delivered') + number('read'),
       read: number('read'),
       failed: number('undelivered') + number('failed'),
-      rate: terminal ? Math.round(number('delivered') / terminal * 1000) / 10 : null,
+      rate: terminal ? Math.round((number('delivered') + number('read')) / terminal * 1000) / 10 : null,
     },
     events,
     accounts,
