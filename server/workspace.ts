@@ -186,7 +186,8 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
    const key=row.source_type+':'+row.source_id
    let item=sources.get(key)
    if(!item){
-    const label=row.source_type==='organization'?'Общий QR организации':
+    const label=row.source_type==='campaign'?((sql.prepare('SELECT name FROM marketing_campaigns WHERE account=? AND id=?').get(id,row.source_id) as {name:string}|undefined)?.name||'Кампания №'+row.source_id):
+     row.source_type==='organization'?'Общий QR организации':
      row.source_type==='branch'?(locations.find(b=>b.id===row.source_id)?.name||'Филиал №'+row.source_id):
      row.source_type==='staff'?(people.find(p=>p.id===row.source_id)?.name||'Сотрудник №'+row.source_id):
      'Прямая ссылка'
