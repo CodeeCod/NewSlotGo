@@ -12,13 +12,13 @@ process.env.NODE_ENV='test'
 const {sql}=await import('../server/storage')
 const provider=await import('../server/sms-provider')
 const otp=await import('../server/client-otp')
-let lastMessage=''
+let lastMessage=''\nlet providerMessageNumber=0
 provider.registerSmsProvider({
  id:'otp-test-provider',
  name:'OTP test provider',
  async send(input){
   lastMessage=input.message
-  return {providerId:'otp-test-provider',providerMessageId:'provider-message-1',status:'accepted'}
+  providerMessageNumber+=1\n  return {providerId:'otp-test-provider',providerMessageId:'provider-message-'+providerMessageNumber,status:'accepted'}
  },
 })
 sql.prepare("UPDATE sms_provider_settings SET provider_id='otp-test-provider' WHERE id=1").run()
@@ -48,7 +48,7 @@ test('booking OTP is tenant- and purpose-bound, expires, limits attempts and is 
  const issued=await otp.requestClientOtp(77,'8 (999) 123-45-67','booking')
  const code=codeFromMessage()
  assert.ok(issued.challengeId)
- assert.match(lastMessage,/Никому не сообщайте/)
+ assert.match(lastMessage,/Никому не сообщайте/)\n const timeline=sql.prepare('SELECT channel,direction,status,summary,metadata FROM client_interactions WHERE account=77 AND client_id=1').get() as {channel:string;direction:string;status:string;summary:string;metadata:string}\n assert.equal(timeline.channel,'sms');assert.equal(timeline.direction,'outbound');assert.equal(timeline.status,'accepted');assert.match(timeline.summary,/SMS-код/);assert.equal(timeline.metadata,'{}');assert.equal(JSON.stringify(timeline).includes(code),false)
  assert.throws(()=>otp.verifyClientOtp(78,'+79991234567','booking',issued.challengeId,code),/недействителен|истёк/)
  const wrong=code==='000000'?'000001':'000000'
  assert.throws(()=>otp.verifyClientOtp(77,'+79991234567','booking',issued.challengeId,wrong),/Неверный код/)
