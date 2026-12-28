@@ -106,7 +106,6 @@ test('client profiles and append-only booking history are isolated by organizati
  assert.equal(noShowCreated.status,200)
  const noShow=await noShowCreated.json() as {id:number}
  const noShowRow=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(firstAccount,noShow.id) as {details:string}
- sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...JSON.parse(noShowRow.details),day:pastDate,start:900}),firstAccount,noShow.id)
  assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'no_show'},first.token)).status,409)
  const noShowPastRow=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(firstAccount,noShow.id) as {details:string}
  sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...JSON.parse(noShowPastRow.details),day:pastDate}),firstAccount,noShow.id)
