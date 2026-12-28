@@ -957,13 +957,14 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
     SUM(CASE WHEN status='sending' THEN 1 ELSE 0 END) AS sending,
     SUM(CASE WHEN status='accepted' THEN 1 ELSE 0 END) AS accepted,
     SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status='read' THEN 1 ELSE 0 END) AS read,
     SUM(CASE WHEN status='undelivered' THEN 1 ELSE 0 END) AS undelivered,
     SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,
     SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS unknown,
     SUM(CASE WHEN status='cancelled' THEN 1 ELSE 0 END) AS cancelled
     FROM greensms_outbox WHERE created_at>=?${scopeSql}`).get(...params) as Record<string, number | null>
   const events = sql.prepare(`SELECT event_type AS eventType,COUNT(*) AS total,
-    SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status IN ('delivered','read') THEN 1 ELSE 0 END) AS delivered,
     SUM(CASE WHEN status IN ('failed','undelivered') THEN 1 ELSE 0 END) AS failed
     FROM greensms_outbox WHERE created_at>=?${scopeSql} GROUP BY event_type ORDER BY total DESC,event_type`)
     .all(...params) as { eventType: string; total: number; delivered: number; failed: number }[]
@@ -971,13 +972,13 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
     FROM greensms_outbox WHERE created_at>=?${scopeSql} GROUP BY account_scope ORDER BY account_scope`)
     .all(...params) as { scope: string; total: number }[]
   const channels = sql.prepare(`SELECT channel AS channel,COUNT(*) AS total,
-    SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status IN ('delivered','read') THEN 1 ELSE 0 END) AS delivered,
     SUM(CASE WHEN status IN ('failed','undelivered') THEN 1 ELSE 0 END) AS failed
     FROM greensms_outbox WHERE created_at>=?${scopeSql} GROUP BY channel ORDER BY total DESC,channel`)
     .all(...params) as { channel: string; total: number; delivered: number; failed: number }[]
   const dailyRows = sql.prepare(`SELECT strftime('%Y-%m-%d',created_at/1000,'unixepoch') AS day,
     COUNT(*) AS total,
-    SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status IN ('delivered','read') THEN 1 ELSE 0 END) AS delivered,
     SUM(CASE WHEN status IN ('failed','undelivered') THEN 1 ELSE 0 END) AS failed
     FROM greensms_outbox WHERE created_at>=?${scopeSql}
     GROUP BY strftime('%Y-%m-%d',created_at/1000,'unixepoch') ORDER BY day`)
@@ -989,19 +990,20 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
     return { day, total: row?.total || 0, delivered: row?.delivered || 0, failed: row?.failed || 0 }
   })
   const number = (key: string) => Number(totals[key] || 0)
-  const terminal = number('delivered') + number('undelivered') + number('failed')
+  const terminal = number('delivered') + number('read') + number('undelivered') + number('failed')
   return {
     days,
     since: new Date(firstDay).toISOString(),
     total: number('total'),
     statuses: {
       queued: number('queued'), budgetBlocked: number('budgetBlocked'), sending: number('sending'), accepted: number('accepted'),
-      delivered: number('delivered'), undelivered: number('undelivered'),
+      delivered: number('delivered'), read: number('read'), undelivered: number('undelivered'),
       failed: number('failed'), unknown: number('unknown'), cancelled: number('cancelled'),
     },
     delivery: {
       checked: terminal,
-      delivered: number('delivered'),
+      delivered: number('delivered') + number('read'),
+      read: number('read'),
       failed: number('undelivered') + number('failed'),
       rate: terminal ? Math.round(number('delivered') / terminal * 1000) / 10 : null,
     },
