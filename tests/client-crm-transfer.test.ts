@@ -44,8 +44,8 @@ test('CSV import previews duplicates and invalid rows, then commits only confirm
  assert.equal(committed.status,200);assert.deepEqual(await committed.json(),{ok:true,imported:1,updated:0,skipped:1,invalid:1})
  const newClient=sql.prepare('SELECT id,name,notes FROM clients WHERE account=? AND phone=?').get(account,'+79990000002') as {id:number,name:string,notes:string}
  assert.equal(newClient.name,'Новый, клиент');assert.equal(newClient.notes,'Заметка, с запятой')
- assert.equal(sql.prepare('SELECT notes FROM clients WHERE account=? AND phone=?').get(account,'+79990000001')?.notes,'Не перезаписывать')
- assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM clients WHERE account=?').get(otherAccount)?.n,1)
+ assert.equal((sql.prepare('SELECT notes FROM clients WHERE account=? AND phone=?').get(account,'+79990000001') as {notes:string}).notes,'Не перезаписывать')
+ assert.equal((sql.prepare('SELECT COUNT(*) AS n FROM clients WHERE account=?').get(otherAccount) as {n:number}).n,1)
  const tags=sql.prepare('SELECT COUNT(*) AS n FROM client_tag_links WHERE account=? AND client_id=?').get(account,newClient.id) as {n:number};assert.equal(tags.n,2)
  const prefs=JSON.parse((sql.prepare('SELECT preferences FROM client_preferences WHERE account=? AND client_id=?').get(account,newClient.id) as {preferences:string}).preferences)
  assert.equal(prefs.preferredTime,'morning');assert.deepEqual(prefs.preferredDays,[1,3])
