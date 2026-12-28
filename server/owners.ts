@@ -696,4 +696,37 @@ app.post('/api/private/password',async(req,res)=>{
  void telegram.drain()
  res.json(result.visit)
  })
+ app.put('/api/private/visits/:id/status',(req,res)=>{
+  const account=res.locals.id,appointmentId=Number(req.params.id)
+  if(!hasOption(account,'calendar')||!hasOption(account,'crm')){res.status(403).send('Управление посещениями доступно при включённой CRM и календаре.');return}
+  const parsed=z.object({status:z.enum(['arrived','no_show','completed'])}).safeParse(req.body)
+  if(!Number.isSafeInteger(appointmentId)||appointmentId<=0||!parsed.success){res.status(400).send('Проверьте запись и статус посещения.');return}
+  const target=parsed.data.status
+  const result=sql.transaction(()=>{
+   const row=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(account,appointmentId) as {details:string}|undefined
+   if(!row)return {status:404 as const,message:'Запись не найдена.'}
+   let details:any
+   try{details=JSON.parse(row.details)}catch{return {status:409 as const,message:'Не удалось прочитать данные записи.'}}
+   const clientId=Number(details.clientId)
+   if(!Number.isSafeInteger(clientId)||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,clientId))return {status:409 as const,message:'Для записи не найдена карточка клиента.'}
+   const current=details.visitStatus as string|undefined
+   if(current===target)return {status:200 as const,unchanged:true,details}
+   if(current!==undefined&&!(current==='arrived'&&target==='completed'))return {status:409 as const,message:'Это посещение уже завершено или отмечено как неявка.'}
+   const started=details.day<today()||(details.day===today()&&Number(details.start)<=minute())
+   const service=catalog(account,res.locals.biz)[Number(details.service)]
+   const ended=details.day<today()||(details.day===today()&&Number(details.start)+(service?.minutes??30)<=minute())
+   if(target==='arrived'&&!started)return {status:409 as const,message:'Отметить приход можно не раньше времени записи.'}
+   if(target==='no_show'&&!ended)return {status:409 as const,message:'Неявку можно отметить только после окончания времени записи.'}
+   if(target==='completed'&&current!=='arrived')return {status:409 as const,message:'Сначала отметьте, что клиент пришёл.'}
+   const now=Date.now(),updated={...details,visitStatus:target,visitStatusUpdatedAt:now}
+   sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify(updated),account,appointmentId)
+   const eventType=target==='arrived'?'visit_arrived':target==='no_show'?'visit_no_show':'visit_completed'
+   sql.prepare('INSERT INTO client_events(account,client_id,appointment_id,type,payload,created_at) VALUES(?,?,?,?,?,?)')
+    .run(account,clientId,appointmentId,eventType,JSON.stringify({day:details.day,start:details.start,service:details.service,staff:details.staff,branch:details.branch??0}),now)
+   return {status:200 as const,unchanged:false,details:updated}
+  }).immediate()
+  if(result.status!==200){res.status(result.status).send(result.message);return}
+  res.json({ok:true,unchanged:result.unchanged,visit:result.details})
+ })
+
 }
