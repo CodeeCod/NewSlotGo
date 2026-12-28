@@ -211,6 +211,16 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.deepEqual(green.processGreenSmsWebhook({...callback,dt:'2026-12-26T10:02:00.000Z'}),{accepted:true,matched:true,duplicate:false})
     assert.deepEqual(green.processGreenSmsWebhook({...callback,dt:'2026-12-26T10:03:00.000Z',status:'late delivery failure',status_code:2}),{accepted:true,matched:true,duplicate:false})
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status,'read')
+    const expiredRequestId='72345678-1234-4234-8234-123456789012'
+    const expiredJob=db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,
+      provider_request_id,created_at,updated_at,channel
+    ) VALUES(7,'platform','79990000006','Expired status','SlotGo','created','expired-status-test',?,'accepted',1,0,?,?,?,'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'),expiredRequestId,Date.now(),Date.now())
+    assert.equal(green.processGreenSmsWebhook({type:'onSMSStatus',uuid:expiredRequestId,status:'Status request expired',status_code:34}).matched,true)
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(expiredJob.lastInsertRowid)) as any).status,'unknown')
+    const expiredInteraction=db.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('greensms:'+expiredRequestId+':unknown') as any
+    assert.deepEqual(expiredInteraction,{status:'unknown',summary:'GreenSMS не смог подтвердить итоговый статус SMS'})
     assert.equal(green.processGreenSmsWebhook({ ...callback, uuid: 'unknown-request-id' }).matched, false)
     assert.equal(green.processGreenSmsWebhook({ type: 'unexpected', uuid: webhookRequestId, status: 'x', status_code: 1 }).reason, 'unsupported_event')
 
