@@ -67,7 +67,10 @@ test('client profiles and append-only booking history are isolated by organizati
  const booking=await created.json() as {id:number}
  const list=await api('/api/private/clients','GET',undefined,first.token)
  assert.equal(list.status,200)
- const clients=await list.json() as Array<{id:number,name:string,phone:string,interactions:number}>
+ const clientsPage=await list.json() as {items:Array<{id:number,name:string,phone:string,interactions:number}>,total:number,page:number,pageSize:number,pages:number}
+ const clients=clientsPage.items
+ assert.equal(clientsPage.total,1)
+ assert.equal(clientsPage.page,1)
  assert.equal(clients.length,1)
  assert.equal(clients[0].phone,'+79991234567')
  assert.equal(clients[0].interactions,1)
@@ -135,7 +138,9 @@ test('client profiles and append-only booking history are isolated by organizati
  const otherBooking=await api('/api/private/visits','POST',{id:0,biz:0,staff:staffB,service:0,start:600,day,name:'Тот же телефон',phone,cancel:false},second.token)
  assert.equal(otherBooking.status,200)
  const secondList=await api('/api/private/clients','GET',undefined,second.token)
- const secondClients=await secondList.json() as Array<{name:string,phone:string}>
+ const secondClientsPage=await secondList.json() as {items:Array<{name:string,phone:string}>,total:number}
+ const secondClients=secondClientsPage.items
+ assert.equal(secondClientsPage.total,1)
  assert.equal(secondClients.length,1)
  assert.equal(secondClients[0].name,'Тот же телефон')
  assert.equal((await api('/api/private/clients/'+clients[0].id,'GET',undefined,second.token)).status,404)
