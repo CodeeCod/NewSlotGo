@@ -47,7 +47,7 @@ export function registerClientCrmRoutes(app:Express){
  app.get('/api/private/clients/filters',(_req,res)=>{
   const account=Number(res.locals.id)
   const rows=sql.prepare(`SELECT DISTINCT CAST(json_extract(details,'$.branch') AS INTEGER) AS branch,CAST(json_extract(details,'$.staff') AS INTEGER) AS staff FROM appointments WHERE account=? AND json_extract(details,'$.clientId') IS NOT NULL`).all(account) as Array<{branch:number|null,staff:number|null}>
-  res.json({branches:[...new Set(rows.map(x=>x.branch).filter((x):x is number=>x!==null))].sort((a,b)=>a-b),staff:[...new Set(rows.map(x=>x.staff).filter((x):x is number=>x!==null))].sort((a,b)=>a-b)})
+  res.json({branches:Array.from(new Set(rows.map(x=>x.branch).filter((x):x is number=>x!==null))).sort((a,b)=>a-b),staff:Array.from(new Set(rows.map(x=>x.staff).filter((x):x is number=>x!==null))).sort((a,b)=>a-b)})
  })
  app.get('/api/private/clients',(req,res)=>{
   const account=Number(res.locals.id),q=typeof req.query.q==='string'?req.query.q.trim().slice(0,80):''
