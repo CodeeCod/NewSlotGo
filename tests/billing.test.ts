@@ -9,7 +9,7 @@ const directory=await mkdtemp(join(tmpdir(),'newslotgo-billing-'))
 process.env.SLOTGO_DB=join(directory,'billing.sqlite')
 process.env.NODE_ENV='test'
 const {sql}=await import('../server/storage')
-sql.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,email TEXT,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB)')
+sql.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,email TEXT,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB); CREATE TABLE platform_admin(id INTEGER PRIMARY KEY,email TEXT,salt TEXT,pass BLOB)')
 const {assign}=await import('../server/plans')
 const {ensureWallet,billingSummary,ledger,processDueSubscriptions,credit,changeOwnerPlan,billingRoutes}=await import('../server/billing')
 const now=Date.UTC(2026,0,31,12)
