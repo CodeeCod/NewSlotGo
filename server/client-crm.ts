@@ -3,7 +3,7 @@ import {normalizePhone} from '../shared/phone'
 import {sql} from './storage'
 import {hasOption} from './plans'
 import {getClientCrmSettings,setClientSmsVerification} from './client-otp'
-import {listClientInteractions} from './client-interactions'
+import {listClientInteractions,recordClientInteraction} from './client-interactions'
 
 type ClientEventType='booking_created'|'booking_updated'|'booking_cancelled'|'legacy_import'|'note_updated'
 sql.exec(`
@@ -36,6 +36,12 @@ sql.exec(`
   account INTEGER NOT NULL, client_id INTEGER NOT NULL, preferences TEXT NOT NULL DEFAULT '{}',
   updated_at INTEGER NOT NULL, PRIMARY KEY(account,client_id), FOREIGN KEY(client_id) REFERENCES clients(id)
  );
+ CREATE TABLE IF NOT EXISTS client_segments(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE,
+  filters TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  UNIQUE(account,name)
+ );
+ CREATE INDEX IF NOT EXISTS client_segments_account_idx ON client_segments(account,updated_at DESC,id DESC);
  CREATE TABLE IF NOT EXISTS client_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, client_id INTEGER NOT NULL, appointment_id INTEGER,
   type TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, FOREIGN KEY(client_id) REFERENCES clients(id)
@@ -78,15 +84,17 @@ export function registerClientCrmRoutes(app:Express){
   const page=intParam(req.query.page,1,1,1000000),pageSize=intParam(req.query.pageSize,25,1,100)
   const branch=req.query.branch==null||req.query.branch===''?null:intParam(req.query.branch,0,0,1000000)
   const staff=req.query.staff==null||req.query.staff===''?null:intParam(req.query.staff,0,0,1000000)
+  const category=req.query.category==null||req.query.category===''?null:intParam(req.query.category,0,1,1000000)
+  const tag=typeof req.query.tag==='string'?req.query.tag.trim().slice(0,24):''
   const phone=normalizePhone(q)||'',digits=q.replace(/\D/g,'')
-  const where=`c.account=? AND (?='' OR c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? OR (?<>'' AND c.phone LIKE ?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.branch') AS INTEGER)=?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.staff') AS INTEGER)=?))`
- const escaped=q.replace(/[\\%_]/g,'\\$&')
- const args=[account,q,'%'+escaped+'%','%'+phone+'%',digits,'%'+digits+'%',branch,branch,staff,staff]
- const total=(sql.prepare(`SELECT COUNT(*) AS total FROM clients c WHERE ${where}`).get(...args) as {total:number}).total
- const rows=sql.prepare(`SELECT c.id,c.name,c.phone,c.notes,c.created_at AS createdAt,c.updated_at AS updatedAt,
-  (SELECT COUNT(*) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id)+(SELECT COUNT(*) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id AND i.channel<>'payment') AS interactions,
-  MAX(c.updated_at,COALESCE((SELECT MAX(e.created_at) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id),0),COALESCE((SELECT MAX(i.occurred_at) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id),0)) AS lastInteraction
-  FROM clients c WHERE ${where} ORDER BY lastInteraction DESC,c.name COLLATE NOCASE,c.id LIMIT ? OFFSET ?`).all(...args,pageSize,(page-1)*pageSize)
+  const where=`c.account=? AND (?='' OR c.name LIKE ? ESCAPE '!' OR c.phone LIKE ? OR (?<>'' AND c.phone LIKE ?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.branch') AS INTEGER)=?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.staff') AS INTEGER)=?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM client_category_links cl WHERE cl.account=c.account AND cl.client_id=c.id AND cl.category_id=?)) AND (?='' OR EXISTS(SELECT 1 FROM client_tag_links tl JOIN client_tags t ON t.id=tl.tag_id AND t.account=tl.account WHERE tl.account=c.account AND tl.client_id=c.id AND t.name=?))`
+  const escaped=q.replace(/[!%_]/g,'!$&')
+  const args=[account,q,'%'+escaped+'%','%'+phone+'%',digits,'%'+digits+'%',branch,branch,staff,staff,category,category,tag,tag]
+  const total=(sql.prepare(`SELECT COUNT(*) AS total FROM clients c WHERE ${where}`).get(...args) as {total:number}).total
+  const rows=sql.prepare(`SELECT c.id,c.name,c.phone,c.notes,c.created_at AS createdAt,c.updated_at AS updatedAt,
+   (SELECT COUNT(*) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id)+(SELECT COUNT(*) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id AND i.channel<>'payment') AS interactions,
+   MAX(c.updated_at,COALESCE((SELECT MAX(e.created_at) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id),0),COALESCE((SELECT MAX(i.occurred_at) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id),0)) AS lastInteraction
+   FROM clients c WHERE ${where} ORDER BY lastInteraction DESC,c.name COLLATE NOCASE,c.id LIMIT ? OFFSET ?`).all(...args,pageSize,(page-1)*pageSize)
   res.json({items:rows,total,page,pageSize,pages:Math.ceil(total/pageSize)})
  })
  app.get('/api/private/client-categories',(_req,res)=>{
@@ -94,6 +102,33 @@ export function registerClientCrmRoutes(app:Express){
   if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
   const items=sql.prepare(`SELECT c.id,c.name,COUNT(l.client_id) AS clients FROM client_categories c LEFT JOIN client_category_links l ON l.account=c.account AND l.category_id=c.id WHERE c.account=? GROUP BY c.id,c.name ORDER BY c.name COLLATE NOCASE`).all(account)
   res.json({items})
+ })
+ app.get('/api/private/client-segments',(_req,res)=>{
+  const account=Number(res.locals.id)
+  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
+  const items=sql.prepare('SELECT id,name,filters,created_at AS createdAt,updated_at AS updatedAt FROM client_segments WHERE account=? ORDER BY name COLLATE NOCASE,id').all(account) as Array<{filters:string,[key:string]:unknown}>
+  res.json({items:items.map(item=>({...item,filters:JSON.parse(item.filters)}))})
+ })
+ app.post('/api/private/client-segments',(req,res)=>{
+  const account=Number(res.locals.id),name=typeof req.body?.name==='string'?req.body.name.trim():'' ,raw=req.body?.filters||{}
+  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
+  if(!name||name.length>50||name.split('').some((ch:string)=>ch.charCodeAt(0)<32)){res.status(400).send('Название сегмента должно содержать от 1 до 50 символов.');return}
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).some(key=>!['q','branch','staff','category','tag'].includes(key))){res.status(400).send('Проверьте фильтры сегмента.');return}
+  const filters={q:typeof raw.q==='string'?raw.q.trim().slice(0,80):'',branch:raw.branch==null||raw.branch===''?null:intParam(raw.branch,-1,0,1000000),staff:raw.staff==null||raw.staff===''?null:intParam(raw.staff,-1,0,1000000),category:raw.category==null||raw.category===''?null:intParam(raw.category,-1,1,1000000),tag:typeof raw.tag==='string'?raw.tag.trim().slice(0,24):''}
+  if(filters.branch===-1||filters.staff===-1||filters.category===-1){res.status(400).send('Проверьте числовые фильтры сегмента.');return}
+  const now=Date.now()
+  try{
+   const result=sql.prepare('INSERT INTO client_segments(account,name,filters,created_at,updated_at) VALUES(?,?,?,?,?)').run(account,name,JSON.stringify(filters),now,now)
+   res.status(201).json({id:Number(result.lastInsertRowid),name,filters,createdAt:now,updatedAt:now})
+  }catch{res.status(409).send('Сегмент с таким названием уже существует.')}
+ })
+ app.delete('/api/private/client-segments/:id',(req,res)=>{
+  const account=Number(res.locals.id),id=Number(req.params.id)
+  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
+  if(!Number.isSafeInteger(id)||id<=0){res.sendStatus(404);return}
+  const result=sql.prepare('DELETE FROM client_segments WHERE account=? AND id=?').run(account,id)
+  if(!result.changes){res.sendStatus(404);return}
+  res.json({ok:true})
  })
  app.get('/api/private/clients/:id/category',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
@@ -144,6 +179,17 @@ export function registerClientCrmRoutes(app:Express){
    ON CONFLICT(account,client_id) DO UPDATE SET preferences=excluded.preferences,updated_at=excluded.updated_at`).run(account,id,JSON.stringify(preferences),Date.now())
   res.json({ok:true,preferences})
  })
+ app.post('/api/private/clients/:id/interactions',(req,res)=>{
+  const account=Number(res.locals.id),id=Number(req.params.id),kind=req.body?.kind,channel=req.body?.channel,direction=req.body?.direction,summary=typeof req.body?.summary==='string'?req.body.summary.trim():''
+  if(!Number.isSafeInteger(id)||id<=0){res.sendStatus(404);return}
+  const client=sql.prepare('SELECT phone FROM clients WHERE account=? AND id=?').get(account,id) as {phone:string}|undefined
+  if(!client){res.sendStatus(404);return}
+  if(!['call','message','note','other'].includes(kind)||!['sms','email','max','telegram','push','system'].includes(channel)||!['inbound','outbound','internal'].includes(direction)||!summary||summary.length>240){res.status(400).send('Проверьте тип, канал, направление и краткий итог взаимодействия (до 240 символов).');return}
+  const eventType=kind==='call'?'manual_call':kind==='message'?'manual_message':kind==='note'?'manual_note':'manual_other'
+  const idResult=recordClientInteraction({account,phone:client.phone,eventType,channel,direction,status:kind==='message'?'unknown':'completed',summary})
+  if(!idResult){res.status(409).send('Не удалось сохранить взаимодействие.');return}
+  res.status(201).json({ok:true,id:idResult,status:kind==='message'?'unknown':'completed'})
+ })
  app.get('/api/private/clients/:id/timeline',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
   if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
@@ -189,6 +235,7 @@ export function registerClientCrmRoutes(app:Express){
 
  app.get('/api/private/client-tags',(_req,res)=>{
   const account=Number(res.locals.id)
+  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
   const rows=sql.prepare(`SELECT t.id,t.name,COUNT(l.client_id) AS clients FROM client_tags t LEFT JOIN client_tag_links l ON l.account=t.account AND l.tag_id=t.id WHERE t.account=? GROUP BY t.id,t.name ORDER BY t.name COLLATE NOCASE`).all(account)
   res.json({items:rows})
  })
