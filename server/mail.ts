@@ -1,7 +1,7 @@
 import type {Express} from 'express'
 import mailer from 'nodemailer'
 import dns from 'node:dns/promises'
-import {randomBytes,createHash,timingSafeEqual} from 'node:crypto'
+import {randomBytes,createHash,timingSafeEqual,randomUUID} from 'node:crypto'
 import {encryptPlatformSecret as seal,decryptPlatformSecret as open} from './secret-storage'
 import ip from 'ipaddr.js'
 import {z} from 'zod'
@@ -11,7 +11,6 @@ import {publicSite} from './config'
 import {createNotificationOutbox} from './notification-outbox'
 import {buildHaskimailRequestDiagnostic} from './haskimail-request'
 import {recordClientInteraction} from './client-interactions'
-import {randomUUID} from 'node:crypto'
 sql.exec('CREATE TABLE IF NOT EXISTS smtp_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT)')
 sql.exec('CREATE TABLE IF NOT EXISTS haskimail_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT, webhook_secret TEXT)')
 try{sql.exec('ALTER TABLE haskimail_settings ADD COLUMN webhook_secret TEXT')}catch{}
@@ -326,7 +325,7 @@ export async function sendClientBookingConfirmation(input:{account:number,phone:
   'Специалист: '+(input.employeeName||'не указан'),
   'Дата: '+input.day,
   'Время: '+input.time,
-  '', 'Если планы изменятся, свяжитесь с организацией для изменения или отмены записи.'].join('\\n')
+  '', 'Если планы изменятся, свяжитесь с организацией для изменения или отмены записи.'].join('\n')
  try{
   const sent=await sendPlatformMail(email,subject,body,'client_booking_confirmation',{account:input.account,phone:input.phone,appointmentId:input.appointmentId})
   recordClientInteraction({account:input.account,phone:input.phone,eventType:'email_booking_confirmation',channel:'email',direction:'outbound',status:'accepted',summary:'Email подтверждение записи принято почтовым провайдером',provider:sent.provider,providerEventId:sent.providerMessageId,metadata:{appointmentId:input.appointmentId}})
