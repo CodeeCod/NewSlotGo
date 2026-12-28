@@ -63,8 +63,8 @@ export function activeBranchCount(account:number):number{
 export function assignedPlan(account:number,c=pricing()){
  const row=sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}|undefined
  const plan=c.plans.find(p=>p.id===(row?.plan??'start'))!
- const enabledOptions=new Set(c.options.filter(option=>option.enabled!==false).map(option=>option.id))
- return {...plan,options:plan.options.filter(option=>enabledOptions.has(option)),optionLimits:{branches:Math.max(0,Number(plan.optionLimits?.branches)||0)}}
+ const disabledOptions=new Set(c.options.filter(option=>option.enabled===false).map(option=>option.id))
+ return {...plan,options:plan.options.filter(option=>!disabledOptions.has(option)),optionLimits:{branches:Math.max(0,Number(plan.optionLimits?.branches)||0)}}
 }
 export function assign(account:number,id:string){
  sql.prepare('INSERT OR REPLACE INTO subscriptions VALUES(?,?)').run(account,id)
