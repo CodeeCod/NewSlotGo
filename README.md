@@ -74,6 +74,7 @@ GreenSMS поддерживает SMS, Viber и WhatsApp в общей очер�
 
 ## Пользовательская документация
 
+- [Техническая архитектура и карта модулей](docs/ARCHITECTURE.md)
 - [Карта backend-маршрутов и frontend-покрытия](docs/BACKEND-FRONTEND-MAP.md)
 
 - [Руководство владельца](docs/USER-GUIDE-OWNER.md)
