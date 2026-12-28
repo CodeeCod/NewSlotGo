@@ -23,6 +23,7 @@ import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
 import {upsertClient,attachLegacyClients,registerClientCrmRoutes} from './client-crm'
+import {registerClientCrmTransferRoutes} from './client-crm-transfer'
 import {requestClientOtp,verifyClientOtp,consumeClientPhoneVerification,getClientHistorySession,getClientCrmSettings} from './client-otp'
 import {notifyNewAppointment} from './push'
 import {queueGreenSms,cancelPendingGreenSmsReminders} from './greensms'
@@ -384,6 +385,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  next()
  })
  registerClientCrmRoutes(app)
+ registerClientCrmTransferRoutes(app)
  registerYooKassaOwnerRoutes(app)
  registerMaxOwnerRoutes(app,audit)
  ownerMessageTemplateRoutes(app,audit)
