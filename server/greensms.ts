@@ -10,6 +10,7 @@ import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChan
 import { getMessageTemplate, type MessageEvent } from './message-templates'
 import { getGreenSmsCallCostSummary, registerGreenSmsCallRoutes } from './greensms-call'
 import { registerSmsProvider } from './sms-provider'
+import { recordClientInteraction } from './client-interactions'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
@@ -415,6 +416,24 @@ export function queueGreenSms(
 type GreenSmsWebhookPayload = {
   type: string; uuid: string; dt?: string; status: string; status_code: number
 }
+type GreenSmsDeliveryStatus = 'delivered' | 'undelivered' | 'read' | 'failed' | 'unknown'
+function mapGreenSmsDeliveryStatus(code: number): GreenSmsDeliveryStatus | null {
+  if (code === 1) return 'delivered'
+  if (code === 2) return 'undelivered'
+  if (code === 3) return 'read'
+  if (code === 16) return 'failed'
+  if (code === 34) return 'unknown'
+  return null
+}
+function clientSmsInteractionStatus(status: GreenSmsDeliveryStatus) {
+  return status === 'undelivered' || status === 'failed' ? 'failed' : status
+}
+function clientSmsInteractionSummary(status: ReturnType<typeof clientSmsInteractionStatus>) {
+  return status === 'delivered' ? 'SMS доставлено'
+    : status === 'read' ? 'Провайдер подтвердил прочтение SMS'
+    : status === 'unknown' ? 'GreenSMS не смог подтвердить итоговый статус SMS'
+    : 'SMS не доставлено'
+}
 
 export function processGreenSmsWebhook(input: unknown) {
   const parsed = z.object({
@@ -433,25 +452,37 @@ export function processGreenSmsWebhook(input: unknown) {
   }
   const channel = channelByType[event.type]
   if (!channel) return { accepted: false as const, reason: 'unsupported_event' as const }
-  const row = sql.prepare("SELECT id,account,channel,status FROM greensms_outbox WHERE provider_request_id=? AND channel=? ORDER BY id DESC LIMIT 1")
-    .get(event.uuid, channel) as { id: number; account: number; channel: string; status: string } | undefined
+  const row = sql.prepare("SELECT id,account,channel,status,recipient FROM greensms_outbox WHERE provider_request_id=? AND channel=? ORDER BY id DESC LIMIT 1")
+    .get(event.uuid, channel) as { id: number; account: number; channel: string; status: string; recipient: string } | undefined
   if (!row) return { accepted: true as const, matched: false as const, duplicate: false }
   const eventKey = createHash('sha256').update([event.type,event.uuid,event.status_code,event.dt || '',event.status].join('|')).digest('hex')
   const now = Date.now()
-  const mapped = event.status_code === 1 ? 'delivered'
-    : event.status_code === 2 ? 'undelivered'
-    : event.status_code === 16 || event.status_code === 34 ? 'failed' : null
+  const mapped = mapGreenSmsDeliveryStatus(event.status_code)
   const apply = sql.transaction(() => {
     const inserted = sql.prepare(`INSERT OR IGNORE INTO greensms_webhook_events
       (event_key,outbox_id,account,channel,provider_request_id,provider_status,status_code,provider_at,received_at)
       VALUES(?,?,?,?,?,?,?,?,?)`)
       .run(eventKey,row.id,row.account,channel,event.uuid,event.status,event.status_code,event.dt || null,now)
     if (!inserted.changes) return { accepted: true as const, matched: true as const, duplicate: true }
-    // A callback can only settle a message still awaiting delivery. It cannot
-    // reopen or downgrade a terminal state, nor alter an unrelated outbox row.
-    if (mapped && (row.status === 'accepted' || row.status === 'unknown')) {
-      sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
-        .run(mapped, mapped === 'delivered' ? null : event.status.slice(0,180), now, row.id)
+    // Provider status may advance accepted/unknown to a final state, and
+    // delivered to read. A late callback must never downgrade read or another
+    // terminal result.
+    const canAdvance = row.status === 'accepted' || row.status === 'unknown'
+      || (row.status === 'delivered' && mapped === 'read')
+    if (mapped && canAdvance) {
+      const updated = sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND (status IN ('accepted','unknown') OR (status='delivered' AND ?='read'))")
+        .run(mapped, mapped === 'delivered' || mapped === 'read' ? null : event.status.slice(0,180), now, row.id, mapped)
+      if (updated.changes && channel === 'sms') {
+        const interactionStatus = clientSmsInteractionStatus(mapped)
+        recordClientInteraction({
+          account: row.account, phone: row.recipient, eventType: 'sms_delivery_' + interactionStatus,
+          channel: 'sms', direction: 'outbound', status: interactionStatus,
+          summary: clientSmsInteractionSummary(interactionStatus),
+          provider: 'greensms', providerEventId: 'greensms:' + event.uuid + ':' + interactionStatus,
+          occurredAt: event.dt ? Date.parse(event.dt) || now : now,
+          metadata: { reasonCode: String(event.status_code) },
+        })
+      }
     }
     return { accepted: true as const, matched: true as const, duplicate: false }
   })
@@ -505,7 +536,7 @@ function enqueueDueGreenSmsReminders(now: number) {
 type GreenSmsOutboxRow = {
   id: number; account: number; account_scope: 'platform' | 'organization'
   recipient: string; message: string; sender: string; event_type: string
-  secret_snapshot: string; attempts: number; next_attempt: number
+  secret_snapshot: string; attempts: number; next_attempt: number; status: string
   channel?: GreenSmsChannel | 'sms'; channel_options?: string
 }
 
@@ -540,7 +571,7 @@ export function getGreenSmsReliability(account: number | null, now = Date.now())
     SUM(CASE WHEN status='accepted' AND created_at<=? THEN 1 ELSE 0 END) AS awaitingProviderStatus,
     SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS requiresReview,
     MIN(CASE WHEN status IN ('queued','budget_blocked') THEN created_at END) AS oldestPendingAt,
-    AVG(CASE WHEN status IN ('delivered','undelivered','failed') THEN MAX(0,updated_at-created_at) END) AS averageFinalizationMs
+    AVG(CASE WHEN status IN ('delivered','read','undelivered','failed') THEN MAX(0,updated_at-created_at) END) AS averageFinalizationMs
     FROM greensms_outbox WHERE 1=1${scope}`).get(...(account === null ? [now - 10 * 60_000, now - 15 * 60_000] : [now - 10 * 60_000, now - 15 * 60_000, account])) as any
   const oldestPendingAt = row?.oldestPendingAt == null ? null : Number(row.oldestPendingAt)
   return {
@@ -563,14 +594,20 @@ export async function processGreenSmsQueue(now = Date.now()) {
   try {
     recoverStaleGreenSmsSending(now)
     enqueueDueGreenSmsReminders(now)
-    const accepted = sql.prepare("SELECT * FROM greensms_outbox WHERE status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?) ORDER BY id LIMIT 1")
-      .get(now - 60_000) as (GreenSmsOutboxRow & { provider_request_id: string }) | undefined
+    const accepted = sql.prepare(`SELECT * FROM greensms_outbox
+      WHERE (status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?))
+         OR (status='delivered' AND created_at>=? AND (status_checked_at IS NULL OR status_checked_at<=?)
+             AND NOT EXISTS (SELECT 1 FROM greensms_outbox queued WHERE queued.status IN ('queued','budget_blocked') AND queued.next_attempt<=?))
+      ORDER BY CASE WHEN status='accepted' THEN 0 ELSE 1 END,id LIMIT 1`)
+      .get(now - 60_000, now - 24 * 60 * 60_000, now - 5 * 60_000, now) as (GreenSmsOutboxRow & { provider_request_id: string }) | undefined
     if (accepted) {
-      // Claim the polling slot atomically. Multiple Amvera instances may run the
-      // worker at once; only one may query a provider status for this message.
+      // Accepted messages are checked every minute. A delivered message is
+      // checked less often for a possible provider-confirmed read receipt.
+      // Claiming a poll must not change the actual delivery timestamp.
+      const pollInterval = accepted.status === 'delivered' ? 5 * 60_000 : 60_000
       const pollClaim = sql.prepare(
-        "UPDATE greensms_outbox SET status_checked_at=?,updated_at=? WHERE id=? AND status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?)",
-      ).run(now, now, accepted.id, now - 60_000)
+        "UPDATE greensms_outbox SET status_checked_at=? WHERE id=? AND status=? AND (status_checked_at IS NULL OR status_checked_at<=?)",
+      ).run(now, accepted.id, accepted.status, now - pollInterval)
       if (pollClaim.changes) {
       try {
         const token = decryptPlatformSecret(accepted.secret_snapshot)
@@ -581,14 +618,29 @@ export async function processGreenSmsQueue(now = Date.now()) {
         // Some provider responses expose the final charge only during status lookup.
         recordProviderCost(accepted.id, status)
         const code = Number(status.status_code)
-        const mapped = code === 1 ? 'delivered' : code === 2 ? 'undelivered' : code === 16 || code === 34 ? 'failed' : 'accepted'
-        const detail = mapped === 'undelivered' || mapped === 'failed'
-          ? (typeof status.status === 'string' ? status.status.slice(0, 180) : null)
-          : null
-        // A webhook may finalize this message while the status request is in flight.
-        // Never let a stale polling response overwrite that terminal callback state.
-        sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='accepted'")
-          .run(mapped, detail, Date.now(), accepted.id)
+        const mapped = mapGreenSmsDeliveryStatus(code)
+        // Polling can advance accepted to a provider-confirmed result, or
+        // delivered to read. Unknown/intermediate codes leave the known state intact.
+        const canAdvance = accepted.status === 'accepted'
+          || (accepted.status === 'delivered' && mapped === 'read')
+        if (mapped && canAdvance) {
+          const detail = mapped === 'undelivered' || mapped === 'failed' || mapped === 'unknown'
+            ? (typeof status.status === 'string' ? status.status.slice(0, 180) : null)
+            : null
+          const finalizedAt = Date.now()
+          const finalized = sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status=?")
+            .run(mapped, detail, finalizedAt, accepted.id, accepted.status)
+          if (finalized.changes && (accepted.channel || 'sms') === 'sms') {
+            const interactionStatus = clientSmsInteractionStatus(mapped)
+            recordClientInteraction({
+              account: accepted.account, phone: accepted.recipient, eventType: 'sms_delivery_' + interactionStatus,
+              channel: 'sms', direction: 'outbound', status: interactionStatus,
+              summary: clientSmsInteractionSummary(interactionStatus),
+              provider: 'greensms', providerEventId: 'greensms:' + accepted.provider_request_id + ':' + interactionStatus,
+              occurredAt: finalizedAt, metadata: { reasonCode: String(code) },
+            })
+          }
+        }
         return 'polled' as const
       } catch {
         // status_checked_at is the retry gate: a transient status API failure
@@ -905,13 +957,14 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
     SUM(CASE WHEN status='sending' THEN 1 ELSE 0 END) AS sending,
     SUM(CASE WHEN status='accepted' THEN 1 ELSE 0 END) AS accepted,
     SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status='read' THEN 1 ELSE 0 END) AS read,
     SUM(CASE WHEN status='undelivered' THEN 1 ELSE 0 END) AS undelivered,
     SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,
     SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS unknown,
     SUM(CASE WHEN status='cancelled' THEN 1 ELSE 0 END) AS cancelled
     FROM greensms_outbox WHERE created_at>=?${scopeSql}`).get(...params) as Record<string, number | null>
   const events = sql.prepare(`SELECT event_type AS eventType,COUNT(*) AS total,
-    SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status IN ('delivered','read') THEN 1 ELSE 0 END) AS delivered,
     SUM(CASE WHEN status IN ('failed','undelivered') THEN 1 ELSE 0 END) AS failed
     FROM greensms_outbox WHERE created_at>=?${scopeSql} GROUP BY event_type ORDER BY total DESC,event_type`)
     .all(...params) as { eventType: string; total: number; delivered: number; failed: number }[]
@@ -919,13 +972,13 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
     FROM greensms_outbox WHERE created_at>=?${scopeSql} GROUP BY account_scope ORDER BY account_scope`)
     .all(...params) as { scope: string; total: number }[]
   const channels = sql.prepare(`SELECT channel AS channel,COUNT(*) AS total,
-    SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status IN ('delivered','read') THEN 1 ELSE 0 END) AS delivered,
     SUM(CASE WHEN status IN ('failed','undelivered') THEN 1 ELSE 0 END) AS failed
     FROM greensms_outbox WHERE created_at>=?${scopeSql} GROUP BY channel ORDER BY total DESC,channel`)
     .all(...params) as { channel: string; total: number; delivered: number; failed: number }[]
   const dailyRows = sql.prepare(`SELECT strftime('%Y-%m-%d',created_at/1000,'unixepoch') AS day,
     COUNT(*) AS total,
-    SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,
+    SUM(CASE WHEN status IN ('delivered','read') THEN 1 ELSE 0 END) AS delivered,
     SUM(CASE WHEN status IN ('failed','undelivered') THEN 1 ELSE 0 END) AS failed
     FROM greensms_outbox WHERE created_at>=?${scopeSql}
     GROUP BY strftime('%Y-%m-%d',created_at/1000,'unixepoch') ORDER BY day`)
@@ -937,21 +990,22 @@ export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 =
     return { day, total: row?.total || 0, delivered: row?.delivered || 0, failed: row?.failed || 0 }
   })
   const number = (key: string) => Number(totals[key] || 0)
-  const terminal = number('delivered') + number('undelivered') + number('failed')
+  const terminal = number('delivered') + number('read') + number('undelivered') + number('failed')
   return {
     days,
     since: new Date(firstDay).toISOString(),
     total: number('total'),
     statuses: {
       queued: number('queued'), budgetBlocked: number('budgetBlocked'), sending: number('sending'), accepted: number('accepted'),
-      delivered: number('delivered'), undelivered: number('undelivered'),
+      delivered: number('delivered'), read: number('read'), undelivered: number('undelivered'),
       failed: number('failed'), unknown: number('unknown'), cancelled: number('cancelled'),
     },
     delivery: {
       checked: terminal,
-      delivered: number('delivered'),
+      delivered: number('delivered') + number('read'),
+      read: number('read'),
       failed: number('undelivered') + number('failed'),
-      rate: terminal ? Math.round(number('delivered') / terminal * 1000) / 10 : null,
+      rate: terminal ? Math.round((number('delivered') + number('read')) / terminal * 1000) / 10 : null,
     },
     events,
     accounts,

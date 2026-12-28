@@ -19,6 +19,14 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     const bots=createMaxService(db)
     db.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,company TEXT)')
     db.prepare('INSERT INTO owners(id,company) VALUES(7,?)').run('Test company')
+    db.exec("CREATE TABLE clients(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,phone TEXT NOT NULL,name TEXT NOT NULL DEFAULT '',UNIQUE(account,phone))")
+    db.exec(`CREATE TABLE client_interactions(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,client_id INTEGER,phone TEXT NOT NULL,event_type TEXT NOT NULL,
+      channel TEXT NOT NULL,direction TEXT NOT NULL,status TEXT NOT NULL,summary TEXT NOT NULL,provider TEXT,provider_event_id TEXT,
+      metadata TEXT NOT NULL DEFAULT '{}',occurred_at INTEGER NOT NULL,created_at INTEGER NOT NULL,
+      UNIQUE(account,channel,provider,provider_event_id)
+    )`)
+    db.prepare("INSERT INTO clients(account,phone,name) VALUES(7,'+79990000000','Test client')").run()
     bots.saveBot('organization',7,'org-token','Org bot')
     let sends=0
     const delivery=createMaxDelivery(db,async (url,init)=>{
@@ -52,6 +60,28 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     await delivery.drain()
     assert.equal(sends,3)
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_notification_outbox WHERE status='sent'").get() as any).n,3)
+    const outbound = db.prepare("SELECT event_type,channel,direction,status,summary,provider,provider_event_id,metadata FROM client_interactions WHERE account=7 AND direction='outbound' ORDER BY id").all() as any[]
+    assert.equal(outbound.length, 2) // link confirmation and appointment notification
+    const bookingNotification = outbound.find(item => item.provider_event_id === 'max:outbox:3')
+    assert.ok(bookingNotification)
+    assert.deepEqual({channel:bookingNotification.channel,direction:bookingNotification.direction,status:bookingNotification.status,provider:bookingNotification.provider},
+      {channel:'max',direction:'outbound',status:'accepted',provider:'max'})
+    assert.equal(bookingNotification.summary, 'Уведомление MAX о создании записи принято')
+    assert.ok(!['delivered','read','opened','clicked'].includes(bookingNotification.status))
+    assert.equal(JSON.stringify(outbound).includes('Test company:'), false)
+    const inbound={update_type:'message_created',timestamp:1798370000000,chat_id:55,user:{user_id:55},message:{body:{text:'Привет'}}}
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',inbound),{ok:true,duplicate:false})
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',inbound),{ok:true,duplicate:true})
+    const interactions=db.prepare("SELECT event_type,channel,direction,status,summary,provider_event_id FROM client_interactions WHERE account=7 ORDER BY id").all() as any[]
+    assert.equal(interactions.length,3) // link confirmation, appointment notification and inbound message
+    const inboundInteraction = interactions.find(item => item.event_type === 'max_message_received')
+    assert.ok(inboundInteraction)
+    assert.equal(inboundInteraction.channel,'max')
+    assert.equal(inboundInteraction.direction,'inbound')
+    assert.equal(inboundInteraction.status,'completed')
+    assert.equal(inboundInteraction.summary,'Получено входящее сообщение MAX')
+    assert.match(inboundInteraction.provider_event_id,/^max:webhook:/)
+    assert.equal(JSON.stringify(interactions).includes('Привет'),false)
     db.close()
   } finally {
     if(previous===undefined)delete process.env.SLOTGO_KEY_FILE

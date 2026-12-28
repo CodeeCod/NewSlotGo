@@ -40,13 +40,14 @@ function getAdvancedAnalytics(account: number | null, days: 7 | 30 | 90, now = D
   const byChannel = CHANNELS.map(channel => {
     const channelRows = rows.filter(row => row.channel === channel)
     const count = (status: string) => channelRows.filter(row => row.status === status).length
-    const delivered = count('delivered')
+    const read = count('read')
+    const delivered = count('delivered') + read
     const undelivered = count('undelivered')
     const failed = count('failed')
     const terminal = delivered + undelivered + failed
-    const pricedDelivered = channelRows.filter(row => row.status === 'delivered' && row.provider_cost_minor !== null && !!row.provider_cost_currency)
+    const pricedDelivered = channelRows.filter(row => ['delivered','read'].includes(row.status) && row.provider_cost_minor !== null && !!row.provider_cost_currency)
     const costCurrencies = new Map<string, { pricedDeliveredMessages: number; unpricedDeliveredMessages: number; costMinor: number }>()
-    for (const row of channelRows.filter(item => item.status === 'delivered')) {
+    for (const row of channelRows.filter(item => ['delivered','read'].includes(item.status))) {
       const currency = row.provider_cost_currency || 'UNCONFIRMED'
       const item = costCurrencies.get(currency) || { pricedDeliveredMessages: 0, unpricedDeliveredMessages: 0, costMinor: 0 }
       if (row.provider_cost_minor !== null && row.provider_cost_currency) {
@@ -71,6 +72,7 @@ function getAdvancedAnalytics(account: number | null, days: 7 | 30 | 90, now = D
       sending: count('sending'),
       accepted: count('accepted'),
       delivered,
+      read,
       undelivered,
       failed,
       unknown: count('unknown'),
