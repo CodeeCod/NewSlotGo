@@ -9,6 +9,7 @@ import { getGreenSmsReconciliation, importGreenSmsStatement, recordGreenSmsBalan
 import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChannel } from './greensms-channels'
 import { getMessageTemplate, type MessageEvent } from './message-templates'
 import { getGreenSmsCallCostSummary, registerGreenSmsCallRoutes } from './greensms-call'
+import { registerSmsProvider } from './sms-provider'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
@@ -832,6 +833,35 @@ export function resolveGreenSmsAccount(account: number) {
     sender: platform.sender,
   }
 }
+
+
+// GreenSMS is an adapter for the provider-neutral transactional SMS contract.
+// CRM/OTP callers never depend on GreenSMS request formats or channel routing.
+registerSmsProvider({
+  id: 'greensms',
+  name: 'GreenSMS',
+  async send({ account, recipient, message, idempotencyKey }) {
+    assertGreenSmsModuleEnabled()
+    const resolved = resolveGreenSmsAccount(account)
+    if (!resolved.available) {
+      throw Object.assign(new Error('SMS-аккаунт организации недоступен.'), { httpStatus: 503 })
+    }
+    if (!hasOption(account, 'sms')) {
+      throw Object.assign(new Error('SMS не входит в тариф организации.'), { httpStatus: 403 })
+    }
+    const result = await greenSmsRequest(resolved.token, '/sms/send', {
+      to: recipient.replace(/^\\+/, ''),
+      txt: message,
+      ...(resolved.sender ? { from: resolved.sender } : {}),
+      tag: idempotencyKey.slice(0, 36),
+    }, 'POST')
+    const providerMessageId = typeof result.request_id === 'string' ? result.request_id : ''
+    if (!/^[0-9a-f-]{36}$/i.test(providerMessageId)) {
+      throw Object.assign(new Error('GreenSMS не вернул идентификатор сообщения.'), { httpStatus: 502 })
+    }
+    return { providerId: 'greensms', providerMessageId, status: 'accepted' as const }
+  },
+})
 
 
 export function getGreenSmsAnalytics(account: number | null, days: 7 | 30 | 90 = 30, now = Date.now()) {
