@@ -40,6 +40,9 @@ for(const required of requiredPlans){
  else if(required.id==='business'&&existing.status==='soon'){existing.status='active';existing.description=required.description;plansMigrated=true}
  else if(required.id==='professional'&&existing.status!=='active'){existing.status='active';existing.description=required.description;plansMigrated=true}
 }
+// Make CRM available on the Professional plan for existing installations too.
+const professionalPlan=storedDocument.plans.find(plan=>plan.id==='professional')
+if(professionalPlan&&!professionalPlan.options.includes('crm')){professionalPlan.options.push('crm');plansMigrated=true}
 if(plansMigrated){storedDocument.revision++;sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))}
 const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram','sms','crm'])
 export function pricing():Pricing{
@@ -87,8 +90,9 @@ const schema=z.object({
 const unique=(a:string[])=>new Set(a).size===a.length
 export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>void){
  app.get('/api/plans',(_,res)=>{
-  const c=pricing(),plans=c.plans.filter(p=>p.status!=='hidden')
-  res.set('Cache-Control','no-store').json({...c,plans,options:c.options.filter(o=>plans.some(p=>p.options.includes(o.id)))})
+  const c=pricing(),enabled=new Set(c.options.filter(option=>option.enabled!==false).map(option=>option.id))
+  const plans=c.plans.filter(p=>p.status!=='hidden').map(plan=>({...plan,options:plan.options.filter(option=>enabled.has(option))}))
+  res.set('Cache-Control','no-store').json({...c,plans,options:c.options.filter(o=>enabled.has(o.id)&&plans.some(p=>p.options.includes(o.id)))})
  })
  app.post('/api/admin/pricing',(req,res)=>{
   const result=schema.safeParse(req.body)
