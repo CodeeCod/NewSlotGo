@@ -2,8 +2,8 @@ import {useState} from 'react'
 import {Plus,Pencil,X,Check,Trash2} from 'lucide-react'
 import type {Pricing,Plan} from '@shared/plans'
 const labels={active:'Доступен',soon:'В разработке',hidden:'Скрыт'}
-type PricingOption={id:string,name:string,limit?:number}
-const builtInOptionIds=new Set(['calendar','services','branches','reports','push','telegram'])
+type PricingOption={id:string,name:string,limit?:number,enabled?:boolean}
+const builtInOptionIds=new Set(['calendar','services','branches','reports','push','telegram','crm'])
 type Props={rates:Pricing,orgs:{plan:string}[],save:(data:Pricing)=>Promise<void>}
 export function Rates({rates,orgs,save}:Props){
  const [plan,edit]=useState<Plan>(),[option,rename]=useState<PricingOption>()
@@ -64,10 +64,11 @@ export function Rates({rates,orgs,save}:Props){
  {option&&<form onSubmit={e=>{
  e.preventDefault()
  const f=new FormData(e.currentTarget),id=option.id||crypto.randomUUID()
- const o:PricingOption={id,name:String(f.get('name')).trim()}
+ const o:PricingOption={id,name:String(f.get('name')).trim(),...(option.id==='crm'?{enabled:f.has('enabled')}:option.enabled===undefined?{}:{enabled:option.enabled})}
  submit({...rates,options:option.id?options.map(x=>x.id===o.id?o:x):[...options,o]})
  }}>
  <label>Название опции<input autoFocus required name="name" maxLength={90} defaultValue={option.name}/></label>
+ {option.id==='crm'&&<><label className="switch"><input type="checkbox" name="enabled" defaultChecked={option.enabled!==false}/>Глобально включить CRM на платформе</label><p>При отключении CRM станет недоступна всем организациям, независимо от тарифа. Данные и история клиентов сохранятся.</p></>}
  <p>{used.length?'Входит в тарифы: '+used.map(x=>x.name).join(', '):'Добавьте опцию в нужные тарифы через «Изменить».'}</p>
  {error&&<p role="alert">{error}</p>}<button className="primary wide" disabled={busy}>Сохранить опцию</button>
  {customOption&&<button type="button" className="wide danger" disabled={busy} onClick={deleteOption}><Trash2/>Удалить пользовательскую опцию</button>}
