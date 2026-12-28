@@ -11,7 +11,8 @@ process.env.SLOTGO_DB=join(directory,'clients.sqlite')
 process.env.NODE_ENV='test'
 const {registerRoutes}=await import('../server/routes')
 const {sql}=await import('../server/storage')
-import {registerVerifiedOwner} from './verified-owner'\nimport {today} from '../shared/model'
+import {registerVerifiedOwner} from './verified-owner'
+import {today} from '../shared/model'
 const app=express();app.use(express.json())
 const server=createServer(app)
 await registerRoutes(server,app)
