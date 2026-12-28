@@ -144,9 +144,12 @@ export function registerClientLoyaltyRoutes(app:Express){
   const parsed=z.object({delta:z.number().int().min(-1000000).max(1000000).refine(v=>v!==0),reason:z.string().trim().min(3).max(160)}).strict().safeParse(req.body)
   if(!id.success||!parsed.success){res.status(400).send('Укажите клиента, количество баллов и причину корректировки.');return}
   if(!ensureClient(account,id.data)){res.sendStatus(404);return}
-  const current=wallet(account,id.data)
-  if(current.balance+parsed.data.delta<0){res.status(409).send('Недостаточно бонусных баллов.');return}
-  sql.transaction(()=>addLedger(account,id.data,parsed.data.delta,parsed.data.reason,'manual',null)).immediate()
+  const changed=sql.transaction(()=>{
+   const current=wallet(account,id.data)
+   if(current.balance+parsed.data.delta<0)return false
+   return addLedger(account,id.data,parsed.data.delta,parsed.data.reason,'manual',null)
+  }).immediate()
+  if(!changed){res.status(409).send('Недостаточно бонусных баллов.');return}
   res.json(wallet(account,id.data))
  })
  app.put('/api/private/loyalty/clients/:id/discount',(req,res)=>{
