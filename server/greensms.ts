@@ -434,8 +434,8 @@ export function processGreenSmsWebhook(input: unknown) {
   }
   const channel = channelByType[event.type]
   if (!channel) return { accepted: false as const, reason: 'unsupported_event' as const }
-  const row = sql.prepare("SELECT id,account,channel,status FROM greensms_outbox WHERE provider_request_id=? AND channel=? ORDER BY id DESC LIMIT 1")
-    .get(event.uuid, channel) as { id: number; account: number; channel: string; status: string } | undefined
+  const row = sql.prepare("SELECT id,account,channel,status,recipient FROM greensms_outbox WHERE provider_request_id=? AND channel=? ORDER BY id DESC LIMIT 1")
+    .get(event.uuid, channel) as { id: number; account: number; channel: string; status: string; recipient: string } | undefined
   if (!row) return { accepted: true as const, matched: false as const, duplicate: false }
   const eventKey = createHash('sha256').update([event.type,event.uuid,event.status_code,event.dt || '',event.status].join('|')).digest('hex')
   const now = Date.now()
@@ -455,7 +455,7 @@ export function processGreenSmsWebhook(input: unknown) {
         .run(mapped, mapped === 'delivered' ? null : event.status.slice(0,180), now, row.id)
       if (updated.changes && channel === 'sms') {
         const interactionStatus = mapped === 'delivered' ? 'delivered' : 'failed'
-        const recipient = (sql.prepare('SELECT recipient FROM greensms_outbox WHERE id=?').get(row.id) as { recipient: string } | undefined)?.recipient || ''
+        const recipient = row.recipient
         recordClientInteraction({
           account: row.account, phone: recipient, eventType: 'sms_delivery_' + interactionStatus,
           channel: 'sms', direction: 'outbound', status: interactionStatus,
