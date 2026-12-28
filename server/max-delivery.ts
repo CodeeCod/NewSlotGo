@@ -63,7 +63,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       link_confirmed: 'Подтверждение подписки MAX принято',
     }
     const summary = status === 'failed' ? 'Не удалось отправить уведомление MAX' : (labels[String(item.event)] || 'Уведомление MAX принято')
-    const appointmentMatch = String(item.dedupe_key || '').match(/^(?:appointment|reminder):\\d+:(\\d+):/)
+    const appointmentMatch = String(item.dedupe_key || '').match(/^(?:appointment|reminder):\d+:(\d+):/)
     recordClientInteraction({
       account: Number(item.account), phone, eventType: 'max_notification_' + String(item.event).slice(0, 40),
       channel: 'max', direction: 'outbound', status, summary, provider: 'max',
