@@ -72,7 +72,7 @@ test('Haskimail webhook validates signature, deduplicates events and updates del
  assert.equal((await call('/api/webhooks/haskimail',makeEvent('clicked','2026-12-24T10:00:40.000Z'))).status,200)
  assert.equal((await call('/api/webhooks/haskimail',makeEvent('complained','2026-12-24T10:03:00.000Z'))).status,200)
  assert.deepEqual(timelineRows().map((item:any)=>item.status),['delivered','opened','clicked','complained'])
- assert.deepEqual(timelineRows().map((item:any)=>item.eventType),['email_provider_delivered','email_provider_delivered','email_provider_opened','email_provider_clicked','email_provider_complained'])
+ assert.deepEqual(timelineRows().map((item:any)=>item.eventType),['email_provider_delivered','email_provider_opened','email_provider_clicked','email_provider_complained'])
  assert.equal((sql.prepare("SELECT status FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+messageId) as any).status,'accepted','the original acceptance event must remain intact')
  // A late receipt is retained as history but cannot roll back the latest message state.
  assert.equal((await call('/api/webhooks/haskimail',makeEvent('delivered','2026-12-24T09:59:00.000Z'))).status,200)
