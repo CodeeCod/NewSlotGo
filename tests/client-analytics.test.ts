@@ -60,8 +60,8 @@ test('customer analytics calculates repeat visits, retention, LTV, lost customer
  const campaignInfo=await campaign.json() as {id:number}
  sql.prepare('INSERT INTO qr_booking_attribution(account,appointment_id,source_type,source_id,branch,staff,created) VALUES(?,?,?,?,?,?,?)').run(account,first,'campaign',campaignInfo.id,0,staffId,Date.parse('2026-12-02T10:00:00Z'))
  sql.prepare('INSERT INTO qr_booking_attribution(account,appointment_id,source_type,source_id,branch,staff,created) VALUES(?,?,?,?,?,?,?)').run(account,second,'campaign',campaignInfo.id,0,staffId,Date.parse('2026-12-18T10:00:00Z'))
- sql.prepare('INSERT INTO qr_analytics_events(account,event_type,source_type,source_id,branch,staff,session_hash,occurred) VALUES(?,?,?,?,?,?,?,?)').run(account,'page_view','campaign',campaignInfo.id,0,staff,'analytics-session-000001',Date.parse('2026-12-01T10:00:00Z'))
- sql.prepare('INSERT INTO qr_analytics_events(account,event_type,source_type,source_id,branch,staff,session_hash,occurred) VALUES(?,?,?,?,?,?,?,?)').run(account,'booking_start','campaign',campaignInfo.id,0,staff,'analytics-session-000002',Date.parse('2026-12-01T11:00:00Z'))
+ sql.prepare('INSERT INTO qr_analytics_events(account,event_type,source_type,source_id,branch,staff,session_hash,occurred) VALUES(?,?,?,?,?,?,?,?)').run(account,'page_view','campaign',campaignInfo.id,0,staffId,'analytics-session-000001',Date.parse('2026-12-01T10:00:00Z'))
+ sql.prepare('INSERT INTO qr_analytics_events(account,event_type,source_type,source_id,branch,staff,session_hash,occurred) VALUES(?,?,?,?,?,?,?,?)').run(account,'booking_start','campaign',campaignInfo.id,0,staffId,'analytics-session-000002',Date.parse('2026-12-01T11:00:00Z'))
  const response=await api('/api/private/client-analytics?from=2026-12-01&to=2026-12-31&lostAfterDays=90', 'GET',undefined,owner.token)
  assert.equal(response.status,200)
  const data=await response.json() as any
