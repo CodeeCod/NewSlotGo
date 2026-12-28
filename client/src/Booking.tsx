@@ -104,7 +104,7 @@ export function BookingSettings({a}:{a:Account}){
 }
 function ClientHistoryAccess({slug}:{slug:string}){
  const api='book/'+encodeURIComponent(slug)
- const [phone,setPhone]=useState(''),[challenge,setChallenge]=useState(''),[code,setCode]=useState(''),[session,setSession]=useState(''),[history,setHistory]=useState<any>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('')
+ const [phone,setPhone]=useState(''),[challenge,setChallenge]=useState(''),[code,setCode]=useState(''),[,setSession]=useState(''),[history,setHistory]=useState<any>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('')
  async function requestCode(){
   const normalized=normalizePhone(phone)
   if(!normalized){setError('Укажите корректный номер телефона.');return}
