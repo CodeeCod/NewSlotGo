@@ -7,7 +7,7 @@ import {hasOption} from './plans'
 
 type ImportRow={name:string,phone:string,notes:string,category:string,tags:string[],preferredTime:string,preferredDays:number[],preferredServices:string[],preferredStaff:string}
 const columns=['name','phone','notes','category','tags','preferredTime','preferredDays','preferredServices','preferredStaff']
-const aliases:Record<string,string>={имя:'name',телефон:'phone',заметки:'notes',категория:'category',метки:'tags',предпочтительноевремя:'preferredTime',дни:'preferredDays',услуги:'preferredServices',сотрудник:'preferredStaff'}
+const aliases:Record<string,string>={preferredtime:'preferredTime',preferreddays:'preferredDays',preferredservices:'preferredServices',preferredstaff:'preferredStaff',имя:'name',телефон:'phone',заметки:'notes',категория:'category',метки:'tags',предпочтительноевремя:'preferredTime',дни:'preferredDays',услуги:'preferredServices',сотрудник:'preferredStaff'}
 const xmlEscape=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;')
 const xmlDecode=(s:string)=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&')
 function csvRead(s:string){
