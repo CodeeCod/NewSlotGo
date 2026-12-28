@@ -162,3 +162,33 @@ test('MAX admin diagnostics reports a missing subscription event type', async ()
     await rm(directory,{recursive:true,force:true})
   }
 })
+
+test('MAX webhook URL remains available when MAX rejects subscription registration', async () => {
+  const directory=await mkdtemp(join(tmpdir(),'slotgo-max-webhook-url-'))
+  const previousKey=process.env.SLOTGO_KEY_FILE
+  const previousSite=process.env.SITE_URL
+  process.env.SLOTGO_KEY_FILE=join(directory,'key')
+  process.env.SITE_URL='https://slotgo-test.example'
+  const db=new Database(':memory:')
+  try {
+    const {createMaxService}=await import('../server/max')
+    const {createMaxDelivery}=await import('../server/max-delivery')
+    const bots=createMaxService(db)
+    bots.saveBot('platform',0,'platform-token','SlotGo')
+    const delivery=createMaxDelivery(db,async()=>new Response(JSON.stringify({error:'subscription rejected'}),{status:400}))
+    const result=await delivery.subscribe('platform',0)
+    assert.equal(result.ok,false)
+    const info=delivery.webhookInfo('platform',0)
+    assert.match(info.url,/^https:\\/\\/slotgo-test\\.example\\/api\\/max\\/webhook\\/[a-f0-9]{48}$/)
+    const stored=db.prepare("SELECT webhook_key,webhook_secret_encrypted FROM max_bots WHERE scope='platform' AND account=0").get() as any
+    assert.ok(stored.webhook_key)
+    assert.ok(stored.webhook_secret_encrypted)
+  } finally {
+    if(previousKey===undefined)delete process.env.SLOTGO_KEY_FILE
+    else process.env.SLOTGO_KEY_FILE=previousKey
+    if(previousSite===undefined)delete process.env.SITE_URL
+    else process.env.SITE_URL=previousSite
+    db.close()
+    await rm(directory,{recursive:true,force:true})
+  }
+})
