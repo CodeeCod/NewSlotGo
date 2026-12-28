@@ -235,7 +235,7 @@ export function StaffPortal({back}:{back:()=>void}){
 
 type ClientAnalyticsData={
  period:{from:string,to:string,previousFrom:string,previousTo:string,lostAfterDays:number}
- totals:{completedVisits:number,activeClients:number,repeatClients:number,repeatRate:number,returningClients:number,previousClients:number,retentionRate:number,newClients:number,amount:number,averageCheck:number,lifetimeValueTotal:number,lifetimeValueAverage:number,lostClients:number}
+ totals:{completedVisits:number,activeClients:number,repeatClients:number,repeatVisits:number,repeatRate:number,returningClients:number,previousClients:number,retentionRate:number,newClients:number,amount:number,averageCheck:number,lifetimeValueTotal:number,lifetimeValueAverage:number,lostClients:number}
  employees:{staff:number,name:string,completed:number,noShows:number,noShowRate:number,uniqueClients:number,repeatClients:number,amount:number,average:number}[]
  lost:{clientId:number,name:string,phone:string,lastVisit:string,daysSince:number,visits:number,lifetimeValue:number}[]
  marketing:{sourceType:string,sourceId:number,name:string,views:number,starts:number,bookings:number,completed:number,amount:number,bookingConversion:number,completionRate:number}[]
@@ -262,6 +262,7 @@ export function ClientAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from
     {[
      ['Завершённые посещения',String(data.totals.completedVisits)],
      ['Активные клиенты',String(data.totals.activeClients)],
+     ['Повторные посещения',String(data.totals.repeatVisits)],
      ['Повторные клиенты',data.totals.repeatClients+' · '+data.totals.repeatRate+'%'],
      ['Удержание',data.totals.retentionRate+'%'],
      ['Средний чек',money(data.totals.averageCheck)],
