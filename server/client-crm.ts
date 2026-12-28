@@ -19,7 +19,6 @@ sql.exec(`
  CREATE INDEX IF NOT EXISTS client_events_client_idx ON client_events(account,client_id,created_at DESC,id DESC);
  CREATE INDEX IF NOT EXISTS client_events_filter_idx ON client_events(account,client_id,type,created_at DESC,id DESC);
  CREATE INDEX IF NOT EXISTS client_interactions_filter_idx ON client_interactions(account,client_id,channel,event_type,occurred_at DESC,id DESC);
- CREATE INDEX IF NOT EXISTS appointments_client_idx ON appointments(account,json_extract(details,'$.clientId'),id DESC);
 `)
 
 export function upsertClient(account:number,name:string,rawPhone:string,appointmentId:number|null,type:ClientEventType,payload:Record<string,unknown>={}):number|null{
@@ -41,6 +40,7 @@ const intParam=(value:unknown,fallback:number,min:number,max:number)=>{const n=N
 const dayStart=(value:unknown)=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)?Date.parse(value+'T00:00:00.000Z'):null
 const dayEnd=(value:unknown)=>{const n=dayStart(value);return n===null?null:n+86400000}
 export function registerClientCrmRoutes(app:Express){
+ sql.exec("CREATE INDEX IF NOT EXISTS appointments_client_idx ON appointments(account,json_extract(details,'$.clientId'),id DESC)")
  app.use('/api/private/clients',(req,res,next)=>{if(!hasOption(res.locals.id,'crm')){res.status(403).send('CRM и история клиентов не входят в ваш тариф или отключены суперадминистратором.');return}next()})
  app.get('/api/private/clients/settings',(_req,res)=>res.json(getClientCrmSettings(Number(res.locals.id))))
  app.put('/api/private/clients/settings',(req,res)=>{const enabled=req.body?.smsVerificationEnabled;if(typeof enabled!=='boolean'){res.status(400).send('Укажите, включено ли SMS-подтверждение.');return}res.json({ok:true,...setClientSmsVerification(Number(res.locals.id),enabled)})})
