@@ -54,8 +54,10 @@ async function apiRequest(path:string, init:RequestInit={}) {
 }
 export function isAllowedYooKassaIp(value:string) {
  try {
-  const address=ipaddr.process(value)
-  return WEBHOOK_IPS.some(cidr=>{const [network,bits]=ipaddr.parseCIDR(cidr);return address.kind()===network.kind()&&address.match(network,bits)})
+  const parsed=ipaddr.parse(value)
+  const address=parsed.kind()==='ipv6'&&parsed.isIPv4MappedAddress()?parsed.toIPv4Address():parsed
+  if(address.kind()==='ipv6')return address.parts[0]===0x2a02&&address.parts[1]===0x5180
+  return WEBHOOK_IPS.filter(cidr=>!cidr.includes(':')).some(cidr=>{const [network,bits]=ipaddr.parseCIDR(cidr);return address.match(network,bits)})
  } catch { return false }
 }
 function paymentRow(id:string){return sql.prepare('SELECT * FROM yookassa_payments WHERE id=?').get(id) as Payment|undefined}
