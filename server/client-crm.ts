@@ -2,6 +2,7 @@ import type {Express} from 'express'
 import {normalizePhone} from '../shared/phone'
 import {sql} from './storage'
 import {hasOption} from './plans'
+import {getClientCrmSettings,setClientSmsVerification} from './client-otp'
 
 type ClientEventType='booking_created'|'booking_updated'|'booking_cancelled'|'legacy_import'|'note_updated'
 sql.exec(`
@@ -63,6 +64,14 @@ export function registerClientCrmRoutes(app:Express){
  app.use('/api/private/clients',(req,res,next)=>{
   if(!hasOption(res.locals.id,'crm')){res.status(403).send('CRM и история клиентов не входят в ваш тариф или отключены суперадминистратором.');return}
   next()
+ })
+ app.get('/api/private/clients/settings',(_req,res)=>{
+  res.json(getClientCrmSettings(Number(res.locals.id)))
+ })
+ app.put('/api/private/clients/settings',(req,res)=>{
+  const enabled=req.body?.smsVerificationEnabled
+  if(typeof enabled!=='boolean'){res.status(400).send('Укажите, включено ли SMS-подтверждение.');return}
+  res.json({ok:true,...setClientSmsVerification(Number(res.locals.id),enabled)})
  })
  app.get('/api/private/clients',(req,res)=>{
   const account=res.locals.id
