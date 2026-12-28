@@ -893,6 +893,8 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
 
 export function GreenSmsSettings({ token }: { token: string }) {
   const [settings, setSettings] = useState<any>(null)
+  const [smsProviderSettings, setSmsProviderSettings] = useState<any>({ providers: [], providerId: 'greensms', override: null })
+  const [providerOverride, setProviderOverride] = useState('')
   const [messages, setMessages] = useState<any[]>([])
   const [analytics, setAnalytics] = useState<any>(null)
   const [costAnalytics, setCostAnalytics] = useState<any>(null)
@@ -918,12 +920,22 @@ export function GreenSmsSettings({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   async function load() {
-    const [value, history, stats, costs, budget] = await Promise.all([request('private/greensms', token), request('private/greensms/messages', token), request('private/greensms/analytics?days=' + days, token), request('private/greensms/costs?days=' + days, token), request('private/greensms/cost-settings', token)])
-    setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setCostSettings(budget); setBudgetInput(budget.monthlyLimitMinor === null ? '' : String(budget.monthlyLimitMinor / 100)); setBudgetCurrency(budget.currency || 'RUB'); setWarningPercent(budget.warningPercent || 80); setSettings(value); setMode(value.mode); setSender(value.sender || '')
+    const [value, history, stats, costs, budget, providerSettings] = await Promise.all([request('private/greensms', token), request('private/greensms/messages', token), request('private/greensms/analytics?days=' + days, token), request('private/greensms/costs?days=' + days, token), request('private/greensms/cost-settings', token), request('private/sms/provider', token)])
+    setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setCostSettings(budget); setBudgetInput(budget.monthlyLimitMinor === null ? '' : String(budget.monthlyLimitMinor / 100)); setBudgetCurrency(budget.currency || 'RUB'); setWarningPercent(budget.warningPercent || 80); setSettings(value); setMode(value.mode); setSender(value.sender || ''); setSmsProviderSettings(providerSettings); setProviderOverride(providerSettings.override || '')
     setEvents({ ...DEFAULT_EVENTS, ...(value.events || {}) })
     if (value.planAvailable) setChannels(await request('private/greensms/channels', token))
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить настройки GreenSMS.')) }, [token, days])
+  async function saveSmsProvider() {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request('private/sms/provider', token, { providerId: providerOverride || null })
+      setSmsProviderSettings((old: any) => ({ ...old, ...result }))
+      setNotice(providerOverride ? 'Для CRM выбран SMS-провайдер ' + providerOverride + '.' : 'Для CRM используется платформенный SMS-провайдер.')
+      await load()
+    } catch (e: any) { setError(e.message || 'Не удалось сохранить SMS-провайдера.') }
+    finally { setBusy(false) }
+  }
   async function save(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('')
     try {
@@ -997,6 +1009,16 @@ export function GreenSmsSettings({ token }: { token: string }) {
     <div className="settingsHeading"><Plug/><div><h2>SMS через GreenSMS</h2><p>Выберите аккаунт для будущих сообщений. SlotGo не переключает плательщика автоматически.</p></div></div>
     {settings.moduleEnabled === false && <div className="greenSmsSection" role="alert"><strong>Модуль GreenSMS отключён суперадминистратором.</strong><p>Все отправки и запросы к провайдеру временно заблокированы. Настройки организации и история сохраняются.</p></div>}
     {settings.moduleEnabled !== false && settings.planAvailable && mode !== 'disabled' && <GreenSmsAccountOverview token={token}/>}
+    <section className="greenSmsChannels">
+      <h3>SMS-провайдер для CRM и подтверждения телефона</h3>
+      <p>Этот выбор используется транзакционными SMS-кодами CRM и не зависит от канала обычных уведомлений. Viber и WhatsApp для OTP не используются.</p>
+      <label>Провайдер<select value={providerOverride} onChange={event => setProviderOverride(event.target.value)}>
+        <option value="">Платформенный по умолчанию ({smsProviderSettings.providerId})</option>
+        {(smsProviderSettings.providers || []).map((provider: any) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+      </select></label>
+      <button type="button" className="border" disabled={busy} onClick={saveSmsProvider}>Сохранить SMS-провайдера</button>
+      <small>Пока зарегистрирован GreenSMS. Другие сервисы появятся в списке после подключения и проверки их адаптеров.</small>
+    </section>
     <form onSubmit={save}>
       <label>Источник отправки<select value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
         <option value="platform" disabled={!settings.planAvailable}>Общий аккаунт SlotGo {settings.platformAvailable ? '(доступен)' : '(пока недоступен)'}</option>
