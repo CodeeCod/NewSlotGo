@@ -22,7 +22,7 @@ const signingKey='slotgo-webhook-signing-key-'+randomUUID()
 const messageId=randomUUID()
 const recipient='client@example.com'
 const config={from:'robot@example.com',senderName:'SlotGo',recipient:'admin@example.com',messageStream:'',enabled:false,register:false,created:true,changed:true,cancelled:true,token:'server-api-token-'+randomUUID(),webhookKey:signingKey}
-const makeEvent=(event:string,eventTime:string)=>({event,recipient,message_id:messageId,event_time_utc:eventTime,secret:createHash('md5').update(recipient+messageId+signingKey).digest('hex')})
+const makeEvent=(event:string,eventTime:string,id=messageId)=>({event,recipient,message_id:id,event_time_utc:eventTime,secret:createHash('md5').update(recipient+id+signingKey).digest('hex')})
 
 after(()=>{server.close();sql.close()})
 
@@ -47,9 +47,22 @@ test('Haskimail webhook validates signature, deduplicates events and updates del
  assert.ok(row.delivered_at)
  const timeline=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+messageId) as any
  assert.equal(timeline.status,'delivered')
- assert.equal(timeline.summary,'Email доставлено')
+ assert.equal(timeline.summary,'Email принято сервером получателя')
 
- const invalid=makeEvent('bounced','2026-12-24T10:01:00.000Z')
+ assert.equal((await call('/api/webhooks/haskimail',makeEvent('opened','2026-12-24T10:00:30.000Z'))).status,200)
+ let timelineStatus=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+messageId) as any
+ assert.deepEqual(timelineStatus,{status:'opened',summary:'Haskimail зафиксировал открытие Email'})
+ assert.equal((await call('/api/webhooks/haskimail',makeEvent('clicked','2026-12-24T10:00:40.000Z'))).status,200)
+ timelineStatus=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+messageId) as any
+ assert.deepEqual(timelineStatus,{status:'clicked',summary:'Haskimail зафиксировал переход по ссылке Email'})
+ assert.equal((await call('/api/webhooks/haskimail',makeEvent('complained','2026-12-24T10:03:00.000Z'))).status,200)
+ timelineStatus=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+messageId) as any
+ assert.deepEqual(timelineStatus,{status:'complained',summary:'Haskimail сообщил о жалобе на Email как на спам'})
+
+ const bouncedMessageId=randomUUID()
+ sql.prepare("INSERT INTO client_interactions(account,client_id,phone,event_type,channel,direction,status,summary,provider,provider_event_id,metadata,occurred_at,created_at) VALUES(?,1,?,'email_booking_confirmation','email','outbound','accepted','Email подтверждение записи принято почтовым провайдером','haskimail',?,'{}',?,?)").run(7,clientPhone,'haskimail:'+bouncedMessageId,Date.now(),Date.now())
+ sql.prepare("INSERT INTO haskimail_messages(message_id,recipient,subject,kind,status,accepted_at,account,phone,appointment_id) VALUES(?,?,?,?,?,?,?,?,?)").run(bouncedMessageId,recipient,'Bounce test','client_booking_confirmation','accepted',Date.now(),7,clientPhone,42)
+ const invalid=makeEvent('bounced','2026-12-24T10:01:00.000Z',bouncedMessageId)
  invalid.secret='0'.repeat(32)
  assert.equal((await call('/api/webhooks/haskimail',invalid)).status,403)
  const rejection=auditEvents.at(-1)!
@@ -58,13 +71,11 @@ test('Haskimail webhook validates signature, deduplicates events and updates del
  assert(!JSON.stringify(rejection).includes(signingKey))
  assert(!JSON.stringify(rejection).includes(recipient))
 
- assert.equal((await call('/api/webhooks/haskimail',makeEvent('bounced','2026-12-24T10:02:00.000Z'))).status,200)
- row=sql.prepare('SELECT status FROM haskimail_messages WHERE message_id=?').get(messageId) as any
+ assert.equal((await call('/api/webhooks/haskimail',makeEvent('bounced','2026-12-24T10:02:00.000Z',bouncedMessageId))).status,200)
+ row=sql.prepare('SELECT status FROM haskimail_messages WHERE message_id=?').get(bouncedMessageId) as any
  assert.equal(row.status,'bounced')
-
- assert.equal((await call('/api/webhooks/haskimail',makeEvent('complained','2026-12-24T10:03:00.000Z'))).status,200)
- row=sql.prepare('SELECT status FROM haskimail_messages WHERE message_id=?').get(messageId) as any
- assert.equal(row.status,'complaint')
+ const bouncedTimeline=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+bouncedMessageId) as any
+ assert.deepEqual(bouncedTimeline,{status:'failed',summary:'Haskimail сообщил о недоставке Email'})
 
  assert.equal((await call('/api/webhooks/haskimail',makeEvent('subscriptionchange','2026-12-24T10:04:00.000Z'))).status,200)
  row=sql.prepare('SELECT status FROM haskimail_messages WHERE message_id=?').get(messageId) as any
