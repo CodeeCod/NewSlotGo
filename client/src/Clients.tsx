@@ -13,12 +13,19 @@ async function api<T>(path:string,token:string,body?:unknown):Promise<T>{
 }
 export function Clients({token}:{token:string}){
  const [rows,setRows]=useState<ClientRow[]>([]),[query,setQuery]=useState(''),[selected,setSelected]=useState<ClientDetail|null>(null),[notes,setNotes]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
- async function load(){setError('');try{setRows(await api<ClientRow[]>('clients'+(query?'?q='+encodeURIComponent(query):''),token))}catch(e:any){setError(e.message)}}
+ const [smsVerificationEnabled,setSmsVerificationEnabled]=useState(false),[settingsBusy,setSettingsBusy]=useState(false)
+ async function load(){setError('');try{const [clients,settings]=await Promise.all([api<ClientRow[]>('clients'+(query?'?q='+encodeURIComponent(query):''),token),api<{smsVerificationEnabled:boolean}>('clients/settings',token)]);setRows(clients);setSmsVerificationEnabled(settings.smsVerificationEnabled)}catch(e:any){setError(e.message)}}
  useEffect(()=>{void load()},[token,query])
  async function open(id:number){setBusy(true);setError('');try{const value=await api<ClientDetail>('clients/'+id,token);setSelected(value);setNotes(value.client.notes||'')}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  async function saveNotes(){if(!selected)return;setBusy(true);setError('');try{await api('clients/'+selected.client.id+'/notes',token,{notes});setSelected({...selected,client:{...selected.client,notes}})}catch(e:any){setError(e.message)}finally{setBusy(false)}}
+ async function saveSmsVerification(next:boolean){setSettingsBusy(true);setError('');try{await api('clients/settings',token,{smsVerificationEnabled:next});setSmsVerificationEnabled(next)}catch(e:any){setError(e.message)}finally{setSettingsBusy(false)}}
  return <section className="ownerSettings">
   <div className="row" style={{justifyContent:'space-between',flexWrap:'wrap'}}><div><h1>Клиенты</h1><p>Единая история клиентов вашей организации. Поиск выполняется по имени и нормализованному номеру телефона.</p></div><b>{rows.length} клиентов</b></div>
+  <article className="settingsCard">
+   <div className="settingsHeading"><Phone/><div><h2>Подтверждение телефона при записи</h2><p>Если включить, клиент должен подтвердить номер одноразовым SMS-кодом до создания записи. По умолчанию настройка выключена.</p></div></div>
+   <label><input type="checkbox" checked={smsVerificationEnabled} disabled={settingsBusy} onChange={event=>saveSmsVerification(event.target.checked)}/> Требовать SMS-подтверждение телефона</label>
+   <small>Для отправки используется выбранный SMS-провайдер. OTP отправляется только по SMS, без Viber и WhatsApp.</small>
+  </article>
   {error&&<p role="alert">{error}</p>}
   {selected?<><button className="border" onClick={()=>setSelected(null)}><ArrowLeft/>К списку клиентов</button>
    <article className="settingsCard"><div className="settingsHeading"><UsersRound/><div><h2>{selected.client.name}</h2><p><Phone size={14}/> {selected.client.phone}</p></div></div>
