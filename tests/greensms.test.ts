@@ -200,6 +200,16 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM client_interactions WHERE account=7 AND phone='+79990000001'").get() as any).n, 1)
     assert.deepEqual(green.processGreenSmsWebhook({ ...callback, status_code: 2, status: 'late failure' }), { accepted: true, matched: true, duplicate: false })
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
+    const readCallback={...callback,dt:'2026-12-26T10:01:00.000Z',status:'Message read',status_code:3}
+    assert.deepEqual(green.processGreenSmsWebhook(readCallback),{accepted:true,matched:true,duplicate:false})
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status,'read')
+    const readInteraction=db.prepare("SELECT status,summary,provider_event_id,metadata FROM client_interactions WHERE account=7 AND phone='+79990000001' AND status='read'").get() as any
+    assert.equal(readInteraction.status,'read')
+    assert.equal(readInteraction.summary,'Провайдер подтвердил прочтение SMS')
+    assert.equal(readInteraction.provider_event_id,'greensms:'+webhookRequestId+':read')
+    assert.deepEqual(JSON.parse(readInteraction.metadata),{reasonCode:'3'})
+    assert.deepEqual(green.processGreenSmsWebhook({...callback,dt:'2026-12-26T10:02:00.000Z'}),{accepted:true,matched:true,duplicate:false})
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status,'read')
     assert.equal(green.processGreenSmsWebhook({ ...callback, uuid: 'unknown-request-id' }).matched, false)
     assert.equal(green.processGreenSmsWebhook({ type: 'unexpected', uuid: webhookRequestId, status: 'x', status_code: 1 }).reason, 'unsupported_event')
 
@@ -220,6 +230,33 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     }) as typeof fetch
     assert.equal(await green.processGreenSmsQueue(Date.now() + 61_000), 'polled')
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(pollRaceJob.lastInsertRowid)) as any).status, 'delivered')
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/sms/send') {
+        sendCount++
+        assert.equal(init?.method, 'POST')
+        return new Response(JSON.stringify({ request_id: '12345678-1234-1234-1234-123456789012', cost: 1.25, currency: 'RUB' }), { status: 200 })
+      }
+      if (url.pathname === '/sms/status') {
+        return new Response(JSON.stringify({ status_code: 1, status: 'delivered' }), { status: 200 })
+      }
+      throw new Error('Unexpected GreenSMS endpoint: ' + url.pathname)
+    }) as typeof fetch
+
+    const readPollRequestId='62345678-1234-4234-8234-123456789012'
+    const readPollNow=Date.now()
+    const readPollJob=db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,
+      provider_request_id,created_at,updated_at,status_checked_at,channel
+    ) VALUES(7,'platform','79990000006','Read poll','SlotGo','created','read-poll-test',?,'delivered',1,0,?,?,?,?,'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'),readPollRequestId,readPollNow-10*60_000,readPollNow-10*60_000,readPollNow-6*60_000)
+    globalThis.fetch=(async(input:string|URL|Request)=>{
+      assert.equal(new URL(String(input)).pathname,'/sms/status')
+      return new Response(JSON.stringify({status_code:3,status:'Message read'}),{status:200})
+    }) as typeof fetch
+    assert.equal(await green.processGreenSmsQueue(readPollNow),'polled')
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(readPollJob.lastInsertRowid)) as any).status,'read')
+    assert.equal((db.prepare("SELECT status FROM client_interactions WHERE account=7 AND phone='+79990000006' AND provider_event_id=?").get('greensms:'+readPollRequestId+':read') as any).status,'read')
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
       if (url.pathname === '/sms/send') {
