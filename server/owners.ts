@@ -31,9 +31,13 @@ import {queueGreenSms,cancelPendingGreenSmsReminders} from './greensms'
 import {requestRecovery,resetPassword} from './recovery'
 const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
-type AnalyticsSource={sourceType:'direct'|'organization'|'branch'|'staff',sourceId:number,branch:number|null,staff:number|null}
+type AnalyticsSource={sourceType:'direct'|'organization'|'branch'|'staff'|'campaign',sourceId:number,branch:number|null,staff:number|null}
 function analyticsSource(account:number,raw:any):AnalyticsSource{
- const type=raw?.sourceType??(raw?.sg_source==='qr'?raw?.sg_qr:raw?.staff!==undefined?'staff':raw?.branch!==undefined?'branch':'direct')
+ const type=raw?.sourceType??(raw?.sg_campaign!==undefined||raw?.campaignId!==undefined?'campaign':raw?.sg_source==='qr'?raw?.sg_qr:raw?.staff!==undefined?'staff':raw?.branch!==undefined?'branch':'direct')
+ if(type==='campaign'){
+  const id=Number(raw?.campaignId??raw?.sg_campaign??raw?.sourceId)
+  if(Number.isSafeInteger(id)&&id>0&&sql.prepare('SELECT 1 FROM marketing_campaigns WHERE account=? AND id=? AND active=1').get(account,id))return {sourceType:'campaign',sourceId:id,branch:null,staff:null}
+ }
  if(type==='organization')return {sourceType:'organization',sourceId:0,branch:null,staff:null}
  if(type==='branch'){
   const id=Number(raw?.sourceId??raw?.branch)
