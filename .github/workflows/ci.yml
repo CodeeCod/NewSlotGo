@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, GreenSMS, 'feature/**', 'fix/**']
+    branches: [main, GreenSMS, dev, 'feature/**', 'fix/**']
   pull_request:
     branches: [main, GreenSMS, dev]
   workflow_dispatch:
