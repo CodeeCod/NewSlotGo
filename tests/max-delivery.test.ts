@@ -19,6 +19,8 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     const bots=createMaxService(db)
     db.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,company TEXT)')
     db.prepare('INSERT INTO owners(id,company) VALUES(7,?)').run('Test company')
+    db.exec("CREATE TABLE clients(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,phone TEXT NOT NULL,name TEXT NOT NULL DEFAULT '',UNIQUE(account,phone))")
+    db.prepare("INSERT INTO clients(account,phone,name) VALUES(7,'+79990000000','Test client')").run()
     bots.saveBot('organization',7,'org-token','Org bot')
     let sends=0
     const delivery=createMaxDelivery(db,async (url,init)=>{
@@ -52,6 +54,25 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     await delivery.drain()
     assert.equal(sends,3)
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_notification_outbox WHERE status='sent'").get() as any).n,3)
+    const outbound = db.prepare("SELECT channel,direction,status,summary,provider,provider_event_id,metadata FROM client_interactions WHERE account=7 ORDER BY id").all() as any[]
+    assert.equal(outbound.length, 1)
+    assert.deepEqual({channel:outbound[0].channel,direction:outbound[0].direction,status:outbound[0].status,provider:outbound[0].provider},
+      {channel:'max',direction:'outbound',status:'accepted',provider:'max'})
+    assert.equal(outbound[0].provider_event_id, 'max:outbox:3')
+    assert.equal(outbound[0].summary, 'Уведомление MAX о создании записи принято')
+    assert.equal(JSON.stringify(outbound).includes('Test company:'), false)
+    const inbound={update_type:'message_created',timestamp:1798370000000,chat_id:55,user:{user_id:55},message:{body:{text:'Привет'}}}
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',inbound),{ok:true,duplicate:false})
+    assert.deepEqual(delivery.receive('hook-key','webhook-secret',inbound),{ok:true,duplicate:true})
+    const interactions=db.prepare("SELECT event_type,channel,direction,status,summary,provider_event_id FROM client_interactions WHERE account=7 ORDER BY id").all() as any[]
+    assert.equal(interactions.length,2)
+    assert.equal(interactions[1].event_type,'max_message_received')
+    assert.equal(interactions[1].channel,'max')
+    assert.equal(interactions[1].direction,'inbound')
+    assert.equal(interactions[1].status,'completed')
+    assert.equal(interactions[1].summary,'Получено входящее сообщение MAX')
+    assert.match(interactions[1].provider_event_id,/^max:webhook:/)
+    assert.equal(JSON.stringify(interactions).includes('Привет'),false)
     db.close()
   } finally {
     if(previous===undefined)delete process.env.SLOTGO_KEY_FILE
