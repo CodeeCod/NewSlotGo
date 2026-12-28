@@ -2,6 +2,7 @@ import type { Express } from 'express'
 import { z } from 'zod'
 import { sql } from './storage'
 import { listSmsProviders } from './sms-provider'
+import { hasOption } from './plans'
 
 sql.exec(`
   CREATE TABLE IF NOT EXISTS sms_provider_settings(
@@ -43,6 +44,7 @@ export function registerSmsProviderSettingsRoutes(app: Express, audit: (event: s
   })
   app.get('/api/private/sms/provider', (_req, res) => {
     const account = Number(res.locals.id)
+    if (!hasOption(account, 'crm')) { res.status(403).send('Настройки SMS-провайдера доступны при включённой CRM.'); return }
     const row = sql.prepare('SELECT provider_id AS providerId,updated_at AS updatedAt FROM sms_organization_provider_settings WHERE account=?').get(account) as { providerId: string | null; updatedAt: number } | undefined
     res.json({ providers: listSmsProviders(), providerId: getSmsProviderId(account), override: row?.providerId ?? null, updatedAt: row?.updatedAt ?? 0 })
   })
@@ -53,6 +55,7 @@ export function registerSmsProviderSettingsRoutes(app: Express, audit: (event: s
       return
     }
     const account = Number(res.locals.id), now = Date.now()
+    if (!hasOption(account, 'crm')) { res.status(403).send('Настройки SMS-провайдера доступны при включённой CRM.'); return }
     if (parsed.data.providerId === null) {
       sql.prepare('DELETE FROM sms_organization_provider_settings WHERE account=?').run(account)
     } else {
