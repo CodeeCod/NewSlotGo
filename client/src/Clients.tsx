@@ -78,6 +78,24 @@ export function Clients({token}:{token:string}){
    <label>Название нового сегмента<input maxLength={50} value={segmentName} onChange={e=>setSegmentName(e.target.value)} placeholder="Например, VIP клиенты"/></label>
    <button type="button" className="border" disabled={busy||!segmentName.trim()} onClick={saveSegment}>Сохранить сегмент</button>
   </div>
+  {!selected&&<article className="settingsCard">
+   <h2>Импорт и экспорт клиентской базы</h2>
+   <p>Экспортируйте клиентов в CSV или XLSX. Для импорта сначала загрузите файл и проверьте предварительный просмотр; email клиента не требуется.</p>
+   <div className="row" style={{gap:8,flexWrap:'wrap'}}>
+    <button type="button" className="border" disabled={busy} onClick={()=>exportClients('csv')}>Экспорт CSV</button>
+    <button type="button" className="border" disabled={busy} onClick={()=>exportClients('xlsx')}>Экспорт XLSX</button>
+    <label>Файл для импорта<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>{setTransferFile(e.target.files?.[0]||null);setTransferPreview(null);setTransferResult(null)}}/></label>
+    <button type="button" className="border" disabled={busy||!transferFile} onClick={previewImport}>Проверить файл</button>
+   </div>
+   {transferPreview&&<div className="settingsCard">
+    <b>Предварительный просмотр</b>
+    <p>Всего строк: {transferPreview.total} · Новых: {transferPreview.new} · Дубликатов: {transferPreview.duplicates} · Ошибок: {transferPreview.invalid}</p>
+    <label>Что делать с дубликатами<select value={duplicatePolicy} onChange={e=>setDuplicatePolicy(e.target.value as 'skip'|'update_name')}><option value="skip">Пропустить, не менять существующие карточки</option><option value="update_name">Обновить только имя существующего клиента</option></select></label>
+    <div>{transferPreview.rows.slice(0,10).map(row=><p key={row.row}><b>Строка {row.row} · {row.status==='new'?'Новая':row.status==='duplicate'?'Дубликат':'Ошибка'}</b> — {row.name} {row.phone} {row.reason||''}</p>)}</div>
+    <button type="button" className="primary" disabled={busy||transferPreview.new+transferPreview.duplicates===0} onClick={commitImport}>Подтвердить импорт</button>
+   </div>}
+   {transferResult&&<p>Импорт завершён: добавлено {transferResult.imported}, обновлено имён {transferResult.updated}, пропущено {transferResult.skipped}, ошибок {transferResult.invalid}.</p>}
+  </article>}
   {error&&<p role="alert">{error}</p>}
   {selected?<><button className="border" onClick={()=>setSelected(null)}><ArrowLeft/>К списку клиентов</button>
    <article className="settingsCard"><div className="settingsHeading"><UsersRound/><div><h2>{selected.client.name}</h2><p><Phone size={14}/> {selected.client.phone}</p></div></div>
