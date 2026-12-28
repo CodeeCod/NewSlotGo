@@ -6,6 +6,7 @@ import { sql } from './storage'
 import { publicSite } from './config'
 import { decryptPlatformSecret, encryptPlatformSecret } from './secret-storage'
 import { normalizePhone } from '../shared/phone'
+import { recordClientInteraction } from './client-interactions'
 
 const API = 'https://platform-api2.max.ru'
 type Scope = 'platform' | 'organization'
@@ -41,6 +42,44 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     const now = Date.now()
     db.prepare("INSERT OR IGNORE INTO max_notification_outbox(bot_id,account,event,recipient_user_id,payload,dedupe_key,next_attempt,created_at) VALUES(?,?,?,?,?,?,?,?)")
       .run(botId, account, event, userId, JSON.stringify({ text }), dedupe, now, now)
+  }
+  function findLinkedClient(botId: number, account: number, userId: string) {
+    const link = db.prepare("SELECT ref FROM max_user_links WHERE bot_id=? AND account=? AND role='client' AND user_id=? ORDER BY updated_at DESC LIMIT 1")
+      .get(botId, account, userId) as { ref: string } | undefined
+    if (!link) return null
+    const clients = db.prepare('SELECT phone FROM clients WHERE account=?').all(account) as { phone: string }[]
+    return clients.find(client => digest(normalizePhone(client.phone) || client.phone) === link.ref)?.phone ?? null
+  }
+  function recordOutboxInteraction(item: any, status: 'accepted' | 'failed') {
+    const phone = findLinkedClient(Number(item.bot_id), Number(item.account), String(item.recipient_user_id))
+    if (!phone) return
+    const labels: Record<string, string> = {
+      created: 'Уведомление MAX о создании записи принято',
+      changed: 'Уведомление MAX об изменении записи принято',
+      cancelled: 'Уведомление MAX об отмене записи принято',
+      reminder_24h: 'Напоминание MAX за 24 часа принято',
+      reminder_2h: 'Напоминание MAX за 2 часа принято',
+      link_consent: 'Запрос согласия на уведомления MAX принят',
+      link_confirmed: 'Подтверждение подписки MAX принято',
+    }
+    const summary = status === 'failed' ? 'Не удалось отправить уведомление MAX' : (labels[String(item.event)] || 'Уведомление MAX принято')
+    const appointmentMatch = String(item.dedupe_key || '').match(/^(?:appointment|reminder):\\d+:(\\d+):/)
+    recordClientInteraction({
+      account: Number(item.account), phone, eventType: 'max_notification_' + String(item.event).slice(0, 40),
+      channel: 'max', direction: 'outbound', status, summary, provider: 'max',
+      providerEventId: 'max:outbox:' + String(item.id),
+      metadata: appointmentMatch ? { appointmentId: Number(appointmentMatch[1]) } : {},
+    }, db)
+  }
+  function recordInboundInteraction(botId: number, account: number, userId: string, eventKey: string, occurredAt?: number) {
+    const phone = findLinkedClient(botId, account, userId)
+    if (!phone) return
+    recordClientInteraction({
+      account, phone, eventType: 'max_message_received', channel: 'max', direction: 'inbound',
+      status: 'completed', summary: 'Получено входящее сообщение MAX', provider: 'max',
+      providerEventId: 'max:webhook:' + eventKey,
+      occurredAt: Number.isFinite(occurredAt) ? Number(occurredAt) : Date.now(),
+    }, db)
   }
   async function unsubscribe(scope:Scope,account:number) {
     const bot=db.prepare('SELECT id,token_encrypted,webhook_key FROM max_bots WHERE scope=? AND account=?').get(scope,account) as any
@@ -139,6 +178,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
         if(response.ok&&!body?.error&&!body?.code&&body?.success!==false){
           db.prepare("UPDATE max_notification_outbox SET status='sent',sent_at=?,locked_at=0,last_error='' WHERE id=?").run(Date.now(),item.id)
           db.prepare("INSERT INTO max_delivery_logs(outbox_id,account,event,status,created_at) VALUES(?,?,?,'sent',?)").run(item.id,item.account,item.event,Date.now())
+          recordOutboxInteraction(item, 'accepted')
         } else throw Object.assign(new Error(response.status===429?'HTTP 429':'MAX API отклонил сообщение.'),{permanent:response.status>=400&&response.status<500&&response.status!==429})
       } catch(error:any) {
         const attempts=Number(item.attempts)+1, failed=!!error?.permanent||attempts>=8
@@ -148,6 +188,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
           .run(failed?'failed':'retry',Date.now()+delay,detail,item.id)
         db.prepare('INSERT INTO max_delivery_logs(outbox_id,account,event,status,detail,created_at) VALUES(?,?,?,?,?,?)')
           .run(item.id,item.account,item.event,failed?'failed':'retry',detail,Date.now())
+        if (failed) recordOutboxInteraction(item, 'failed')
       }
     }
     } finally { draining = false }
@@ -184,6 +225,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     }
     if (update.update_type==='message_created'&&userId!==undefined) {
       const text=String(update.message?.body?.text||update.message?.text||'').trim().toLowerCase()
+      if (text !== 'стоп' && text !== 'stop') recordInboundInteraction(bot.id, bot.account, String(userId), eventKey, update.timestamp)
       if (text==='стоп' || text==='stop') {
         db.prepare('DELETE FROM max_user_links WHERE bot_id=? AND user_id=?').run(bot.id,String(userId))
         db.prepare('UPDATE max_link_tokens SET used_at=? WHERE bot_id=? AND pending_user_id=? AND used_at IS NULL').run(Date.now(),bot.id,String(userId))
