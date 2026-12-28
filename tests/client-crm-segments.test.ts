@@ -27,7 +27,8 @@ test('saved CRM segments filter by tags and categories and remain tenant-scoped'
  const bid=(sql.prepare('SELECT id FROM owners WHERE email=?').get('segments-b@example.test') as {id:number}).id
  for(const account of [aid,bid])sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(?,'professional')").run(account)
  const pricingRow=sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}
- const pricing=JSON.parse(pricingRow.document);const option=pricing.options.find((item:{id:string})=>item.id==='crm');assert.ok(option);option.enabled=true
+ const pricing=JSON.parse(pricingRow.document);const option=pricing.options.find((item:{id:string})=>item.id==='crm');assert.ok(option);option.enabled=false
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing));assert.equal((await api('/api/private/client-tags','GET',undefined,a.token)).status,403);assert.equal((await api('/api/private/client-segments','GET',undefined,a.token)).status,403);option.enabled=true
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing))
  const now=Date.now()
  sql.prepare('INSERT INTO clients(account,phone,name,created_at,updated_at) VALUES(?,?,?,?,?)').run(aid,'+79990000001','VIP клиент',now,now)
