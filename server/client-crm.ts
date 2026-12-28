@@ -91,6 +91,7 @@ export function registerClientCrmRoutes(app:Express){
  })
  app.get('/api/private/client-categories',(_req,res)=>{
   const account=Number(res.locals.id)
+  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
   const items=sql.prepare(`SELECT c.id,c.name,COUNT(l.client_id) AS clients FROM client_categories c LEFT JOIN client_category_links l ON l.account=c.account AND l.category_id=c.id WHERE c.account=? GROUP BY c.id,c.name ORDER BY c.name COLLATE NOCASE`).all(account)
   res.json({items})
  })
