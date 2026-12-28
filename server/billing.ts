@@ -142,6 +142,8 @@ export function billingRoutes(app:Express,audit:(event:string,detail:string)=>vo
   res.json({wallet:billingSummary(account),ledger:ledger(account)})
  })
  app.post('/api/admin/billing/topup',(req,res)=>{
+  // This route must be mounted behind the superadmin session middleware in admin.ts.
+  if(typeof res.locals.adminKey!=='string'||!res.locals.adminKey){res.sendStatus(401);return}
   const p=topupSchema.safeParse(req.body)
   if(!p.success||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(p.data?.account)){res.status(400).send('Укажите организацию и сумму пополнения в рублях.');return}
   const actor=(sql.prepare('SELECT email FROM platform_admin WHERE id=1').get() as {email:string}|undefined)?.email||'Суперадминистратор'
