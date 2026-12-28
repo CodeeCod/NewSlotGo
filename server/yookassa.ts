@@ -55,8 +55,9 @@ async function apiRequest(path:string, init:RequestInit={}) {
 export function isAllowedYooKassaIp(value:string) {
  try {
   const parsed=ipaddr.parse(value)
-  const address=parsed.kind()==='ipv6'&&parsed.isIPv4MappedAddress()?parsed.toIPv4Address():parsed
-  if(address.kind()==='ipv6')return address.parts[0]===0x2a02&&address.parts[1]===0x5180
+  const ipv6=parsed as any
+  const address=parsed.kind()==='ipv6'&&ipv6.isIPv4MappedAddress()?ipv6.toIPv4Address():parsed
+  if(address.kind()==='ipv6'){const parts=(address as any).parts;return parts[0]===0x2a02&&parts[1]===0x5180}
   return WEBHOOK_IPS.filter(cidr=>!cidr.includes(':')).some(cidr=>{const [network,bits]=ipaddr.parseCIDR(cidr);return address.match(network,bits)})
  } catch { return false }
 }
