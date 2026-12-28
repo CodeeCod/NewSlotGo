@@ -607,6 +607,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status IN ('queued','accepted')").run()
     db.prepare("UPDATE appointments SET details='{}'").run()
     const pollNow = Date.now() + 10_000_000
+    // Existing delivered messages are not part of this retry-backoff scenario.
+    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE status='delivered'").run(pollNow + 600_000)
     db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
       status,attempts,next_attempt,provider_request_id,created_at,updated_at
