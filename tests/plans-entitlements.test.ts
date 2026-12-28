@@ -62,6 +62,27 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
   const account = await registerVerifiedOwner(baseUrl,'plans@example.test','Plans-integration-password-2026','Владелец теста','Тест тарифов')
   const headers = { 'X-Slot': account.token }
 
+  await t.test('superadmin can globally disable and restore the CRM tariff option', async () => {
+    const current = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    const crm = current.options.find((option: {id:string}) => option.id === 'crm')
+    assert.ok(crm, 'CRM must be a built-in tariff option')
+    assert.equal(crm.enabled, true)
+    crm.enabled = false
+    const disabled = await pricingApi('/api/admin/pricing', json(current))
+    assert.equal(disabled.status, 200, await disabled.text())
+    assert.equal((await api('/api/private/clients', { headers })).status, 403)
+    const publicPlans = await api('/api/plans')
+    const publicDocument = await publicPlans.json() as {options:Array<{id:string}>;plans:Array<{options:string[]}>}
+    assert.equal(publicDocument.options.some(option => option.id === 'crm'), false)
+    assert.equal(publicDocument.plans.some(plan => plan.options.includes('crm')), false)
+
+    const restoredDocument = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    restoredDocument.options.find((option: {id:string}) => option.id === 'crm').enabled = true
+    const restored = await pricingApi('/api/admin/pricing', json(restoredDocument))
+    assert.equal(restored.status, 200, await restored.text())
+    assert.equal((await api('/api/private/clients', { headers })).status, 200)
+  })
+
   await t.test('subscription debt pauses public booking but preserves owner cabinet access and restores after repayment', async () => {
     sql.prepare('INSERT OR REPLACE INTO booking_pages(account,slug,enabled) VALUES(1,?,1)').run('billing-debt-test')
     sql.prepare('UPDATE billing_wallets SET debt_kop=1000 WHERE account=1').run()
