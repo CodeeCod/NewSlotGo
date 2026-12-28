@@ -8,7 +8,8 @@ const date=(value:number)=>new Date(value).toLocaleString('ru-RU',{dateStyle:'me
 const channelName=(channel:string)=>({booking:'Запись',sms:'SMS',email:'Email',max:'MAX',telegram:'Telegram',push:'Push',payment:'Оплата',system:'Система'} as Record<string,string>)[channel]||channel
 const statusName=(status:string)=>({created:'Создано',queued:'В очереди',accepted:'Принято провайдером',delivered:'Доставлено',read:'Прочитано',opened:'Открытие зафиксировано',clicked:'Переход по ссылке',complained:'Жалоба на спам',failed:'Ошибка',cancelled:'Отменено',unknown:'Статус неизвестен',completed:'Завершено'} as Record<string,string>)[status]||status
 const eventName=(type:string)=>({booking_created:'Запись создана',booking_updated:'Запись изменена',booking_cancelled:'Запись отменена',legacy_import:'История перенесена',note_updated:'Заметка обновлена',visit_arrived:'Клиент пришёл',visit_no_show:'Клиент не пришёл',visit_completed:'Услуга завершена'} as Record<string,string>)[type]||type
-const visitStatusName=(status?:string|null)=>({arrived:'Клиент пришёл',no_show:'Неявка',completed:'Услуга завершена'} as Record<string,string>)[status||'']||'Ожидает посещения'\nasync function api<T>(path:string,token:string,body?:unknown):Promise<T>{
+const visitStatusName=(status?:string|null)=>({arrived:'Клиент пришёл',no_show:'Неявка',completed:'Услуга завершена'} as Record<string,string>)[status||'']||'Ожидает посещения'
+async function api<T>(path:string,token:string,body?:unknown):Promise<T>{
  const response=await fetch(API_BASE+'/api/private/'+path,{method:body?'PUT':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),'X-Slot':token},body:body?JSON.stringify(body):undefined})
  if(!response.ok)throw new Error(await response.text()||'Не удалось загрузить данные.')
  return response.json()
