@@ -13,9 +13,11 @@ type Info={branches:Branch[],company:string,biz:number,crmEnabled?:boolean,smsVe
 const money=(n:number)=>n.toLocaleString('ru')+' ₽'
 const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateString('ru',{...opts,timeZone:'UTC'})
 const pretty=(day:string)=>date(day,{day:'numeric',month:'long',weekday:'short'})
-type BookingAttribution={sourceType:'direct'|'organization'|'branch'|'staff',sourceId:number,branch:number|null,staff:number|null}
+type BookingAttribution={sourceType:'direct'|'organization'|'branch'|'staff'|'campaign',sourceId:number,branch:number|null,staff:number|null}
 function bookingAttribution():BookingAttribution{
  const params=new URLSearchParams(window.location.search)
+ const campaign=Number(params.get('sg_campaign'))
+ if(Number.isSafeInteger(campaign)&&campaign>0)return {sourceType:'campaign',sourceId:campaign,branch:null,staff:null}
  const type=params.get('sg_source')==='qr'?params.get('sg_qr'):params.has('staff')?'staff':params.has('branch')?'branch':'direct'
  if(type==='organization')return {sourceType:'organization',sourceId:0,branch:null,staff:null}
  if(type==='branch'){
