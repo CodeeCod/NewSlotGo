@@ -101,16 +101,9 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal(response.status, 401)
   })
   const setPlan = (plan: { id: string; name: string; price: number; description: string; status: 'active'; limit: number; online: boolean; options: string[]; optionLimits?: {branches?:number} }) => {
-    const document = {
-      revision: 2,
-      options: [
-        { id: 'calendar', name: 'Календарь' },
-        { id: 'services', name: 'Услуги' },
-        { id: 'branches', name: 'Филиалы' },
-        { id: 'reports', name: 'Отчёты' },
-      ],
-      plans: [plan],
-    }
+    const document = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    document.revision++
+    document.plans = [plan]
     sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(document))
     sql.prepare('INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(?,?)').run(1, plan.id)
   }
