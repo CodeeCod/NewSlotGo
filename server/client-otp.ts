@@ -37,6 +37,8 @@ sql.exec(`
     consumed_at INTEGER
   );
   CREATE INDEX IF NOT EXISTS client_otp_rate_idx ON client_otp_challenges(account,phone,purpose,created_at);
+  CREATE TABLE IF NOT EXISTS client_otp_ip_events(id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT NOT NULL,created_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS client_otp_ip_rate_idx ON client_otp_ip_events(ip_hash,created_at);
   CREATE TABLE IF NOT EXISTS client_phone_verifications(
     token_hash TEXT PRIMARY KEY,
     account INTEGER NOT NULL,
@@ -68,13 +70,14 @@ export function setClientSmsVerification(account: number, enabled: boolean) {
   return { smsVerificationEnabled: enabled, updatedAt: now }
 }
 
-export async function requestClientOtp(account: number, phoneInput: string, purpose: ClientOtpPurpose) {
+export async function requestClientOtp(account: number, phoneInput: string, purpose: ClientOtpPurpose, sourceIp = '') {
   const phone = normalizePhone(phoneInput)
   if (!phone) throw Object.assign(new Error('Укажите корректный номер телефона.'), { httpStatus: 400 })
   const now = Date.now()
   const id = randomUUID()
   const code = String(randomInt(100000, 1_000_000))
   const salt = randomBytes(16).toString('hex')
+  const ipHash = sourceIp ? hashToken(sourceIp.slice(0, 120)) : ''
   const reservation = sql.transaction(() => {
     sql.prepare('DELETE FROM client_otp_challenges WHERE expires_at<? AND status IN (\'failed\',\'consumed\')').run(now - 24 * 60 * 60_000)
     const recent = sql.prepare('SELECT created_at FROM client_otp_challenges WHERE account=? AND phone=? AND purpose=? ORDER BY created_at DESC LIMIT 1')
@@ -86,8 +89,10 @@ export async function requestClientOtp(account: number, phoneInput: string, purp
     sql.prepare(`INSERT INTO client_otp_challenges(id,account,phone,purpose,code_hash,salt,status,attempts,expires_at,created_at)
       VALUES(?,?,?,?,?,?,'sending',0,?,?)`)
       .run(id, account, phone, purpose, hashCode(code, salt), salt, now + OTP_TTL_MS, now)
+    if (ipHash) sql.prepare('INSERT INTO client_otp_ip_events(ip_hash,created_at) VALUES(?,?)').run(ipHash, now)
     return 'created' as const
   }).immediate()
+  if (reservation === 'ip_limit') throw Object.assign(new Error('Слишком много запросов SMS-кода с этого подключения. Попробуйте позже.'), { httpStatus: 429 })
   if (reservation === 'wait') throw Object.assign(new Error('Повторно запросить код можно через минуту.'), { httpStatus: 429 })
   if (reservation === 'limit') throw Object.assign(new Error('Превышен лимит SMS-кодов. Попробуйте позже.'), { httpStatus: 429 })
   const providerId = getSmsProviderId(account)
