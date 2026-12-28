@@ -23,6 +23,7 @@ const systemOptions = [
  {id:'crm',name:'CRM и история клиентов',enabled:true}
 ]
 const missingOptions = systemOptions.filter(option=>!storedDocument.options.some(item=>item.id===option.id))
+const crmOptionWasAdded=missingOptions.some(option=>option.id==='crm')
 let optionsMigrated=missingOptions.length>0
 if(missingOptions.length)storedDocument.options.push(...missingOptions)
 // CRM is globally available after migration; the superadministrator can disable it later.
@@ -40,9 +41,10 @@ for(const required of requiredPlans){
  else if(required.id==='business'&&existing.status==='soon'){existing.status='active';existing.description=required.description;plansMigrated=true}
  else if(required.id==='professional'&&existing.status!=='active'){existing.status='active';existing.description=required.description;plansMigrated=true}
 }
-// Make CRM available on the Professional plan for existing installations too.
+// Add CRM to the Professional plan only during the one-time introduction of this system option.
+// Subsequent administrator edits to individual plans must survive server restarts.
 const professionalPlan=storedDocument.plans.find(plan=>plan.id==='professional')
-if(professionalPlan&&!professionalPlan.options.includes('crm')){professionalPlan.options.push('crm');plansMigrated=true}
+if(crmOptionWasAdded&&professionalPlan&&!professionalPlan.options.includes('crm')){professionalPlan.options.push('crm');plansMigrated=true}
 if(plansMigrated){storedDocument.revision++;sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))}
 const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram','sms','crm'])
 export function pricing():Pricing{
