@@ -596,9 +596,10 @@ export async function processGreenSmsQueue(now = Date.now()) {
     enqueueDueGreenSmsReminders(now)
     const accepted = sql.prepare(`SELECT * FROM greensms_outbox
       WHERE (status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?))
-         OR (status='delivered' AND created_at>=? AND (status_checked_at IS NULL OR status_checked_at<=?))
+         OR (status='delivered' AND created_at>=? AND (status_checked_at IS NULL OR status_checked_at<=?)
+             AND NOT EXISTS (SELECT 1 FROM greensms_outbox queued WHERE queued.status IN ('queued','budget_blocked') AND queued.next_attempt<=?))
       ORDER BY CASE WHEN status='accepted' THEN 0 ELSE 1 END,id LIMIT 1`)
-      .get(now - 60_000, now - 24 * 60 * 60_000, now - 5 * 60_000) as (GreenSmsOutboxRow & { provider_request_id: string }) | undefined
+      .get(now - 60_000, now - 24 * 60 * 60_000, now - 5 * 60_000, now) as (GreenSmsOutboxRow & { provider_request_id: string }) | undefined
     if (accepted) {
       // Accepted messages are checked every minute. A delivered message is
       // checked less often for a possible provider-confirmed read receipt.
