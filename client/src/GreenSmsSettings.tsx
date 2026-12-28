@@ -261,14 +261,14 @@ function GreenSmsAdvancedAnalytics({ token, admin = false }: { token: string; ad
     {loading ? <p>Загрузка расширенной аналитики…</p> : error ? <div role="alert"><p>{error}</p><button type="button" className="border" onClick={() => setReload(value => value + 1)}>Повторить</button></div> : data ? <>
       <div className="greenSmsMetricGrid">
         <p><strong>{data.total}</strong><span>Всего сообщений за период</span></p>
-        <p><strong>{data.byChannel.reduce((sum: number, row: any) => sum + row.delivered, 0)}</strong><span>Доставлено</span></p>
+        <p><strong>{data.byChannel.reduce((sum: number, row: any) => sum + row.delivered, 0)}</strong><span>Доставлено (включая прочитанные)</span></p>
         <p><strong>{data.byChannel.reduce((sum: number, row: any) => sum + row.undelivered + row.failed, 0)}</strong><span>Недоставка и ошибки</span></p>
         <p><strong>{data.byChannel.reduce((sum: number, row: any) => sum + row.unknown, 0)}</strong><span>Требуют проверки</span></p>
       </div>
       <h4>Сравнение каналов</h4>
       {data.total === 0 ? <p>За выбранный период сообщений нет.</p> : <div className="tableWrap"><table>
-        <thead><tr><th>Канал</th><th>Всего</th><th>В очереди</th><th>Принято</th><th>Доставлено</th><th>Недоставка</th><th>Ошибки</th><th>Неизвестно</th><th>Доставка</th></tr></thead>
-        <tbody>{data.byChannel.map((row: any) => <tr key={row.channel}><th>{channelLabels[row.channel] || row.channel}</th><td>{row.total}</td><td>{row.queued + row.sending}</td><td>{row.accepted}</td><td>{row.delivered}</td><td>{row.undelivered}</td><td>{row.failed}</td><td>{row.unknown}</td><td>{row.deliveryRate === null ? '—' : row.deliveryRate + '%'}</td></tr>)}</tbody>
+        <thead><tr><th>Канал</th><th>Всего</th><th>В очереди</th><th>Принято</th><th>Доставлено (включая прочитанные)</th><th>Прочитано</th><th>Недоставка</th><th>Ошибки</th><th>Неизвестно</th><th>Доставка</th></tr></thead>
+        <tbody>{data.byChannel.map((row: any) => <tr key={row.channel}><th>{channelLabels[row.channel] || row.channel}</th><td>{row.total}</td><td>{row.queued + row.sending}</td><td>{row.accepted}</td><td>{row.delivered}</td><td>{row.read}</td><td>{row.undelivered}</td><td>{row.failed}</td><td>{row.unknown}</td><td>{row.deliveryRate === null ? '—' : row.deliveryRate + '%'}</td></tr>)}</tbody>
       </table></div>}
       <h4>Подтверждённые расходы и стоимость доставки</h4>
       {data.costs.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Сообщений с ценой</th><th>Расходы</th></tr></thead><tbody>
