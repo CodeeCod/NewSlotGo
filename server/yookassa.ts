@@ -70,7 +70,7 @@ async function verifyAndApply(yookassaId:string,eventName:string) {
  const remote=await apiRequest('/payments/'+encodeURIComponent(yookassaId))
  const localId=String(remote.metadata?.slotgo_payment_id||'')
  const local=paymentRow(localId)
- if(!local || local.yookassa_id!==remote.id) throw new Error('Платёж не найден в локальном реестре.')
+ if(!local || (local.yookassa_id && local.yookassa_id!==remote.id)) throw new Error('Платёж не найден в локальном реестре.')
  if(remote.metadata?.slotgo_account_id!==String(local.account)) throw new Error('Не совпадает организация в metadata платежа.')
  if(remote.amount?.currency!==local.currency || Math.round(Number(remote.amount?.value)*100)!==local.amount_kop) throw new Error('Сумма или валюта платежа не совпадает.')
  const status=mapStatus(String(remote.status||''))
@@ -100,6 +100,22 @@ export function registerYooKassaOwnerRoutes(app:Express) {
  app.get('/api/private/yookassa/payments',(req,res)=>{
   const rows=sql.prepare('SELECT id,amount_kop AS amountKop,status,confirmation_url AS confirmationUrl,created_at AS createdAt,updated_at AS updatedAt FROM yookassa_payments WHERE account=? ORDER BY created_at DESC LIMIT 20').all(res.locals.id)
   res.json({payments:rows})
+ })
+ app.post('/api/private/yookassa/payments/:id/check',async(req,res)=>{
+  const local=sql.prepare('SELECT * FROM yookassa_payments WHERE id=? AND account=?').get(req.params.id,res.locals.id) as (Payment&{created_at:number})|undefined
+  if(!local){res.sendStatus(404);return}
+  try{
+   let remoteId=local.yookassa_id
+   if(!remoteId){
+    if(Date.now()-local.created_at>24*60*60*1000){res.status(409).send('Период безопасного повтора Idempotence-Key истёк. Требуется ручная сверка в кабинете YooKassa.');return}
+    const remote=await apiRequest('/payments',{method:'POST',headers:{'Idempotence-Key':local.idempotence_key},body:JSON.stringify({amount:{value:(local.amount_kop/100).toFixed(2),currency:local.currency},capture:true,confirmation:{type:'redirect',return_url:publicSite.url+'/?payment='+encodeURIComponent(local.id)},description:local.description,metadata:{slotgo_payment_id:local.id,slotgo_account_id:String(local.account)}})})
+    remoteId=String(remote.id||'')
+    if(!remoteId)throw new Error('YooKassa не вернула ID платежа.')
+    saveStatus(local.id,mapStatus(String(remote.status||'pending')),remoteId,String(remote.confirmation?.confirmation_url||'')||null)
+   }
+   const result=await verifyAndApply(remoteId,'manual_reconciliation')
+   res.json(result)
+  }catch(error:any){res.status(502).json({error:String(error?.message||'Не удалось сверить платёж.')})}
  })
  app.post('/api/private/yookassa/payments',async(req,res)=>{
   const parsed=createSchema.safeParse(req.body)
@@ -153,7 +169,7 @@ export function registerYooKassaAdminRoutes(app:Express,audit:(event:string,deta
   const old=settings(),shopId=parsed.data.shopId,secret=parsed.data.secretKey?.trim()
   if(parsed.data.enabled&&(!shopId||(!secret&&!old.secret_encrypted))){res.status(400).send('Для включения YooKassa укажите Shop ID и Secret Key.');return}
   const encrypted=secret?encryptPlatformSecret(secret):old.secret_encrypted
-  const credentialsChanged=shopId!==old.shop_id||(!!secret&&encryptPlatformSecret(secret)!==old.secret_encrypted)
+  const credentialsChanged=shopId!==old.shop_id||(!!secret&&secret!==(old.secret_encrypted?decryptPlatformSecret(old.secret_encrypted):''))
   if(credentialsChanged){
    const unsettled=sql.prepare("SELECT count(*) AS count FROM yookassa_payments WHERE status IN ('pending','waiting_for_capture','unknown') AND credited_at IS NULL").get() as {count:number}
    if(unsettled.count){res.status(409).send('Нельзя менять реквизиты магазина, пока есть незавершённые платежи. Сначала завершите или сверьте их.');return}
