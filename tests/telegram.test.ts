@@ -146,7 +146,7 @@ test('linking schedules 24-hour and 2-hour reminders for future appointments', a
 })
 
 test('new booking notification is queued and sent only to a linked client', async () => {
-  const { db, service, sent } = setup()
+  const { db, service, sent, interactions } = setup()
   const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({
