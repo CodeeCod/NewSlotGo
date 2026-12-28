@@ -10,6 +10,7 @@ import { sendGreenSmsChannelMessage, getGreenSmsChannelStatus, type GreenSmsChan
 import { getMessageTemplate, type MessageEvent } from './message-templates'
 import { getGreenSmsCallCostSummary, registerGreenSmsCallRoutes } from './greensms-call'
 import { registerSmsProvider } from './sms-provider'
+import { recordClientInteraction } from './client-interactions'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
@@ -450,8 +451,20 @@ export function processGreenSmsWebhook(input: unknown) {
     // A callback can only settle a message still awaiting delivery. It cannot
     // reopen or downgrade a terminal state, nor alter an unrelated outbox row.
     if (mapped && (row.status === 'accepted' || row.status === 'unknown')) {
-      sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
+      const updated = sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
         .run(mapped, mapped === 'delivered' ? null : event.status.slice(0,180), now, row.id)
+      if (updated.changes && channel === 'sms') {
+        const interactionStatus = mapped === 'delivered' ? 'delivered' : 'failed'
+        const recipient = (sql.prepare('SELECT recipient FROM greensms_outbox WHERE id=?').get(row.id) as { recipient: string } | undefined)?.recipient || ''
+        recordClientInteraction({
+          account: row.account, phone: recipient, eventType: 'sms_delivery_' + interactionStatus,
+          channel: 'sms', direction: 'outbound', status: interactionStatus,
+          summary: mapped === 'delivered' ? 'SMS доставлено' : 'SMS не доставлено',
+          provider: 'greensms', providerEventId: 'greensms:' + event.uuid + ':' + interactionStatus,
+          occurredAt: event.dt ? Date.parse(event.dt) || now : now,
+          metadata: { reasonCode: String(event.status_code) },
+        })
+      }
     }
     return { accepted: true as const, matched: true as const, duplicate: false }
   })
@@ -587,8 +600,19 @@ export async function processGreenSmsQueue(now = Date.now()) {
           : null
         // A webhook may finalize this message while the status request is in flight.
         // Never let a stale polling response overwrite that terminal callback state.
-        sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='accepted'")
-          .run(mapped, detail, Date.now(), accepted.id)
+        const finalizedAt = Date.now()
+        const finalized = sql.prepare("UPDATE greensms_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='accepted'")
+          .run(mapped, detail, finalizedAt, accepted.id)
+        if (finalized.changes && (accepted.channel || 'sms') === 'sms' && mapped !== 'accepted') {
+          const interactionStatus = mapped === 'delivered' ? 'delivered' : 'failed'
+          recordClientInteraction({
+            account: accepted.account, phone: accepted.recipient, eventType: 'sms_delivery_' + interactionStatus,
+            channel: 'sms', direction: 'outbound', status: interactionStatus,
+            summary: mapped === 'delivered' ? 'SMS доставлено' : 'SMS не доставлено',
+            provider: 'greensms', providerEventId: 'greensms:' + accepted.provider_request_id + ':' + interactionStatus,
+            occurredAt: finalizedAt, metadata: { reasonCode: String(code) },
+          })
+        }
         return 'polled' as const
       } catch {
         // status_checked_at is the retry gate: a transient status API failure
