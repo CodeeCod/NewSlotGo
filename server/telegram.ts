@@ -72,6 +72,7 @@ export function createTelegramClientService(
   auditAction?: (event: string, detail?: string) => void,
   answerCallbackQuery?: AnswerCallbackQuery,
   featureEnabled: (account: number) => boolean = () => true,
+  recordInteraction: typeof recordClientInteraction = recordClientInteraction,
 ) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS telegram_client_link_tokens(
@@ -1098,7 +1099,7 @@ export function createTelegramClientService(
       }
       try {
         await trackedSendMessage(Number(client.chat_id), appointmentText(row.account, appointment, row.event), row.event)
-        recordClientInteraction({
+        recordInteraction({
           account: row.account, phone: row.phone, eventType: 'telegram_' + row.event,
           channel: 'telegram', direction: 'outbound', status: 'accepted',
           summary: 'Уведомление Telegram принято',
