@@ -82,7 +82,7 @@ export function registerClientCrmRoutes(app:Express){
   if(from!==null){eClauses.push('created_at>=?');eArgs.push(from)}
   if(to!==null){eClauses.push('created_at<?');eArgs.push(to)}
   const eWhere=eClauses.join(' AND ')
-  const union=`SELECT id,'interaction' AS kind,event_type AS type,channel,direction,status,summary,provider,metadata,payload,occurred_at AS at,appointment_id AS appointmentId FROM client_interactions WHERE ${iWhere}
+  const union=`SELECT id,'interaction' AS kind,event_type AS type,channel,direction,status,summary,provider,metadata,'{}' AS payload,occurred_at AS at,CAST(json_extract(metadata,'$.appointmentId') AS INTEGER) AS appointmentId FROM client_interactions WHERE ${iWhere}
    UNION ALL SELECT id,'event' AS kind,type,NULL,NULL,NULL,NULL,NULL,'{}',payload,created_at,appointment_id FROM client_events WHERE ${eWhere}`
   const unionArgs=[...args,...eArgs]
   const total=(sql.prepare(`SELECT COUNT(*) AS total FROM (${union})`).get(...unionArgs) as {total:number}).total
