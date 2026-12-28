@@ -50,6 +50,32 @@ export function awardCompletedVisit(account:number,clientId:number,appointmentId
  if(points<=0)return false
  return sql.transaction(()=>addLedger(account,clientId,points,'Бонус за завершённое посещение','visit',appointmentId)).immediate()
 }
+export function previewPromoForBooking(account:number,rawCode:string,rawPhone:string){
+ const code=rawCode.trim().toUpperCase(),phone=normalizePhone(rawPhone)
+ if(!code||!phone)return null
+ const promo=sql.prepare('SELECT id,code,kind,value,max_uses AS maxUses,starts_at AS startsAt,expires_at AS expiresAt FROM loyalty_promos WHERE account=? AND code=? COLLATE NOCASE AND active=1').get(account,code) as any
+ if(!promo||(promo.startsAt&&promo.startsAt>now())||(promo.expiresAt&&promo.expiresAt<=now()))return null
+ const used=sql.prepare('SELECT COUNT(*) AS count FROM loyalty_promo_redemptions WHERE account=? AND promo_id=?').get(account,promo.id) as {count:number}
+ if(promo.maxUses!==null&&used.count>=promo.maxUses)return null
+ const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(account,phone) as {id:number}|undefined
+ if(client&&sql.prepare('SELECT 1 FROM loyalty_promo_redemptions WHERE account=? AND promo_id=? AND client_id=?').get(account,promo.id,client.id))return null
+ return {id:promo.id,code:promo.code,kind:promo.kind as 'percent'|'fixed',value:Number(promo.value)}
+}
+export function redeemPromoForBooking(account:number,promo:{id:number,code:string,kind:'percent'|'fixed',value:number},clientId:number,appointmentId:number,servicePrice:number){
+ const discountValue=promo.kind==='percent'?Math.floor(servicePrice*promo.value/100):Math.min(servicePrice,promo.value)
+ sql.prepare('INSERT INTO loyalty_promo_redemptions(account,promo_id,client_id,appointment_id,discount_value,created_at) VALUES(?,?,?,?,?,?)')
+  .run(account,promo.id,clientId,appointmentId,discountValue,now())
+ return {code:promo.code,kind:promo.kind,value:promo.value,discountValue}
+}
+export function clientDiscountSnapshot(account:number,clientId:number){
+ const personal=sql.prepare('SELECT discount_percent AS value,starts_at AS startsAt,expires_at AS expiresAt FROM loyalty_discounts WHERE account=? AND client_id=?').get(account,clientId) as any
+ const current=now()
+ const personalPercent=personal&&(!personal.startsAt||personal.startsAt<=current)&&(!personal.expiresAt||personal.expiresAt>current)?personal.value:0
+ const w=wallet(account,clientId)
+ const levelPercent=w.level?.discountPercent||0
+ const discountPercent=Math.max(personalPercent,levelPercent)
+ return discountPercent?{discountPercent,source:personalPercent>=levelPercent?'personal':'level'}:null
+}
 export function registerClientLoyaltyRoutes(app:Express){
  app.use('/api/private/loyalty',(req,res,next)=>{
   if(!enabled(accountOf(res))){res.status(403).send('Программа лояльности доступна при включённой CRM.');return}
