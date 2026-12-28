@@ -17,6 +17,7 @@ sql.exec(\`
  CREATE INDEX IF NOT EXISTS loyalty_promo_usage_idx ON loyalty_promo_redemptions(account,promo_id,client_id);
  CREATE TABLE IF NOT EXISTS loyalty_entitlements(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,client_id INTEGER NOT NULL,type TEXT NOT NULL CHECK(type IN ('subscription','certificate')),title TEXT NOT NULL,code TEXT NOT NULL,discount_percent INTEGER NOT NULL DEFAULT 0,total_uses INTEGER,remaining_uses INTEGER,expires_at INTEGER,status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','exhausted','expired','revoked')),issued_at INTEGER NOT NULL,UNIQUE(account,code));
  CREATE INDEX IF NOT EXISTS loyalty_entitlements_client_idx ON loyalty_entitlements(account,client_id,status,id DESC);
+ CREATE TABLE IF NOT EXISTS loyalty_entitlement_redemptions(account INTEGER NOT NULL,entitlement_id INTEGER NOT NULL,client_id INTEGER NOT NULL,appointment_id INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(account,appointment_id));
 \`)
 
 const now=()=>Date.now()
@@ -42,13 +43,24 @@ function addLedger(account:number,clientId:number,delta:number,reason:string,sou
   .run(account,clientId,delta,Math.max(0,delta),now())
  return true
 }
+function consumeSubscriptionOnVisit(account:number,clientId:number,appointmentId:number){
+ const item=sql.prepare("SELECT id,remaining_uses AS remainingUses FROM loyalty_entitlements WHERE account=? AND client_id=? AND type='subscription' AND status='active' AND (expires_at IS NULL OR expires_at>?) AND (remaining_uses IS NULL OR remaining_uses>0) ORDER BY issued_at,id LIMIT 1").get(account,clientId,now()) as any
+ if(!item)return false
+ const inserted=sql.prepare('INSERT OR IGNORE INTO loyalty_entitlement_redemptions(account,entitlement_id,client_id,appointment_id,created_at) VALUES(?,?,?,?,?)').run(account,item.id,clientId,appointmentId,now())
+ if(!inserted.changes)return false
+ if(item.remainingUses!==null)sql.prepare("UPDATE loyalty_entitlements SET remaining_uses=remaining_uses-1,status=CASE WHEN remaining_uses<=1 THEN 'exhausted' ELSE 'active' END WHERE account=? AND id=?").run(account,item.id)
+ return true
+}
 export function awardCompletedVisit(account:number,clientId:number,appointmentId:number){
  if(!enabled(account)||!ensureClient(account,clientId))return false
  const settings=sql.prepare('SELECT enabled,points_per_visit AS points FROM loyalty_settings WHERE account=?').get(account) as {enabled:number,points:number}|undefined
- if(settings&& !settings.enabled)return false
+ if(settings&&!settings.enabled)return false
  const points=settings?.points??10
- if(points<=0)return false
- return sql.transaction(()=>addLedger(account,clientId,points,'Бонус за завершённое посещение','visit',appointmentId)).immediate()
+ return sql.transaction(()=>{
+  const awarded=points>0?addLedger(account,clientId,points,'Бонус за завершённое посещение','visit',appointmentId):false
+  consumeSubscriptionOnVisit(account,clientId,appointmentId)
+  return awarded
+ }).immediate()
 }
 export function previewPromoForBooking(account:number,rawCode:string,rawPhone:string){
  const code=rawCode.trim().toUpperCase(),phone=normalizePhone(rawPhone)
@@ -198,6 +210,16 @@ export function registerClientLoyaltyRoutes(app:Express){
   }).immediate()
   if(result.status!==200){res.status(result.status).send(result.status===404?'Абонемент или сертификат не найден.':'Абонемент или сертификат нельзя использовать повторно.');return}
   res.json({ok:true,remainingUses:result.remainingUses})
+ })
+ app.post('/api/book/:slug/loyalty/quote',(req,res)=>{
+  const org=res.locals.org as {id:number}|undefined
+  if(!org){res.sendStatus(404);return}
+  const parsed=z.object({phone:z.string().min(1).max(30)}).strict().safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Укажите телефон клиента.');return}
+  const phone=normalizePhone(parsed.data.phone)
+  if(!phone){res.status(400).send('Укажите корректный телефон клиента.');return}
+  const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(org.id,phone) as {id:number}|undefined
+  res.json({discount:client?clientDiscountSnapshot(org.id,client.id):null})
  })
  app.post('/api/book/:slug/promo/validate',(req,res)=>{
   const org=res.locals.org as {id:number}|undefined
