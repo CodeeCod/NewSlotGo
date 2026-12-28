@@ -69,12 +69,28 @@ test('XLSX export can be previewed and imported back without requiring email',as
  const pricing=JSON.parse(pricingRow.document);const option=pricing.options.find((item:{id:string})=>item.id==='crm');assert.ok(option);option.enabled=true
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing))
  const now=Date.now();sql.prepare('INSERT INTO clients(account,phone,name,notes,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(account,'+79990000003','XLSX клиент','',now,now)
+ const sourceClient=(sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(account,'+79990000003') as {id:number}).id
+ sql.prepare('INSERT INTO client_preferences(account,client_id,preferences,updated_at) VALUES(?,?,?,?)').run(account,sourceClient,JSON.stringify({preferredTime:'evening',preferredDays:[2,4],preferredServices:['Окрашивание'],preferredStaff:'Мастер Б'}),now)
+ sql.prepare('INSERT INTO client_categories(account,name,created_at) VALUES(?,?,?)').run(account,'VIP',now)
+ const categoryId=(sql.prepare('SELECT id FROM client_categories WHERE account=? AND name=?').get(account,'VIP') as {id:number}).id
+ sql.prepare('INSERT INTO client_category_links(account,client_id,category_id,created_at) VALUES(?,?,?,?)').run(account,sourceClient,categoryId,now)
+ sql.prepare('INSERT INTO client_tags(account,name,created_at) VALUES(?,?,?)').run(account,'vip',now)
+ const tagId=(sql.prepare('SELECT id FROM client_tags WHERE account=? AND name=?').get(account,'vip') as {id:number}).id
+ sql.prepare('INSERT INTO client_tag_links(account,client_id,tag_id,created_at) VALUES(?,?,?,?)').run(account,sourceClient,tagId,now)
+ const other=await registerVerifiedOwner(base,'xlsx-import-target@example.test','Client-transfer-password-2026','Получатель','Другая организация')
+ const otherAccount=(sql.prepare('SELECT id FROM owners WHERE email=?').get('xlsx-import-target@example.test') as {id:number}).id
+ sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(?,'professional')").run(otherAccount)
  const exportXlsx=await api('/api/private/clients/export?format=xlsx','GET',undefined,owner.token)
  assert.equal(exportXlsx.status,200);assert.match(exportXlsx.headers.get('content-type')||'',/spreadsheetml/)
  const base64=Buffer.from(await exportXlsx.arrayBuffer()).toString('base64')
- const preview=await api('/api/private/clients/import/preview','POST',{format:'xlsx',content:base64},owner.token)
+ const preview=await api('/api/private/clients/import/preview','POST',{format:'xlsx',content:base64},other.token)
  assert.equal(preview.status,200);const summary=await preview.json() as any
- assert.equal(summary.total,1);assert.equal(summary.duplicates,1);assert.equal(summary.invalid,0)
- const imported=await api('/api/private/clients/import/commit','POST',{format:'xlsx',content:base64,confirm:true,duplicatePolicy:'skip'},owner.token)
- assert.equal(imported.status,200);assert.equal((await imported.json() as any).skipped,1)
+ assert.equal(summary.total,1);assert.equal(summary.new,1);assert.equal(summary.invalid,0)
+ const imported=await api('/api/private/clients/import/commit','POST',{format:'xlsx',content:base64,confirm:true,duplicatePolicy:'skip'},other.token)
+ assert.equal(imported.status,200);assert.equal((await imported.json() as any).imported,1)
+ const importedClient=(sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(otherAccount,'+79990000003') as {id:number}).id
+ const preferences=JSON.parse((sql.prepare('SELECT preferences FROM client_preferences WHERE account=? AND client_id=?').get(otherAccount,importedClient) as {preferences:string}).preferences)
+ assert.equal(preferences.preferredTime,'evening');assert.deepEqual(preferences.preferredDays,[2,4])
+ assert.equal((sql.prepare('SELECT COUNT(*) AS n FROM client_tag_links WHERE account=? AND client_id=?').get(otherAccount,importedClient) as {n:number}).n,1)
+ assert.equal((sql.prepare('SELECT COUNT(*) AS n FROM client_category_links WHERE account=? AND client_id=?').get(otherAccount,importedClient) as {n:number}).n,1)
 })
