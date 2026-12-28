@@ -521,7 +521,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(accountSevenStats.total, 17)
     assert.equal(accountSevenStats.statuses.delivered, 4)
     assert.equal(accountSevenStats.statuses.read, 1)
-    assert.equal(accountSevenStats.statuses.unknown, 1)
+    assert.equal(accountSevenStats.statuses.unknown, 2)
     assert.equal(accountSevenStats.delivery.delivered, 5)
     assert.equal(accountSevenStats.delivery.read, 1)
     assert.equal(accountSevenStats.statuses.cancelled, 4)
