@@ -11,7 +11,7 @@ process.env.SLOTGO_DB=join(directory,'clients.sqlite')
 process.env.NODE_ENV='test'
 const {registerRoutes}=await import('../server/routes')
 const {sql}=await import('../server/storage')
-import {registerVerifiedOwner} from './verified-owner'
+import {registerVerifiedOwner} from './verified-owner'\nimport {today} from '../shared/model'
 const app=express();app.use(express.json())
 const server=createServer(app)
 await registerRoutes(server,app)
@@ -88,12 +88,36 @@ test('client profiles and append-only booking history are isolated by organizati
  const ownerAppointment=await ownerCreated.json() as {id:number}
  const moved=await api('/api/private/visits','POST',{id:ownerAppointment.id,biz:0,staff:staffA,service:0,start:690,day,name:'Клиент CRM',phone,cancel:false},first.token)
  assert.equal(moved.status,200)
+ const attendanceCreated=await api('/api/private/visits','POST',{id:0,biz:0,staff:staffA,service:0,start:840,day,name:'Клиент CRM',phone,cancel:false},first.token)
+ assert.equal(attendanceCreated.status,200)
+ const attendance=await attendanceCreated.json() as {id:number}
+ assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'arrived'},first.token)).status,409)
+ const pastDay=new Date(today()+'T00:00:00.000Z');pastDay.setUTCDate(pastDay.getUTCDate()-1)
+ const pastDate=pastDay.toISOString().slice(0,10)
+ const attendanceRow=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(firstAccount,attendance.id) as {details:string}
+ sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...JSON.parse(attendanceRow.details),day:pastDate,start:840}),firstAccount,attendance.id)
+ assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'arrived'},first.token)).status,200)
+ assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'completed'},first.token)).status,200)
+ assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'completed'},first.token)).status,200)
+ assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'arrived'},second.token)).status,404)
+
+ const noShowCreated=await api('/api/private/visits','POST',{id:0,biz:0,staff:staffA,service:0,start:900,day,name:'Клиент CRM',phone,cancel:false},first.token)
+ assert.equal(noShowCreated.status,200)
+ const noShow=await noShowCreated.json() as {id:number}
+ const noShowRow=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(firstAccount,noShow.id) as {details:string}
+ sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...JSON.parse(noShowRow.details),day:pastDate,start:900}),firstAccount,noShow.id)
+ assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'no_show'},first.token)).status,200)
+ assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'arrived'},first.token)).status,409)
+
  const cancelled=await api('/api/private/visits','POST',{id:ownerAppointment.id,biz:0,staff:staffA,service:0,start:690,day,name:'Клиент CRM',phone,cancel:true},first.token)
  assert.equal(cancelled.status,200)
  const finalDetail=await api('/api/private/clients/'+clients[0].id,'GET',undefined,first.token)
  const finalHistory=await finalDetail.json() as {events:Array<{type:string}>}
  assert.ok(finalHistory.events.some(event=>event.type==='booking_updated'))
  assert.ok(finalHistory.events.some(event=>event.type==='booking_cancelled'))
+ assert.ok(finalHistory.events.some(event=>event.type==='visit_arrived'))
+ assert.ok(finalHistory.events.some(event=>event.type==='visit_completed'))
+ assert.ok(finalHistory.events.some(event=>event.type==='visit_no_show'))
 
  const otherBooking=await api('/api/private/visits','POST',{id:0,biz:0,staff:staffB,service:0,start:600,day,name:'Тот же телефон',phone,cancel:false},second.token)
  assert.equal(otherBooking.status,200)
