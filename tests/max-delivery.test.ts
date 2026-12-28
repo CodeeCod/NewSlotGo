@@ -105,7 +105,6 @@ test('MAX admin diagnostics exposes the unique webhook URL and verifies the live
     const {createMaxDelivery}=await import('../server/max-delivery')
     const bots=createMaxService(db)
     bots.saveBot('platform',0,'platform-token','SlotGo')
-    db.prepare("UPDATE max_bots SET webhook_key='unique-hook-key' WHERE scope='platform' AND account=0").run()
     let requestedUrl=''
     const delivery=createMaxDelivery(db,async(url,init)=>{
       requestedUrl=String(url)
@@ -117,6 +116,7 @@ test('MAX admin diagnostics exposes the unique webhook URL and verifies the live
         update_types:['bot_started','bot_stopped','dialog_removed','message_created'],
       }]}),{status:200})
     })
+    db.prepare("UPDATE max_bots SET webhook_key='unique-hook-key' WHERE scope='platform' AND account=0").run()
     const info=delivery.webhookInfo('platform',0)
     assert.equal(info.url,'https://slotgo-test.example/api/max/webhook/unique-hook-key')
     assert.equal(info.lastEventAt,null)
@@ -146,11 +146,11 @@ test('MAX admin diagnostics reports a missing subscription event type', async ()
     const {createMaxDelivery}=await import('../server/max-delivery')
     const bots=createMaxService(db)
     bots.saveBot('organization',9,'org-token','Org')
-    db.prepare("UPDATE max_bots SET webhook_key='org-hook-key' WHERE scope='organization' AND account=9").run()
     const delivery=createMaxDelivery(db,async()=>new Response(JSON.stringify({subscriptions:[{
       url:'https://slotgo-test.example/api/max/webhook/org-hook-key',
       update_types:['bot_started','message_created'],
     }]}),{status:200}))
+    db.prepare("UPDATE max_bots SET webhook_key='org-hook-key' WHERE scope='organization' AND account=9").run()
     const checked=await delivery.checkSubscription('organization',9)
     assert.equal(checked.ok,true)
     assert.equal(checked.subscribed,false)
