@@ -9,7 +9,7 @@ import {profiles,time,today,shift} from '@shared/model'
 import {normalizePhone} from '@shared/phone'
 type Page={slug:string,enabled:boolean,paused:boolean,restricted:boolean,billingPaused:boolean}
 type TelegramLink={url:string,expiresAt:number}
-type Info={branches:Branch[],company:string,biz:number,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
+type Info={branches:Branch[],company:string,biz:number,smsVerificationEnabled?:boolean,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
 const money=(n:number)=>n.toLocaleString('ru')+' ₽'
 const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateString('ru',{...opts,timeZone:'UTC'})
 const pretty=(day:string)=>date(day,{day:'numeric',month:'long',weekday:'short'})
@@ -106,6 +106,7 @@ export function Booking({slug}:{slug:string}){
  const api='book/'+encodeURIComponent(slug)
  const [info,set]=useState<Info>(),[si,S]=useState(0),[pi,P]=useState(0),[day,D]=useState(today),[start,T]=useState(-1),[times,L]=useState<number[]|null>(null),[error,E]=useState(''),[busy,B]=useState(false),[done,F]=useState(false),[rev,R]=useState(0),[telegramLink,setTelegramLink]=useState<TelegramLink|null>(null)
  const [location,pick]=useState(0),idempotency=useRef<string|null>(null),analyticsSession=useRef(''),bookingStarted=useRef(false)
+ const [phoneInput,setPhoneInput]=useState(''),[otpCode,setOtpCode]=useState(''),[otpChallengeId,setOtpChallengeId]=useState(''),[verificationToken,setVerificationToken]=useState(''),[otpBusy,setOtpBusy]=useState(false),[otpNotice,setOtpNotice]=useState('')
  const branch=info?.branches[location]
  const services=info?.services.filter(s=>s.people.some(e=>e.branch===branch?.id))||[]
  const service=services[si],person=service?.people.filter(e=>e.branch===branch?.id)[pi]
@@ -149,6 +150,32 @@ export function Booking({slug}:{slug:string}){
  request(api+'/times?day='+day+'&staff='+person.id+'&service='+service.id).then(t=>{if(current)L(t)}).catch(e=>{if(current){L([]);E(e.status===404?e.message:'Не удалось загрузить время. Обновите страницу.')}})
  return ()=>{current=false}
  },[day,service,person,rev,done])
+ async function requestPhoneCode(){
+  const phone=normalizePhone(phoneInput)
+  if(!phone){E('Укажите корректный номер телефона.');return}
+  setOtpBusy(true);E('');setOtpNotice('')
+  try{
+   const response=await fetch(API_BASE+'/api/'+api+'/otp/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone,purpose:'booking'})})
+   if(!response.ok)throw new Error(await response.text())
+   const result=await response.json() as {challengeId?:string}
+   if(!result.challengeId)throw new Error('Не удалось создать запрос кода.')
+   setOtpChallengeId(result.challengeId);setOtpCode('');setVerificationToken('')
+   setOtpNotice('SMS-код отправлен. Он действует 5 минут.')
+  }catch(e:any){E(e.message||'Не удалось отправить SMS-код.')}
+  finally{setOtpBusy(false)}
+ }
+ async function verifyPhoneCode(){
+  const phone=normalizePhone(phoneInput)
+  if(!otpChallengeId||!/^\d{6}$/.test(otpCode)){E('Введите шестизначный код из SMS.');return}
+  setOtpBusy(true);E('');setOtpNotice('')
+  try{
+   const response=await fetch(API_BASE+'/api/'+api+'/otp/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone,purpose:'booking',challengeId:otpChallengeId,code:otpCode})})
+   if(!response.ok)throw new Error(await response.text())
+   const result=await response.json() as {verificationToken:string}
+   setVerificationToken(result.verificationToken);setOtpNotice('Телефон подтверждён.')
+  }catch(e:any){E(e.message||'Не удалось подтвердить телефон.')}
+  finally{setOtpBusy(false)}
+ }
  function reset(){idempotency.current=null;T(-1);L(null);E('')}
  const logo=<Brand/>
  if(!info)return <div className="guest">{logo}<p>{error||'Загрузка…'}</p></div>
@@ -160,12 +187,13 @@ export function Booking({slug}:{slug:string}){
  {!service||!person?<div className="paper">Пока нет доступных услуг. Свяжитесь с организацией.</div>:done?<div className="paper successBox"><CalendarCheck/><h2>Вы записаны</h2>{summary}{telegramLink&&<div className="telegramInvite"><p>Хотите получать напоминания в Telegram? Это необязательно — запись уже оформлена.</p><a className="primary wide" href={telegramLink.url} target="_blank" rel="noreferrer">Подключить Telegram</a><small>Ссылка действует 15 минут. Подключение можно отменить командой /stop в боте.</small></div>}<button className="border wide" onClick={()=>{F(false);setTelegramLink(null);reset()}}>Записаться ещё</button></div>:
  <form onFocusCapture={trackBookingStart} onSubmit={async e=>{
  e.preventDefault();if(busy||!times?.includes(start))return
+ if(info.smsVerificationEnabled&&!verificationToken){E('Сначала подтвердите номер телефона по SMS.');return}
  const fields=Object.fromEntries(new FormData(e.currentTarget))
  B(true);E('')
  try{
   const key=idempotency.current||(idempotency.current=crypto.randomUUID())
   const response=await fetch(API_BASE+'/api/'+api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
-   body:JSON.stringify({...fields,phone:normalizePhone(String(fields.phone||'')),branch:branch?.id,service:service.id,staff:person.id,day,start,analyticsSession:analyticsSession.current,attribution:bookingAttribution()})})
+   body:JSON.stringify({...fields,phone:normalizePhone(String(fields.phone||'')),...(verificationToken?{verificationToken}:{}),branch:branch?.id,service:service.id,staff:person.id,day,start,analyticsSession:analyticsSession.current,attribution:bookingAttribution()})})
   if(!response.ok)throw Object.assign(new Error(await response.text()),{status:response.status})
   const result=await response.json() as {telegramLink?:TelegramLink};setTelegramLink(result.telegramLink||null);idempotency.current=null;F(true);window.scrollTo(0,0)
  }
@@ -182,10 +210,16 @@ export function Booking({slug}:{slug:string}){
  </fieldset>
  <fieldset disabled={busy} className="paper contact"><h2>Ваша запись</h2>{summary}
  <label>Ваше имя<input required name="name" maxLength={60} autoComplete="name" placeholder="Имя" onChange={()=>{idempotency.current=null}}/></label>
- <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} placeholder="+7 000 000-00-00" onChange={()=>{idempotency.current=null}} onBlur={e=>{const normalized=normalizePhone(e.currentTarget.value);if(normalized)e.currentTarget.value=normalized}}/></label>
- {profiles[info.biz].detail&&<label>{profiles[info.biz].detail} (необязательно)<input name="detail" maxLength={160} placeholder={profiles[info.biz].example} onChange={()=>{idempotency.current=null}}/></label>}
+ <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} value={phoneInput} placeholder="+7 000 000-00-00" onChange={e=>{setPhoneInput(e.target.value);idempotency.current=null;setVerificationToken('');setOtpChallengeId('');setOtpNotice('')}} onBlur={e=>{const normalized=normalizePhone(e.currentTarget.value);if(normalized){setPhoneInput(normalized);e.currentTarget.value=normalized}}}/></label>
+ <small>Телефон будет сохранён в международном формате, например +79998882211.</small>
+ {info.smsVerificationEnabled&&<div className="bookingPhoneVerification">
+  {!verificationToken?<><button type="button" className="border wide" disabled={otpBusy||!phoneInput.trim()} onClick={requestPhoneCode}>{otpBusy?'Отправка…':'Получить SMS-код'}</button>
+   {otpChallengeId&&<><label>Код из SMS<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otpCode} onChange={e=>setOtpCode(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="000000"/></label><button type="button" className="border wide" disabled={otpBusy||otpCode.length!==6} onClick={verifyPhoneCode}>{otpBusy?'Проверка…':'Подтвердить телефон'}</button></>}
+  </>:<p role="status">Телефон подтверждён <Check/></p>}
+  {otpNotice&&<small role="status">{otpNotice}</small>}
+ </div>}
  <small>Телефон будет сохранён в международном формате, например +79998882211.</small>
  {error&&<p role="alert">{error}</p>}
- <button className="primary wide" disabled={busy||!times?.includes(start)}>{busy?'Сохраняем…':'Подтвердить запись'}</button>
+ <button className="primary wide" disabled={busy||!times?.includes(start)||(!!info.smsVerificationEnabled&&!verificationToken)}>{busy?'Сохраняем…':'Подтвердить запись'}</button>
  </fieldset></form>}</div>
 }
