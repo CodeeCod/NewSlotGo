@@ -23,8 +23,13 @@ const systemOptions = [
  {id:'crm',name:'CRM и история клиентов',enabled:true}
 ]
 const missingOptions = systemOptions.filter(option=>!storedDocument.options.some(item=>item.id===option.id))
+const crmOptionWasAdded=missingOptions.some(option=>option.id==='crm')
 let optionsMigrated=missingOptions.length>0
 if(missingOptions.length)storedDocument.options.push(...missingOptions)
+if(crmOptionWasAdded){
+ const professional=storedDocument.plans.find(plan=>plan.id==='professional')
+ if(professional&&!professional.options.includes('crm')){professional.options.push('crm');optionsMigrated=true}
+}
 // CRM is globally available after migration; the superadministrator can disable it later.
 const crmOption=storedDocument.options.find(item=>item.id==='crm')
 if(crmOption&&crmOption.enabled===undefined){crmOption.enabled=true;optionsMigrated=true}
