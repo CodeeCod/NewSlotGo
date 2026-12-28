@@ -1,4 +1,5 @@
 import test, {after} from 'node:test'
+import express from 'express'
 import assert from 'node:assert/strict'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -8,9 +9,9 @@ const directory=await mkdtemp(join(tmpdir(),'newslotgo-billing-'))
 process.env.SLOTGO_DB=join(directory,'billing.sqlite')
 process.env.NODE_ENV='test'
 const {sql}=await import('../server/storage')
-sql.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,email TEXT,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB)')
+sql.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,email TEXT,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB); CREATE TABLE platform_admin(id INTEGER PRIMARY KEY,email TEXT,salt TEXT,pass BLOB)')
 const {assign}=await import('../server/plans')
-const {ensureWallet,billingSummary,ledger,processDueSubscriptions,credit,changeOwnerPlan}=await import('../server/billing')
+const {ensureWallet,billingSummary,ledger,processDueSubscriptions,credit,changeOwnerPlan,billingRoutes}=await import('../server/billing')
 const now=Date.UTC(2026,0,31,12)
 sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(1,?,?,?,0)').run('billing@example.test','Владелец','Тестовая организация')
 const pricing=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
@@ -21,7 +22,14 @@ ensureWallet(1,now)
 const februaryDue=Date.UTC(2026,1,28,12)
 const assignedPlanForTest=(account:number)=>(sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}).plan
 
-after(async()=>{sql.close();await rm(directory,{recursive:true,force:true})})
+const app=express()
+app.use(express.json())
+app.use('/api/admin',(req,res,next)=>{res.locals.adminKey='test-superadmin-session';next()})
+billingRoutes(app,()=>{})
+const server=app.listen(0)
+const baseUrl=await new Promise<string>(resolve=>server.once('listening',()=>resolve('http://127.0.0.1:'+((server.address() as any).port))))
+
+after(async()=>{await new Promise<void>(resolve=>server.close(()=>resolve()));sql.close();await rm(directory,{recursive:true,force:true})})
 
 test('monthly subscription fee is deducted in rubles converted to kopecks',()=>{
  sql.prepare('UPDATE billing_wallets SET balance_kop=250000,next_charge_at=? WHERE account=1').run(februaryDue)
@@ -117,4 +125,38 @@ test('owner cannot pay for the same plan twice',()=>{
  assert.equal(result.ok,false)
  assert.equal((result as any).reason,'same_plan')
  assert.equal(billingSummary(1).balanceKop,before)
+})
+
+
+test('manual top-up API persists the credited balance and returns the committed wallet',async()=>{
+ sql.prepare('UPDATE billing_wallets SET balance_kop=1000,debt_kop=0 WHERE account=1').run()
+ const response=await fetch(baseUrl+'/api/admin/billing/topup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({account:1,amount:250})})
+ assert.equal(response.status,200)
+ const payload=await response.json() as any
+ assert.equal(payload.wallet.balanceKop,26000)
+ assert.equal(billingSummary(1).balanceKop,26000)
+ assert.equal(payload.ledger[0].kind,'topup')
+ assert.equal(payload.ledger[0].amountKop,25000)
+})
+
+test('manual top-up API rejects invalid amounts without changing the wallet',async()=>{
+ const before=billingSummary(1).balanceKop
+ const response=await fetch(baseUrl+'/api/admin/billing/topup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({account:1,amount:0})})
+ assert.equal(response.status,400)
+ assert.equal(billingSummary(1).balanceKop,before)
+})
+
+
+test('manual top-up API rejects requests without a superadmin session',async()=>{
+ const unauthenticated=express()
+ unauthenticated.use(express.json())
+ billingRoutes(unauthenticated,()=>{})
+ const instance=unauthenticated.listen(0)
+ const url=await new Promise<string>(resolve=>instance.once('listening',()=>resolve('http://127.0.0.1:'+((instance.address() as any).port))))
+ try{
+  const response=await fetch(url+'/api/admin/billing/topup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({account:1,amount:250})})
+  assert.equal(response.status,401)
+ }finally{
+  await new Promise<void>(resolve=>instance.close(()=>resolve()))
+ }
 })
