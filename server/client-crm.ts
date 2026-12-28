@@ -94,7 +94,7 @@ export function registerClientCrmRoutes(app:Express){
   const events=sql.prepare('SELECT id,appointment_id AS appointmentId,type,payload,created_at AS createdAt FROM client_events WHERE account=? AND client_id=? ORDER BY created_at DESC,id DESC LIMIT 300').all(account,id) as Array<{payload:string,[key:string]:unknown}>
   const history=events.map(({payload,...event})=>({...event,payload:JSON.parse(payload||'{}')}))
   const appointments=(sql.prepare('SELECT id,details FROM appointments WHERE account=? ORDER BY id DESC').all(account) as Array<{id:number,details:string}>)
-   .flatMap(row=>{try{const d=JSON.parse(row.details);return d.clientId===id?[{id:row.id,day:d.day,start:d.start,name:d.name,phone:d.phone,service:d.service,staff:d.staff,branch:d.branch}]:[]}catch{return []}})
+   .flatMap(row=>{try{const d=JSON.parse(row.details);return d.clientId===id?[{id:row.id,day:d.day,start:d.start,name:d.name,phone:d.phone,service:d.service,staff:d.staff,branch:d.branch,visitStatus:d.visitStatus??null}]:[]}catch{return []}})
   res.json({client,events:history,interactions:listClientInteractions(account,id),appointments})
  })
  app.put('/api/private/clients/:id/notes',(req,res)=>{
