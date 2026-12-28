@@ -94,6 +94,12 @@ export function registerClientCrmRoutes(app:Express){
   const items=sql.prepare(`SELECT c.id,c.name,COUNT(l.client_id) AS clients FROM client_categories c LEFT JOIN client_category_links l ON l.account=c.account AND l.category_id=c.id WHERE c.account=? GROUP BY c.id,c.name ORDER BY c.name COLLATE NOCASE`).all(account)
   res.json({items})
  })
+ app.get('/api/private/clients/:id/category',(req,res)=>{
+  const account=Number(res.locals.id),id=Number(req.params.id)
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  const category=sql.prepare(`SELECT c.id,c.name FROM client_category_links l JOIN client_categories c ON c.id=l.category_id AND c.account=l.account WHERE l.account=? AND l.client_id=?`).get(account,id)||null
+  res.json({category})
+ })
  app.put('/api/private/clients/:id/category',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.category
   if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
