@@ -338,6 +338,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.originalUrl} · HTTP ${res.statusCode}`)})
  next()
  })
+ registerClientCrmRoutes(app)
  registerYooKassaOwnerRoutes(app)
  registerMaxOwnerRoutes(app,audit)
  ownerMessageTemplateRoutes(app,audit)
@@ -623,7 +624,6 @@ app.post('/api/private/password',async(req,res)=>{
   if(!employee?.active||!assigned(service,u.staff,u.branch))return {status:422 as const,message:'Услуга недоступна у этого исполнителя или в его филиале.'}
   const end=(r:Visit)=>r.start+items[r.service].minutes
   if(u.biz!==biz||!normalizePhone(u.phone)||u.day<today()||u.day===today()&&u.start<=minute()||!working(employee,u.day,u.start,service.minutes)||rows.some(r=>r.id!==u.id&&r.staff===u.staff&&r.day===u.day&&r.start<end(u)&&end(r)>u.start))return {status:409 as const,message:undefined}
-  if(u.id&&!rows.some(r=>r.id===u.id))return {status:409 as const,message:undefined}
   if(!u.id)u.id=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify(u)).lastInsertRowid)
   const event=p.data.id?'changed' as const:'created' as const
   const clientId=upsertClient(id,u.name,u.phone,u.id,event==='created'?'booking_created':'booking_updated',{day:u.day,start:u.start,service:u.service,staff:u.staff,branch:u.branch})
