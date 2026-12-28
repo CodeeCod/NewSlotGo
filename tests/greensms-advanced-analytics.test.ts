@@ -25,6 +25,7 @@ test('GreenSMS advanced analytics compares channels, confirmed delivery cost and
       insert.run(account, key, status, now, now, channel, error, cost, currency)
 
     add(21, 'sms-delivered', 'sms', 'delivered', null, 125, 'RUB')
+    add(21, 'sms-read', 'sms', 'read', null, 50, 'RUB')
     add(21, 'sms-failed', 'sms', 'failed', 'Insufficient funds', null, null)
     add(21, 'sms-unknown', 'sms', 'unknown', 'request timed out', null, null)
     add(21, 'viber-delivered', 'viber', 'delivered', null, null, null)
@@ -53,8 +54,14 @@ test('GreenSMS advanced analytics compares channels, confirmed delivery cost and
 
     const owner = call('/api/private/greensms/advanced-analytics', 21, '30')
     assert.equal(owner.status, 200)
-    assert.equal(owner.body.total, 7)
-    assert.equal(owner.body.byChannel.find((row: any) => row.channel === 'sms').deliveryRate, 50)
+    assert.equal(owner.body.total, 8)
+    const sms = owner.body.byChannel.find((row: any) => row.channel === 'sms')
+    assert.equal(sms.delivered, 2)
+    assert.equal(sms.read, 1)
+    assert.equal(sms.deliveryRate, 66.7)
+    assert.equal(sms.costs[0].costMinor, 175)
+    assert.equal(sms.costs[0].pricedDeliveredMessages, 2)
+    assert.equal(sms.costs[0].costPerDeliveredMinor, 87.5)
     // Unknown delivery results are unresolved, not final outcomes, and stay outside the delivery-rate denominator.
     const whatsapp = owner.body.byChannel.find((row: any) => row.channel === 'whatsapp')
     assert.equal(whatsapp.delivered, 2)
@@ -69,7 +76,7 @@ test('GreenSMS advanced analytics compares channels, confirmed delivery cost and
     assert.equal(JSON.stringify(owner.body).includes('private message'), false)
 
     const admin = call('/api/admin/greensms/advanced-analytics', null, '30')
-    assert.equal(admin.body.total, 8)
+    assert.equal(admin.body.total, 9)
     const invalid = call('/api/private/greensms/advanced-analytics', 21, '14')
     assert.equal(invalid.status, 400)
   } finally {
