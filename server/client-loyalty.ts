@@ -24,6 +24,7 @@ const now=()=>Date.now()
 const clientIdParam=z.coerce.number().int().positive()
 const accountOf=(res:any)=>Number(res.locals.id)
 const enabled=(account:number)=>hasOption(account,'crm')
+const programEnabled=(account:number)=>{const row=sql.prepare('SELECT enabled FROM loyalty_settings WHERE account=?').get(account) as {enabled:number}|undefined;return row?!!row.enabled:true}
 function ensureClient(account:number,clientId:number){
  return !!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,clientId)
 }
@@ -64,7 +65,7 @@ export function awardCompletedVisit(account:number,clientId:number,appointmentId
 }
 export function previewPromoForBooking(account:number,rawCode:string,rawPhone:string){
  const code=rawCode.trim().toUpperCase(),phone=normalizePhone(rawPhone)
- if(!code||!phone)return null
+ if(!enabled(account)||!programEnabled(account)||!code||!phone)return null
  const promo=sql.prepare('SELECT id,code,kind,value,max_uses AS maxUses,starts_at AS startsAt,expires_at AS expiresAt FROM loyalty_promos WHERE account=? AND code=? COLLATE NOCASE AND active=1').get(account,code) as any
  if(!promo||(promo.startsAt&&promo.startsAt>now())||(promo.expiresAt&&promo.expiresAt<=now()))return null
  const used=sql.prepare('SELECT COUNT(*) AS count FROM loyalty_promo_redemptions WHERE account=? AND promo_id=?').get(account,promo.id) as {count:number}
@@ -80,6 +81,7 @@ export function redeemPromoForBooking(account:number,promo:{id:number,code:strin
  return {code:promo.code,kind:promo.kind,value:promo.value,discountValue}
 }
 export function clientDiscountSnapshot(account:number,clientId:number){
+ if(!enabled(account)||!programEnabled(account))return null
  const personal=sql.prepare('SELECT discount_percent AS value,starts_at AS startsAt,expires_at AS expiresAt FROM loyalty_discounts WHERE account=? AND client_id=?').get(account,clientId) as any
  const current=now()
  const personalPercent=personal&&(!personal.startsAt||personal.startsAt<=current)&&(!personal.expiresAt||personal.expiresAt>current)?personal.value:0
@@ -222,6 +224,7 @@ export function registerClientLoyaltyRoutes(app:Express){
   if(!org){res.sendStatus(404);return}
   const parsed=z.object({phone:z.string().min(1).max(30)}).strict().safeParse(req.body)
   if(!parsed.success){res.status(400).send('Укажите телефон клиента.');return}
+  if(!programEnabled(org.id)){res.json({discount:null});return}
   const phone=normalizePhone(parsed.data.phone)
   if(!phone){res.status(400).send('Укажите корректный телефон клиента.');return}
   const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(org.id,phone) as {id:number}|undefined
@@ -233,6 +236,7 @@ export function registerClientLoyaltyRoutes(app:Express){
   const parsed=z.object({code:z.string().trim().min(3).max(32),phone:z.string().max(30).optional()}).strict().safeParse(req.body)
   if(!parsed.success){res.status(400).send('Проверьте промокод.');return}
   const account=org.id,code=parsed.data.code.toUpperCase(),phone=parsed.data.phone?normalizePhone(parsed.data.phone):null
+  if(!programEnabled(account)){res.status(404).send('Программа лояльности отключена.');return}
   const promo=sql.prepare('SELECT id,kind,value,max_uses AS maxUses,starts_at AS startsAt,expires_at AS expiresAt FROM loyalty_promos WHERE account=? AND code=? COLLATE NOCASE AND active=1').get(account,code) as any
   if(!promo||(promo.startsAt&&promo.startsAt>now())||(promo.expiresAt&&promo.expiresAt<=now())){res.status(404).send('Промокод не найден или срок его действия истёк.');return}
   const used=sql.prepare('SELECT COUNT(*) AS count FROM loyalty_promo_redemptions WHERE account=? AND promo_id=?').get(account,promo.id) as {count:number}
