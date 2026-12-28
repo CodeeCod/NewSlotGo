@@ -197,7 +197,7 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.match(webhookInteraction.provider_event_id, /greensms:/)
     assert.deepEqual(JSON.parse(webhookInteraction.metadata), { reasonCode: '1' })
     assert.deepEqual(green.processGreenSmsWebhook(callback), { accepted: true, matched: true, duplicate: true })
-    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM client_interactions WHERE account=7 AND phone='79990000001'").get() as any).n, 1)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM client_interactions WHERE account=7 AND phone='+79990000001'").get() as any).n, 1)
     assert.deepEqual(green.processGreenSmsWebhook({ ...callback, status_code: 2, status: 'late failure' }), { accepted: true, matched: true, duplicate: false })
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
     assert.equal(green.processGreenSmsWebhook({ ...callback, uuid: 'unknown-request-id' }).matched, false)
