@@ -864,7 +864,7 @@ registerSmsProvider({
     }
     const now = Date.now()
     const inserted = sql.prepare("INSERT INTO greensms_outbox(account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,created_at,updated_at,channel,channel_options) VALUES(?,?,?,?,?,'client_otp',?,?,'sending',1,0,?,?, 'sms','{}')")
-      .run(account, resolved.scope, recipient.replace(/^\\+/, ''), message, resolved.sender, idempotencyKey, encryptPlatformSecret(resolved.token), now, now)
+      .run(account, resolved.scope, recipient.replace(/^\\+/, ''), 'SlotGo: одноразовый SMS-код (содержимое скрыто).', resolved.sender, idempotencyKey, encryptPlatformSecret(resolved.token), now, now)
     const outboxId = Number(inserted.lastInsertRowid)
     try {
       const result = await greenSmsRequest(resolved.token, '/sms/send', {
