@@ -269,7 +269,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   const previousFrom=new Date(Date.parse(previousTo+'T00:00:00Z')-(previousDays-1)*86400000).toISOString().slice(0,10)
   const previous=completed.filter(v=>v.day>=previousFrom&&v.day<=previousTo&&inFilters(v))
   const currentClients=new Set(period.map(v=>v.clientId)),previousClients=new Set(previous.map(v=>v.clientId))
-  const returning=new Set([...currentClients].filter(id=>previousClients.has(id)))
+  const returning=new Set(Array.from(currentClients).filter(id=>previousClients.has(id)))
   const counts=new Map<number,number>()
   for(const visit of period)counts.set(visit.clientId,(counts.get(visit.clientId)||0)+1)
   const repeatClients=Array.from(counts.values()).filter(count=>count>=2).length
@@ -302,7 +302,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
    else row.noShows++
    employeeMap.set(visit.staff,row)
   }
-  for(const row of employeeMap.values()){
+  for(const row of Array.from(employeeMap.values())){
    const clientCounts=new Map<number,number>()
    for(const visit of period.filter(v=>v.staff===row.staff))clientCounts.set(visit.clientId,(clientCounts.get(visit.clientId)||0)+1)
    row.repeatClients=new Set(Array.from(clientCounts.entries()).filter(([,count])=>count>=2).map(([id])=>id))
