@@ -83,7 +83,7 @@ export function recordClientInteraction(input: {
 export function listClientInteractions(account: number, clientId: number, limit = 300) {
   return sql.prepare(`SELECT id,event_type AS eventType,channel,direction,status,summary,provider,
     metadata,occurred_at AS occurredAt FROM client_interactions
-    WHERE account=? AND client_id=? ORDER BY occurred_at DESC,id DESC LIMIT ?`)
+    WHERE account=? AND client_id=? AND channel<>'payment' ORDER BY occurred_at DESC,id DESC LIMIT ?`)
     .all(account, clientId, Math.max(1, Math.min(500, limit)))
     .map((row: any) => ({ ...row, metadata: JSON.parse(row.metadata || '{}') }))
 }
