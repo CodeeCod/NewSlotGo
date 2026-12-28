@@ -13,6 +13,9 @@ import fs from 'node:fs'
 
 const app = express()
 app.disable('x-powered-by')
+app.set('trust proxy', 1)
+// Amvera terminates HTTPS at its reverse proxy; trust the single platform proxy hop
+// so webhook IP validation uses the originating YooKassa address rather than the proxy.
 const httpServer = createServer(app)
 
 declare module 'http' {
