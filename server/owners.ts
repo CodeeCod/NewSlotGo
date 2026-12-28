@@ -168,7 +168,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(source.sourceType!=='direct')recordAnalyticsEvent(id,'qr_open',source,sessionHash)
  const people=team(id).filter(e=>e.active)
  const services=catalog(id,biz).filter(s=>s.active).sort(serviceOrder).map(s=>({id:s.id,name:s.name,price:s.price,minutes:s.minutes,people:people.filter(e=>assigned(s,e.id,e.branch)).map(({id,name,role,branch})=>({id,name,role,branch}))})).filter(s=>s.people.length)
- res.json({company,biz,services,branches:branches(id).filter(b=>b.active&&services.some(s=>s.people.some(e=>e.branch===b.id))),smsVerificationEnabled:hasOption(id,'crm')&&getClientCrmSettings(id).smsVerificationEnabled})
+ res.json({company,biz,services,branches:branches(id).filter(b=>b.active&&services.some(s=>s.people.some(e=>e.branch===b.id))),crmEnabled:hasOption(id,'crm'),smsVerificationEnabled:hasOption(id,'crm')&&getClientCrmSettings(id).smsVerificationEnabled})
  })
  app.post('/api/book/:slug/otp/request',async(req,res)=>{
   const {id}=res.locals.org
