@@ -9,13 +9,15 @@ import {profiles,time,today,shift} from '@shared/model'
 import {normalizePhone} from '@shared/phone'
 type Page={slug:string,enabled:boolean,paused:boolean,restricted:boolean,billingPaused:boolean}
 type TelegramLink={url:string,expiresAt:number}
-type Info={branches:Branch[],company:string,biz:number,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
+type Info={branches:Branch[],company:string,biz:number,crmEnabled?:boolean,smsVerificationEnabled?:boolean,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
 const money=(n:number)=>n.toLocaleString('ru')+' ₽'
 const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateString('ru',{...opts,timeZone:'UTC'})
 const pretty=(day:string)=>date(day,{day:'numeric',month:'long',weekday:'short'})
-type BookingAttribution={sourceType:'direct'|'organization'|'branch'|'staff',sourceId:number,branch:number|null,staff:number|null}
+type BookingAttribution={sourceType:'direct'|'organization'|'branch'|'staff'|'campaign',sourceId:number,branch:number|null,staff:number|null}
 function bookingAttribution():BookingAttribution{
  const params=new URLSearchParams(window.location.search)
+ const campaign=Number(params.get('sg_campaign'))
+ if(Number.isSafeInteger(campaign)&&campaign>0)return {sourceType:'campaign',sourceId:campaign,branch:null,staff:null}
  const type=params.get('sg_source')==='qr'?params.get('sg_qr'):params.has('staff')?'staff':params.has('branch')?'branch':'direct'
  if(type==='organization')return {sourceType:'organization',sourceId:0,branch:null,staff:null}
  if(type==='branch'){
@@ -102,10 +104,58 @@ export function BookingSettings({a}:{a:Account}){
  </details></div>}</div></>}
  </section>
 }
+function ClientHistoryAccess({slug}:{slug:string}){
+ const api='book/'+encodeURIComponent(slug)
+ const [phone,setPhone]=useState(''),[challenge,setChallenge]=useState(''),[code,setCode]=useState(''),[history,setHistory]=useState<any>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('')
+ async function requestCode(){
+  const normalized=normalizePhone(phone)
+  if(!normalized){setError('Укажите корректный номер телефона.');return}
+  setBusy(true);setError('');setNotice('');setHistory(null)
+  try{
+   const response=await fetch(API_BASE+'/api/'+api+'/otp/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:normalized,purpose:'client_history'})})
+   if(!response.ok)throw new Error(await response.text())
+   const result=await response.json() as {challengeId?:string}
+   setChallenge(result.challengeId||'')
+   setNotice('Если этот номер связан с клиентской карточкой организации, SMS-код будет отправлен.')
+  }catch(e:any){setError(e.message||'Не удалось запросить код.')}
+  finally{setBusy(false)}
+ }
+ async function verifyCode(){
+  const normalized=normalizePhone(phone)
+  if(!challenge||!/^\\d{6}$/.test(code)){setError('Введите шестизначный код из SMS.');return}
+  setBusy(true);setError('')
+  try{
+   const response=await fetch(API_BASE+'/api/'+api+'/otp/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:normalized,purpose:'client_history',challengeId:challenge,code})})
+   if(!response.ok)throw new Error(await response.text())
+   const result=await response.json() as {sessionToken:string}
+   const data=await fetch(API_BASE+'/api/'+api+'/client/history',{headers:{Authorization:'Bearer '+result.sessionToken}})
+   if(!data.ok)throw new Error(await data.text())
+   setHistory(await data.json());setNotice('Телефон подтверждён. Ниже показана ваша история записей.')
+  }catch(e:any){setError(e.message||'Не удалось открыть историю.')}
+  finally{setBusy(false)}
+ }
+ return <section className="paper clientHistoryAccess">
+  <h2>История ваших записей</h2>
+  <p>Введите номер телефона, указанный при записи, и подтвердите его одноразовым SMS-кодом. Сам по себе номер не открывает историю.</p>
+  <label>Телефон<input type="tel" autoComplete="tel" value={phone} onChange={e=>{setPhone(e.target.value);setChallenge('');setCode('');setHistory(null)}} placeholder="+7 999 000-00-00"/></label>
+  <button type="button" className="border wide" disabled={busy||!phone.trim()} onClick={requestCode}>{busy?'Отправка…':'Получить код доступа'}</button>
+  {challenge&&<><label>Код из SMS<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\\D/g,'').slice(0,6))} placeholder="000000"/></label><button type="button" className="primary wide" disabled={busy||code.length!==6} onClick={verifyCode}>{busy?'Проверка…':'Открыть историю'}</button></>}
+  {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
+  {history&&<div className="clientHistoryResults">
+   <h3>{history.client.name}</h3><p>{history.client.phone}</p>
+   <h4>Ваши записи</h4>
+   {!history.appointments.length?<p>Активных записей сейчас нет.</p>:history.appointments.map((item:any)=><p key={item.id}>{item.day} · {String(Math.floor(item.start/60)).padStart(2,'0')}:{String(item.start%60).padStart(2,'0')}</p>)}
+   <h4>История</h4>
+   {!history.events.length?<p>История пока пуста.</p>:history.events.map((event:any)=><p key={event.id}>{event.type==='booking_created'?'Запись создана':event.type==='booking_updated'?'Запись изменена':event.type==='booking_cancelled'?'Запись отменена':event.type==='legacy_import'?'История перенесена':event.type} · {new Date(event.createdAt).toLocaleString('ru-RU')}</p>)}
+  </div>}
+ </section>
+}
 export function Booking({slug}:{slug:string}){
  const api='book/'+encodeURIComponent(slug)
  const [info,set]=useState<Info>(),[si,S]=useState(0),[pi,P]=useState(0),[day,D]=useState(today),[start,T]=useState(-1),[times,L]=useState<number[]|null>(null),[error,E]=useState(''),[busy,B]=useState(false),[done,F]=useState(false),[rev,R]=useState(0),[telegramLink,setTelegramLink]=useState<TelegramLink|null>(null)
  const [location,pick]=useState(0),idempotency=useRef<string|null>(null),analyticsSession=useRef(''),bookingStarted=useRef(false)
+ const [phoneInput,setPhoneInput]=useState(''),[otpCode,setOtpCode]=useState(''),[otpChallengeId,setOtpChallengeId]=useState(''),[verificationToken,setVerificationToken]=useState(''),[otpBusy,setOtpBusy]=useState(false),[otpNotice,setOtpNotice]=useState('')
+ const [promoCode,setPromoCode]=useState(''),[promoState,setPromoState]=useState<{code:string,kind:'percent'|'fixed',value:number}|null>(null),[promoBusy,setPromoBusy]=useState(false),[loyaltyQuote,setLoyaltyQuote]=useState<{discount:{discountPercent:number,source:string}|null}|null>(null),[loyaltyQuoteBusy,setLoyaltyQuoteBusy]=useState(false)
  const branch=info?.branches[location]
  const services=info?.services.filter(s=>s.people.some(e=>e.branch===branch?.id))||[]
  const service=services[si],person=service?.people.filter(e=>e.branch===branch?.id)[pi]
@@ -149,10 +199,52 @@ export function Booking({slug}:{slug:string}){
  request(api+'/times?day='+day+'&staff='+person.id+'&service='+service.id).then(t=>{if(current)L(t)}).catch(e=>{if(current){L([]);E(e.status===404?e.message:'Не удалось загрузить время. Обновите страницу.')}})
  return ()=>{current=false}
  },[day,service,person,rev,done])
+ async function requestPhoneCode(){
+  const phone=normalizePhone(phoneInput)
+  if(!phone){E('Укажите корректный номер телефона.');return}
+  setOtpBusy(true);E('');setOtpNotice('')
+  try{
+   const response=await fetch(API_BASE+'/api/'+api+'/otp/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone,purpose:'booking'})})
+   if(!response.ok)throw new Error(await response.text())
+   const result=await response.json() as {challengeId?:string}
+   if(!result.challengeId)throw new Error('Не удалось создать запрос кода.')
+   setOtpChallengeId(result.challengeId);setOtpCode('');setVerificationToken('')
+   setOtpNotice('SMS-код отправлен. Он действует 5 минут.')
+  }catch(e:any){E(e.message||'Не удалось отправить SMS-код.')}
+  finally{setOtpBusy(false)}
+ }
+ async function verifyPhoneCode(){
+  const phone=normalizePhone(phoneInput)
+  if(!otpChallengeId||!/^\d{6}$/.test(otpCode)){E('Введите шестизначный код из SMS.');return}
+  setOtpBusy(true);E('');setOtpNotice('')
+  try{
+   const response=await fetch(API_BASE+'/api/'+api+'/otp/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone,purpose:'booking',challengeId:otpChallengeId,code:otpCode})})
+   if(!response.ok)throw new Error(await response.text())
+   const result=await response.json() as {verificationToken:string}
+   setVerificationToken(result.verificationToken);setOtpNotice('Телефон подтверждён.')
+  }catch(e:any){E(e.message||'Не удалось подтвердить телефон.')}
+  finally{setOtpBusy(false)}
+ }
+ async function checkLoyaltyDiscount(){
+  const phone=normalizePhone(phoneInput);if(!phone){E('Сначала укажите корректный телефон.');return}
+  setLoyaltyQuoteBusy(true);E('')
+  try{const response=await fetch(API_BASE+'/api/'+api+'/loyalty/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone})});if(!response.ok)throw new Error(await response.text());setLoyaltyQuote(await response.json())}
+  catch(err:any){E(err.message||'Не удалось проверить персональную скидку.')}finally{setLoyaltyQuoteBusy(false)}
+ }
+ async function validatePromo(){
+  const code=promoCode.trim(),phone=normalizePhone(phoneInput)
+  if(!code){E('Введите промокод.');return}if(!phone){E('Сначала укажите корректный телефон.');return}
+  setPromoBusy(true);E('')
+  try{const response=await fetch(API_BASE+'/api/'+api+'/promo/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,phone})});if(!response.ok)throw new Error(await response.text());const result=await response.json();setPromoState(result);setPromoCode(result.code)}
+  catch(err:any){setPromoState(null);E(err.message||'Не удалось проверить промокод.')}finally{setPromoBusy(false)}
+ }
  function reset(){idempotency.current=null;T(-1);L(null);E('')}
  const logo=<Brand/>
  if(!info)return <div className="guest">{logo}<p>{error||'Загрузка…'}</p></div>
- const summary=service&&person&&<div className="recap"><b>{service.name}</b><p>{person.name} · {person.role}</p><p>{pretty(day)}{start>=0?' · '+time(start)+' – '+time(start+service.minutes)+' МСК':''}</p><div className="row"><span>{service.minutes} мин</span><strong>{money(service.price)}</strong></div></div>
+ const promoDiscount=service&&promoState?(promoState.kind==='percent'?Math.floor(service.price*promoState.value/100):Math.min(service.price,promoState.value)):0
+ const personalDiscount=service&&loyaltyQuote?.discount?Math.floor(service.price*loyaltyQuote.discount.discountPercent/100):0
+ const appliedDiscount=Math.max(promoDiscount,personalDiscount)
+ const summary=service&&person&&<div className="recap"><b>{service.name}</b><p>{person.name} · {person.role}</p><p>{pretty(day)}{start>=0?' · '+time(start)+' – '+time(start+service.minutes)+' МСК':''}</p><div className="row"><span>{service.minutes} мин</span><strong>{appliedDiscount?<><s>{money(service.price)}</s> {money(service.price-appliedDiscount)}</>:money(service.price)}</strong></div>{promoDiscount>=personalDiscount&&promoDiscount>0&&<small>Скидка по промокоду {promoState?.code}: −{money(promoDiscount)}</small>}{personalDiscount>promoDiscount&&<small>Персональная скидка: −{money(personalDiscount)}</small>}</div>
  const limit=shift(today(),90)
  return <div className="guest"><div className="guestTop">{logo}<span>Онлайн-запись</span></div>
  <h1><Store/>{info.company}</h1>
@@ -160,14 +252,15 @@ export function Booking({slug}:{slug:string}){
  {!service||!person?<div className="paper">Пока нет доступных услуг. Свяжитесь с организацией.</div>:done?<div className="paper successBox"><CalendarCheck/><h2>Вы записаны</h2>{summary}{telegramLink&&<div className="telegramInvite"><p>Хотите получать напоминания в Telegram? Это необязательно — запись уже оформлена.</p><a className="primary wide" href={telegramLink.url} target="_blank" rel="noreferrer">Подключить Telegram</a><small>Ссылка действует 15 минут. Подключение можно отменить командой /stop в боте.</small></div>}<button className="border wide" onClick={()=>{F(false);setTelegramLink(null);reset()}}>Записаться ещё</button></div>:
  <form onFocusCapture={trackBookingStart} onSubmit={async e=>{
  e.preventDefault();if(busy||!times?.includes(start))return
+ if(info.smsVerificationEnabled&&!verificationToken){E('Сначала подтвердите номер телефона по SMS.');return}
  const fields=Object.fromEntries(new FormData(e.currentTarget))
  B(true);E('')
  try{
   const key=idempotency.current||(idempotency.current=crypto.randomUUID())
   const response=await fetch(API_BASE+'/api/'+api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
-   body:JSON.stringify({...fields,phone:normalizePhone(String(fields.phone||'')),branch:branch?.id,service:service.id,staff:person.id,day,start,analyticsSession:analyticsSession.current,attribution:bookingAttribution()})})
+   body:JSON.stringify({...fields,phone:normalizePhone(String(fields.phone||'')),...(verificationToken?{verificationToken}:{}),branch:branch?.id,service:service.id,staff:person.id,day,start,analyticsSession:analyticsSession.current,attribution:bookingAttribution(),...(promoState?{promoCode:promoState.code}:{})})})
   if(!response.ok)throw Object.assign(new Error(await response.text()),{status:response.status})
-  const result=await response.json() as {telegramLink?:TelegramLink};setTelegramLink(result.telegramLink||null);idempotency.current=null;F(true);window.scrollTo(0,0)
+  const result=await response.json() as {telegramLink?:TelegramLink};setTelegramLink(result.telegramLink||null);idempotency.current=null;setVerificationToken('');setOtpChallengeId('');setOtpCode('');F(true);window.scrollTo(0,0)
  }
  catch(e:any){if(e.status===409){idempotency.current=null;T(-1);R(rev+1)}E(e.status?e.message:'Проверьте подключение к сети.')}finally{B(false)}
  }}>
@@ -182,10 +275,25 @@ export function Booking({slug}:{slug:string}){
  </fieldset>
  <fieldset disabled={busy} className="paper contact"><h2>Ваша запись</h2>{summary}
  <label>Ваше имя<input required name="name" maxLength={60} autoComplete="name" placeholder="Имя" onChange={()=>{idempotency.current=null}}/></label>
- <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} placeholder="+7 000 000-00-00" onChange={()=>{idempotency.current=null}} onBlur={e=>{const normalized=normalizePhone(e.currentTarget.value);if(normalized)e.currentTarget.value=normalized}}/></label>
- {profiles[info.biz].detail&&<label>{profiles[info.biz].detail} (необязательно)<input name="detail" maxLength={160} placeholder={profiles[info.biz].example} onChange={()=>{idempotency.current=null}}/></label>}
+ <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} value={phoneInput} placeholder="+7 000 000-00-00" onChange={e=>{setPhoneInput(e.target.value);idempotency.current=null;setVerificationToken('');setOtpChallengeId('');setOtpNotice('');setPromoState(null);setLoyaltyQuote(null)}} onBlur={e=>{const normalized=normalizePhone(e.currentTarget.value);if(normalized){setPhoneInput(normalized);e.currentTarget.value=normalized}}}/></label>
  <small>Телефон будет сохранён в международном формате, например +79998882211.</small>
+ <label>Email (необязательно)<input name="email" type="email" autoComplete="email" maxLength={200} placeholder="name@example.com"/></label>
+ <label className="consent"><input type="checkbox" name="emailConsent" value="on"/> Согласен получать по Email подтверждение этой записи.</label>
+ <small>Email можно не указывать. Без адреса и отдельного согласия письма не отправляются.</small>
+ <div className="bookingPromo">
+  <label>Промокод<input value={promoCode} maxLength={32} onChange={e=>{setPromoCode(e.target.value.toUpperCase());setPromoState(null)}} placeholder="Введите промокод"/></label>
+  <button type="button" className="border" disabled={promoBusy||!promoCode.trim()} onClick={validatePromo}>{promoBusy?'Проверяем…':'Применить'}</button>
+  <button type="button" className="border" disabled={loyaltyQuoteBusy||!phoneInput.trim()} onClick={checkLoyaltyDiscount}>{loyaltyQuoteBusy?'Проверяем…':'Проверить персональную скидку'}</button>
+  {promoState&&<small role="status">Промокод применён: {promoState.kind==='percent'?promoState.value+'%':'−'+money(promoState.value)}</small>}
+  {loyaltyQuote?.discount&&<small role="status">Ваша персональная скидка: {loyaltyQuote.discount.discountPercent}%</small>}
+ </div>
+ {info.smsVerificationEnabled&&<div className="bookingPhoneVerification">
+  {!verificationToken?<><button type="button" className="border wide" disabled={otpBusy||!phoneInput.trim()} onClick={requestPhoneCode}>{otpBusy?'Отправка…':'Получить SMS-код'}</button>
+   {otpChallengeId&&<><label>Код из SMS<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otpCode} onChange={e=>setOtpCode(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="000000"/></label><button type="button" className="border wide" disabled={otpBusy||otpCode.length!==6} onClick={verifyPhoneCode}>{otpBusy?'Проверка…':'Подтвердить телефон'}</button></>}
+  </>:<p role="status">Телефон подтверждён <Check/></p>}
+  {otpNotice&&<small role="status">{otpNotice}</small>}
+ </div>}
  {error&&<p role="alert">{error}</p>}
- <button className="primary wide" disabled={busy||!times?.includes(start)}>{busy?'Сохраняем…':'Подтвердить запись'}</button>
- </fieldset></form>}</div>
+ <button className="primary wide" disabled={busy||!times?.includes(start)||(!!info.smsVerificationEnabled&&!verificationToken)}>{busy?'Сохраняем…':'Подтвердить запись'}</button>
+ </fieldset></form>}{info.crmEnabled&&<ClientHistoryAccess slug={slug}/>}</div>
 }

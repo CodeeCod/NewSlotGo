@@ -101,6 +101,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const secrets = await import('../server/secret-storage')
     const green = await import('../server/greensms')
     db.exec('CREATE TABLE appointments(account INTEGER,id INTEGER,details TEXT)')
+    db.exec('CREATE TABLE clients(id INTEGER PRIMARY KEY,account INTEGER NOT NULL,phone TEXT NOT NULL)')
+    db.prepare('INSERT INTO clients(id,account,phone) VALUES(101,7,?),(102,7,?)').run('+79990000001','+79990000006')
     const config = plans.pricing()
     const professional = config.plans.find((plan: any) => plan.id === 'professional')!
     if (!professional.options.includes('sms')) professional.options.push('sms')
@@ -170,6 +172,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
       assert.equal(await green.processGreenSmsQueue(Date.now() + 62_000), 'polled')
       const statusCostRow = db.prepare('SELECT status,provider_cost_minor,provider_cost_currency FROM greensms_outbox WHERE id=?').get(Number(statusCostJob.lastInsertRowid)) as any
       assert.deepEqual(statusCostRow, { status: 'delivered', provider_cost_minor: 75, provider_cost_currency: 'RUB' })
+      const polledInteraction = db.prepare("SELECT client_id,status,summary,provider FROM client_interactions WHERE account=7 AND phone='+79990000006'").get() as any
+      assert.deepEqual(polledInteraction, { client_id: 102, status: 'delivered', summary: 'SMS доставлено', provider: 'greensms' })
     } finally {
       globalThis.fetch = beforeStatusCostFetch
     }
@@ -183,9 +187,40 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const callback = { type: 'onSMSStatus', uuid: webhookRequestId, dt: '2026-12-26T10:00:00.000Z', status: 'Delivery success', status_code: 1 }
     assert.deepEqual(green.processGreenSmsWebhook(callback), { accepted: true, matched: true, duplicate: false })
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
+    const webhookInteraction = db.prepare("SELECT account,client_id,channel,direction,status,summary,provider,provider_event_id,metadata FROM client_interactions WHERE account=7 AND phone='+79990000001'").get() as any
+    assert.equal(webhookInteraction.client_id, 101)
+    assert.equal(webhookInteraction.channel, 'sms')
+    assert.equal(webhookInteraction.direction, 'outbound')
+    assert.equal(webhookInteraction.status, 'delivered')
+    assert.equal(webhookInteraction.summary, 'SMS доставлено')
+    assert.equal(webhookInteraction.provider, 'greensms')
+    assert.match(webhookInteraction.provider_event_id, /greensms:/)
+    assert.deepEqual(JSON.parse(webhookInteraction.metadata), { reasonCode: '1' })
     assert.deepEqual(green.processGreenSmsWebhook(callback), { accepted: true, matched: true, duplicate: true })
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM client_interactions WHERE account=7 AND phone='+79990000001'").get() as any).n, 1)
     assert.deepEqual(green.processGreenSmsWebhook({ ...callback, status_code: 2, status: 'late failure' }), { accepted: true, matched: true, duplicate: false })
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
+    const readCallback={...callback,dt:'2026-12-26T10:01:00.000Z',status:'Message read',status_code:3}
+    assert.deepEqual(green.processGreenSmsWebhook(readCallback),{accepted:true,matched:true,duplicate:false})
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status,'read')
+    const readInteraction=db.prepare("SELECT status,summary,provider_event_id,metadata FROM client_interactions WHERE account=7 AND phone='+79990000001' AND status='read'").get() as any
+    assert.equal(readInteraction.status,'read')
+    assert.equal(readInteraction.summary,'Провайдер подтвердил прочтение SMS')
+    assert.equal(readInteraction.provider_event_id,'greensms:'+webhookRequestId+':read')
+    assert.deepEqual(JSON.parse(readInteraction.metadata),{reasonCode:'3'})
+    assert.deepEqual(green.processGreenSmsWebhook({...callback,dt:'2026-12-26T10:02:00.000Z'}),{accepted:true,matched:true,duplicate:false})
+    assert.deepEqual(green.processGreenSmsWebhook({...callback,dt:'2026-12-26T10:03:00.000Z',status:'late delivery failure',status_code:2}),{accepted:true,matched:true,duplicate:false})
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status,'read')
+    const expiredRequestId='72345678-1234-4234-8234-123456789012'
+    const expiredJob=db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,
+      provider_request_id,created_at,updated_at,channel
+    ) VALUES(7,'platform','79990000008','Expired status','SlotGo','created','expired-status-test',?,'accepted',1,0,?,?,?,'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'),expiredRequestId,Date.now(),Date.now())
+    assert.equal(green.processGreenSmsWebhook({type:'onSMSStatus',uuid:expiredRequestId,status:'Status request expired',status_code:34}).matched,true)
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(expiredJob.lastInsertRowid)) as any).status,'unknown')
+    const expiredInteraction=db.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('greensms:'+expiredRequestId+':unknown') as any
+    assert.deepEqual(expiredInteraction,{status:'unknown',summary:'GreenSMS не смог подтвердить итоговый статус SMS'})
     assert.equal(green.processGreenSmsWebhook({ ...callback, uuid: 'unknown-request-id' }).matched, false)
     assert.equal(green.processGreenSmsWebhook({ type: 'unexpected', uuid: webhookRequestId, status: 'x', status_code: 1 }).reason, 'unsupported_event')
 
@@ -206,6 +241,33 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     }) as typeof fetch
     assert.equal(await green.processGreenSmsQueue(Date.now() + 61_000), 'polled')
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(pollRaceJob.lastInsertRowid)) as any).status, 'delivered')
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/sms/send') {
+        sendCount++
+        assert.equal(init?.method, 'POST')
+        return new Response(JSON.stringify({ request_id: '12345678-1234-1234-1234-123456789012', cost: 1.25, currency: 'RUB' }), { status: 200 })
+      }
+      if (url.pathname === '/sms/status') {
+        return new Response(JSON.stringify({ status_code: 1, status: 'delivered' }), { status: 200 })
+      }
+      throw new Error('Unexpected GreenSMS endpoint: ' + url.pathname)
+    }) as typeof fetch
+
+    const readPollRequestId='62345678-1234-4234-8234-123456789012'
+    const readPollNow=Date.now()
+    const readPollJob=db.prepare(`INSERT INTO greensms_outbox(
+      account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,attempts,next_attempt,
+      provider_request_id,created_at,updated_at,status_checked_at,channel
+    ) VALUES(9,'platform','79990000009','Read poll','SlotGo','created','read-poll-test',?,'delivered',1,0,?,?,?,?,'sms')`)
+      .run(secrets.encryptPlatformSecret('platform-secret'),readPollRequestId,readPollNow-10*60_000,readPollNow-10*60_000,readPollNow-6*60_000)
+    globalThis.fetch=(async(input:string|URL|Request)=>{
+      assert.equal(new URL(String(input)).pathname,'/sms/status')
+      return new Response(JSON.stringify({status_code:3,status:'Message read'}),{status:200})
+    }) as typeof fetch
+    assert.equal(await green.processGreenSmsQueue(readPollNow),'polled')
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(readPollJob.lastInsertRowid)) as any).status,'read')
+    assert.equal((db.prepare("SELECT status FROM client_interactions WHERE account=9 AND phone='+79990000009' AND provider_event_id=?").get('greensms:'+readPollRequestId+':read') as any).status,'read')
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
       if (url.pathname === '/sms/send') {
@@ -456,8 +518,12 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(green.queueGreenSms(8, 'changed', 'booking-other-tenant-no-consent', '79990000001', 'Чужое согласие не подходит'), false)
 
     const accountSevenStats = green.getGreenSmsAnalytics(7, 30)
-    assert.equal(accountSevenStats.total, 15)
-    assert.equal(accountSevenStats.statuses.delivered, 5)
+    assert.equal(accountSevenStats.total, 16)
+    assert.equal(accountSevenStats.statuses.delivered, 4)
+    assert.equal(accountSevenStats.statuses.read, 1)
+    assert.equal(accountSevenStats.statuses.unknown, 1)
+    assert.equal(accountSevenStats.delivery.delivered, 5)
+    assert.equal(accountSevenStats.delivery.read, 1)
     assert.equal(accountSevenStats.statuses.cancelled, 4)
     assert.equal(accountSevenStats.events.length, 5)
     assert.deepEqual(accountSevenStats.channels.map((row: any) => row.channel).sort(), ['sms','viber','whatsapp'])
@@ -467,12 +533,12 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     assert.equal(accountSevenCosts.pricedMessages, 4)
     assert.equal(accountSevenCosts.currencies[0].currency, 'RUB')
     assert.equal(accountSevenCosts.currencies[0].amountMinor, 300)
-    assert.equal(accountSevenCosts.unconfirmedMessages, 6)
+    assert.equal(accountSevenCosts.unconfirmedMessages, 7)
     const accountEightStats = green.getGreenSmsAnalytics(8, 7)
     assert.equal(accountEightStats.total, 3)
     assert.equal(accountEightStats.daily.length, 7)
     // Global analytics also includes the superadmin's platform-scoped test message (account=0).
-    assert.equal(green.getGreenSmsAnalytics(null, 30).total, 19)
+    assert.equal(green.getGreenSmsAnalytics(null, 30).total, 21)
 
     // The monthly budget guard blocks subsequent sends after provider-confirmed costs reach the limit.
     db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status IN ('queued','accepted')").run()
@@ -541,6 +607,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status IN ('queued','accepted')").run()
     db.prepare("UPDATE appointments SET details='{}'").run()
     const pollNow = Date.now() + 10_000_000
+    // Existing delivered messages are not part of this retry-backoff scenario.
+    db.prepare("UPDATE greensms_outbox SET status_checked_at=? WHERE status='delivered'").run(pollNow + 600_000)
     db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,
       status,attempts,next_attempt,provider_request_id,created_at,updated_at

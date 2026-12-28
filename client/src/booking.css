@@ -66,3 +66,8 @@
 .qrTargetItem .qrDownloadActions{gap:6px}
 .qrTargetItem .qrDownloadActions button,.qrTargetItem .qrDownloadActions a{font-size:12px;padding:7px}
 @media(max-width:700px){.qrTargetItem .qrDesigner{grid-template-columns:minmax(0,1fr)}.qrTargetItem .qrDesignerPreview{max-width:220px;margin:auto}}
+
+.bookingPromo{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin:12px 0;padding:12px;border:1px dashed var(--line);border-radius:12px}
+.bookingPromo label{margin:0}.bookingPromo small{grid-column:1/-1;color:var(--green)}
+.recap s{color:var(--muted);font-weight:400;margin-right:6px}
+@media(max-width:480px){.bookingPromo{grid-template-columns:1fr}.bookingPromo button{width:100%}}

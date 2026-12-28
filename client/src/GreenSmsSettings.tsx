@@ -174,7 +174,7 @@ function GreenSmsAnalytics({ data, days, onDaysChange }: {
   if (!data) return <section><h3>Статистика GreenSMS</h3><p>Загрузка аналитики…</p></section>
   const labels: Record<string, string> = {
     queued: 'В очереди', budgetBlocked: 'Остановлено лимитом', sending: 'Отправляется', accepted: 'Принято провайдером',
-    delivered: 'Доставлено', undelivered: 'Не доставлено', failed: 'Ошибка',
+    delivered: 'Доставлено', read: 'Прочитано', undelivered: 'Не доставлено', failed: 'Ошибка',
     unknown: 'Требует проверки', cancelled: 'Отменено',
   }
   const eventLabels: Record<string, string> = {
@@ -189,7 +189,7 @@ function GreenSmsAnalytics({ data, days, onDaysChange }: {
     </div>
     <div className="greenSmsMetricGrid">
       <p><strong>{data.total}</strong><span>Всего сообщений</span></p>
-      <p><strong>{data.statuses.delivered}</strong><span>Доставлено</span></p>
+      <p><strong>{data.delivery.delivered}</strong><span>Доставлено (включая прочитанные)</span></p>
       <p><strong>{data.delivery.rate === null ? '—' : data.delivery.rate + '%'}</strong><span>Успешная доставка среди проверенных</span></p>
       <p><strong>{data.statuses.failed + data.statuses.undelivered}</strong><span>Ошибки и недоставка</span></p>
     </div>
@@ -261,14 +261,14 @@ function GreenSmsAdvancedAnalytics({ token, admin = false }: { token: string; ad
     {loading ? <p>Загрузка расширенной аналитики…</p> : error ? <div role="alert"><p>{error}</p><button type="button" className="border" onClick={() => setReload(value => value + 1)}>Повторить</button></div> : data ? <>
       <div className="greenSmsMetricGrid">
         <p><strong>{data.total}</strong><span>Всего сообщений за период</span></p>
-        <p><strong>{data.byChannel.reduce((sum: number, row: any) => sum + row.delivered, 0)}</strong><span>Доставлено</span></p>
+        <p><strong>{data.byChannel.reduce((sum: number, row: any) => sum + row.delivered, 0)}</strong><span>Доставлено (включая прочитанные)</span></p>
         <p><strong>{data.byChannel.reduce((sum: number, row: any) => sum + row.undelivered + row.failed, 0)}</strong><span>Недоставка и ошибки</span></p>
         <p><strong>{data.byChannel.reduce((sum: number, row: any) => sum + row.unknown, 0)}</strong><span>Требуют проверки</span></p>
       </div>
       <h4>Сравнение каналов</h4>
       {data.total === 0 ? <p>За выбранный период сообщений нет.</p> : <div className="tableWrap"><table>
-        <thead><tr><th>Канал</th><th>Всего</th><th>В очереди</th><th>Принято</th><th>Доставлено</th><th>Недоставка</th><th>Ошибки</th><th>Неизвестно</th><th>Доставка</th></tr></thead>
-        <tbody>{data.byChannel.map((row: any) => <tr key={row.channel}><th>{channelLabels[row.channel] || row.channel}</th><td>{row.total}</td><td>{row.queued + row.sending}</td><td>{row.accepted}</td><td>{row.delivered}</td><td>{row.undelivered}</td><td>{row.failed}</td><td>{row.unknown}</td><td>{row.deliveryRate === null ? '—' : row.deliveryRate + '%'}</td></tr>)}</tbody>
+        <thead><tr><th>Канал</th><th>Всего</th><th>В очереди</th><th>Принято</th><th>Доставлено (включая прочитанные)</th><th>Прочитано</th><th>Недоставка</th><th>Ошибки</th><th>Неизвестно</th><th>Доставка</th></tr></thead>
+        <tbody>{data.byChannel.map((row: any) => <tr key={row.channel}><th>{channelLabels[row.channel] || row.channel}</th><td>{row.total}</td><td>{row.queued + row.sending}</td><td>{row.accepted}</td><td>{row.delivered}</td><td>{row.read}</td><td>{row.undelivered}</td><td>{row.failed}</td><td>{row.unknown}</td><td>{row.deliveryRate === null ? '—' : row.deliveryRate + '%'}</td></tr>)}</tbody>
       </table></div>}
       <h4>Подтверждённые расходы и стоимость доставки</h4>
       {data.costs.length ? <div className="tableWrap"><table><thead><tr><th>Валюта</th><th>Сообщений с ценой</th><th>Расходы</th></tr></thead><tbody>
@@ -518,6 +518,8 @@ function GreenSmsCallPanel({ token, callPasswordEnabled, incomingCallEnabled, mo
 
 export function GreenSmsAdminPanel({ token }: { token: string }) {
   const [config, setConfig] = useState<any>(null)
+  const [platformSmsProviders, setPlatformSmsProviders] = useState<any>({ providers: [], providerId: 'greensms' })
+  const [platformSmsProviderId, setPlatformSmsProviderId] = useState('greensms')
   const [messages, setMessages] = useState<any[]>([])
   const [analytics, setAnalytics] = useState<any>(null)
   const [costAnalytics, setCostAnalytics] = useState<any>(null)
@@ -553,11 +555,22 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
   const isServicePage = ['sms', 'viber', 'whatsapp', 'calls', 'incoming', 'hlr'].includes(activeSection)
   const currentServiceTab = isServicePage ? serviceTabs[activeSection as GreenSmsServiceKey] : 'overview'
   async function load() {
-    const [value, history, stats, channels, costs, reconcile, module] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token), request('admin/greensms/reconciliation', token), request('admin/greensms/module', token)])
+    const [value, history, stats, channels, costs, reconcile, module, smsProviders] = await Promise.all([request('admin/greensms', token), request('admin/greensms/messages', token), request('admin/greensms/analytics?days=' + days, token), request('admin/greensms/channels', token), request('admin/greensms/costs?days=' + days, token), request('admin/greensms/reconciliation', token), request('admin/greensms/module', token), request('admin/sms/providers', token)])
     setModuleEnabled(module.enabled !== false)
+    setPlatformSmsProviders(smsProviders); setPlatformSmsProviderId(smsProviders.providerId || 'greensms')
     setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setReconciliation(reconcile); if (reconcile.latestBalance) { setBalance(reconcile.latestBalance.balance); setBalanceCheckedAt(reconcile.latestBalance.checked_at) }; setConfig(value); setSender(value.sender || ''); setEnabled(!!value.enabled); setChannelAvailability({ viberEnabled: !!channels.viberEnabled, whatsappEnabled: !!channels.whatsappEnabled, hlrEnabled: !!channels.hlrEnabled, callPasswordEnabled: !!channels.callPasswordEnabled, incomingCallEnabled: !!channels.incomingCallEnabled })
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить GreenSMS.')) }, [token, days])
+  async function savePlatformSmsProvider() {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await request('admin/sms/providers', token, { providerId: platformSmsProviderId })
+      setPlatformSmsProviders((old: any) => ({ ...old, ...result }))
+      setNotice('Основной SMS-провайдер SlotGo изменён на ' + result.providerId + '.')
+      await load()
+    } catch (e: any) { setError(e.message || 'Не удалось изменить основной SMS-провайдер.') }
+    finally { setBusy(false) }
+  }
   async function saveModuleEnabled(nextEnabled: boolean) {
     if (nextEnabled === moduleEnabled) return
     if (!nextEnabled && !window.confirm('Полностью отключить GreenSMS? Все ожидающие отправки будут отменены. Настройки и история сохранятся.')) return
@@ -724,7 +737,17 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
         <div><b>Входящие звонки</b><span className={channelAvailability.incomingCallEnabled ? 'isAvailable' : 'isUnavailable'}>{channelAvailability.incomingCallEnabled ? 'Разрешены' : 'Не разрешены'}</span></div>
         <div><b>HLR</b><span className={channelAvailability.hlrEnabled ? 'isAvailable' : 'isUnavailable'}>{channelAvailability.hlrEnabled ? 'Разрешён' : 'Не разрешён'}</span></div>
       </section>
-      <div hidden={activeSection !== 'settings'}><h2 className="greenSmsAccountTitle">Общий аккаунт SlotGo</h2>
+      <div hidden={activeSection !== 'settings'}>
+      <section className="greenSmsAnalytics">
+        <h3>Основной SMS-провайдер SlotGo</h3>
+        <p>CRM и транзакционные коды используют отдельный SMS-контракт. Выбранный провайдер не меняет маршрутизацию обычных уведомлений GreenSMS, Viber или WhatsApp.</p>
+        <label>Провайдер<select value={platformSmsProviderId} onChange={event => setPlatformSmsProviderId(event.target.value)}>
+          {(platformSmsProviders.providers || []).map((provider: any) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+        </select></label>
+        <button type="button" className="primary" disabled={busy} onClick={savePlatformSmsProvider}>Сохранить основной SMS-провайдер</button>
+        <small>В списке отображаются только зарегистрированные адаптеры с серверной реализацией.</small>
+      </section>
+      <h2 className="greenSmsAccountTitle">Общий аккаунт SlotGo</h2>
       <section className="greenSmsAnalytics" aria-labelledby="greensms-webhook-title">
         <h3 id="greensms-webhook-title">Webhook статусов доставки</h3>
         <p>Укажите этот адрес в личном кабинете GreenSMS в настройках callback/webhook. GreenSMS будет отправлять сюда изменения статусов SMS, Viber и WhatsApp. Адрес автоматически соответствует текущему домену SlotGo.</p>
@@ -866,10 +889,10 @@ export function GreenSmsAdminPanel({ token }: { token: string }) {
       <div hidden={activeSection !== 'incoming' || !['operations','history'].includes(currentServiceTab)}><GreenSmsCallPanel token={token} callPasswordEnabled={channelAvailability.callPasswordEnabled} incomingCallEnabled={channelAvailability.incomingCallEnabled} mode="incoming" tab={currentServiceTab} moduleEnabled={moduleEnabled}/></div>
       <div hidden={activeSection !== 'hlr' || !['operations','history'].includes(currentServiceTab)}><GreenSmsHlrPanel token={token} enabled={channelAvailability.hlrEnabled && moduleEnabled} tab={currentServiceTab}/></div>
       <section className="greenSmsSection" hidden={!isServicePage || !['sms','viber','whatsapp'].includes(activeSection) || currentServiceTab !== 'history'} data-testid="greensms-service-message-history"><h3>История {activeSection === 'sms' ? 'SMS' : activeSection === 'viber' ? 'Viber' : 'WhatsApp'}</h3>
-      {messages.filter(row => (row.channel || 'sms') === activeSection).length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{messages.filter(row => (row.channel || 'sms') === activeSection).map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.account === 0 ? 'Платформенный тест' : row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type === 'test' ? 'Тестовое сообщение' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td><td>{row.status === 'unknown' ? <button type="button" className="border" disabled={busy} onClick={() => resolveUnknownMessage(row)}>Сверить результат</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
+      {messages.filter(row => (row.channel || 'sms') === activeSection).length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{messages.filter(row => (row.channel || 'sms') === activeSection).map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.account === 0 ? 'Платформенный тест' : row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type === 'test' ? 'Тестовое сообщение' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'read' ? 'Прочитано' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td><td>{row.status === 'unknown' ? <button type="button" className="border" disabled={busy} onClick={() => resolveUnknownMessage(row)}>Сверить результат</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
       </section>
       <section id="greensms-history" className="greenSmsSection" hidden={activeSection !== 'history'}><h3>Общий журнал сообщений</h3>
-      {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.account === 0 ? 'Платформенный тест' : row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type === 'test' ? 'Тестовое сообщение' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td><td>{row.status === 'unknown' ? <button type="button" className="border" disabled={busy} onClick={() => resolveUnknownMessage(row)}>Сверить результат</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
+      {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Организация</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th><th>Действия</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.account === 0 ? 'Платформенный тест' : row.company || 'Организация № ' + row.account} · {row.account_scope === 'platform' ? 'SlotGo' : 'Свой аккаунт'}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type === 'test' ? 'Тестовое сообщение' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'read' ? 'Прочитано' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td><td>{row.status === 'unknown' ? <button type="button" className="border" disabled={busy} onClick={() => resolveUnknownMessage(row)}>Сверить результат</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
       </section>
       <div hidden={activeSection !== 'overview'}><GreenSmsAccountOverview token={token} admin/></div>
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
@@ -1108,6 +1131,6 @@ export function GreenSmsSettings({ token }: { token: string }) {
       <button type="button" className="border wide" disabled={busy} onClick={saveCostSettings}>Сохранить бюджет</button>
     </section>
     <h3>Последние сообщения организации</h3>
-    {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
+    {messages.length ? <div className="tableWrap"><table><thead><tr><th>Время</th><th>Канал</th><th>Получатель</th><th>Событие</th><th>Статус</th></tr></thead><tbody>{messages.map(row => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString('ru-RU')}</td><td>{row.channel || 'sms'}</td><td>{row.recipient}</td><td>{row.event_type === 'created' ? 'Новая запись' : row.event_type === 'changed' ? 'Изменение записи' : row.event_type === 'cancelled' ? 'Отмена записи' : row.event_type === 'reminder24h' ? 'Напоминание за 24 часа' : row.event_type === 'reminder2h' ? 'Напоминание за 2 часа' : row.event_type}</td><td>{row.status === 'budget_blocked' ? 'Остановлено лимитом' : row.status === 'accepted' ? 'Принято GreenSMS' : row.status === 'delivered' ? 'Доставлено' : row.status === 'read' ? 'Прочитано' : row.status === 'undelivered' ? 'Не доставлено' : row.status === 'failed' ? 'Ошибка' : row.status === 'queued' ? 'В очереди' : row.status === 'sending' ? 'Отправляется' : row.status === 'unknown' ? 'Требует проверки' : row.status === 'cancelled' ? 'Отменено' : row.status}</td></tr>)}</tbody></table></div> : <p>Отправок пока нет.</p>}
   </article>
 }

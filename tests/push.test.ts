@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {createECDH,randomBytes} from 'node:crypto'
-import {generateVapidKeys,encryptPushPayload} from '../server/push'
+import Database from 'better-sqlite3'
+import {generateVapidKeys,encryptPushPayload,recordPushInteraction} from '../server/push'
 
 test('VAPID key generation returns a P-256 key pair',()=>{const k=generateVapidKeys();assert.equal(Buffer.from(k.publicKey,'base64url').length,65);assert.equal(Buffer.from(k.privateKey,'base64url').length,32)})
 test('Web Push payload encryption creates an aes128gcm record',()=>{const c=createECDH('prime256v1');c.generateKeys();const s={keys:{p256dh:c.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')}};const b=encryptPushPayload(s,{title:'Новая запись'});assert.equal(b[20],65);assert.equal(b.readUInt32BE(16),4096);assert.ok(b.length>102)})
@@ -14,3 +15,39 @@ test('authenticated test push endpoint reports provider delivery failures',()=>{
 test('browser permission is requested from the enable action before server VAPID configuration',()=>{const s=fs.readFileSync('client/src/PushSettings.tsx','utf8');const fn=s.slice(s.indexOf('async function enable()'),s.indexOf('async function testPush()'));assert.ok(fn.indexOf('Notification.requestPermission()')<fn.indexOf("call('push/key'"));assert.ok(fn.includes("serviceWorker.register('/sw.js'"));assert.ok(s.includes('Разрешить и включить уведомления'))})
 
 test('test push targets only the current authenticated device subscription',()=>{const server=fs.readFileSync('server/push.ts','utf8');const client=fs.readFileSync('client/src/PushSettings.tsx','utf8');assert.ok(server.includes('AND endpoint=? LIMIT 1'));assert.ok(server.includes("typeof endpoint!=='string'"));assert.ok(client.includes("call('push/test',token,'POST',{endpoint:sub.endpoint})"));assert.ok(client.includes("Notification.permission!=='granted'"));assert.ok(client.includes('Подписка этого устройства не найдена'))})
+
+test('Push outbox records queued, provider-accepted and final-failed events in the client timeline',()=>{
+ const db=new Database(':memory:')
+ db.exec(`
+  CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER NOT NULL,details TEXT NOT NULL);
+  CREATE TABLE clients(id INTEGER PRIMARY KEY,account INTEGER NOT NULL,phone TEXT NOT NULL);
+  CREATE TABLE client_interactions(
+   id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,client_id INTEGER,phone TEXT NOT NULL,
+   event_type TEXT NOT NULL,channel TEXT NOT NULL,direction TEXT NOT NULL,status TEXT NOT NULL,summary TEXT NOT NULL,
+   provider TEXT,provider_event_id TEXT,metadata TEXT NOT NULL DEFAULT '{}',occurred_at INTEGER NOT NULL,created_at INTEGER NOT NULL,
+   UNIQUE(account,channel,provider,provider_event_id)
+  );
+ `)
+ db.prepare('INSERT INTO appointments(id,account,details) VALUES(?,?,?)').run(71,7,JSON.stringify({phone:'+79990000000'}))
+ db.prepare('INSERT INTO clients(id,account,phone) VALUES(?,?,?)').run(9,7,'+79990000000')
+ assert.ok(recordPushInteraction({account:7,appointmentId:71,outboxId:501,status:'queued'},db))
+ assert.ok(recordPushInteraction({account:7,appointmentId:71,outboxId:501,status:'accepted',attempt:1},db))
+ assert.ok(recordPushInteraction({account:7,appointmentId:71,outboxId:502,status:'failed',attempt:8,reasonCode:'delivery_error'},db))
+ assert.equal(recordPushInteraction({account:7,appointmentId:71,outboxId:501,status:'accepted',attempt:1},db),null)
+ const rows=db.prepare('SELECT event_type,channel,direction,status,provider,provider_event_id,metadata FROM client_interactions ORDER BY id').all() as any[]
+ assert.deepEqual(rows.map(row=>row.status),['queued','accepted','failed'])
+ assert.ok(rows.every(row=>row.channel==='push'&&row.direction==='outbound'&&row.provider==='webpush'))
+ assert.equal(rows[1].provider_event_id,'webpush:outbox:501:accepted')
+ assert.deepEqual(JSON.parse(rows[2].metadata),{appointmentId:71,attempt:8,reasonCode:'delivery_error'})
+ assert.ok(rows.every(row=>!JSON.stringify(row).includes('+79990000000')))
+ db.close()
+})
+test('Push timeline does not claim delivery or read when the provider only accepts a request',()=>{
+ const s=fs.readFileSync('server/push.ts','utf8')
+ assert.ok(s.includes("recordOutboxInteraction(row,'accepted'"))
+ assert.ok(s.includes("recordOutboxInteraction(row,'failed'"))
+ assert.ok(s.includes("recordOutboxInteraction(row,'cancelled'"))
+ assert.ok(s.includes("status:'accepted'"))
+ assert.ok(!s.includes("status:'delivered'"))
+ assert.ok(!s.includes("status:'read'"))
+})

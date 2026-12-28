@@ -94,7 +94,7 @@ test('successful owner deletion removes workspace data and revokes the active se
  assert.deepEqual(await json(deleted),{ok:true})
 
  assert.equal(sql.prepare('SELECT 1 FROM owners WHERE id=?').get(ownerRow.id),undefined)
- for(const table of ['members','appointments','sessions','catalogs','booking_pages']){
+ for(const table of ['members','appointments','sessions','catalogs','booking_pages','clients','client_events']){
   const exists=sql.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)
   if(exists)assert.equal(sql.prepare(`SELECT count(*) AS count FROM "${table}" WHERE account=?`).get(ownerRow.id)?.count,0,table)
  }
