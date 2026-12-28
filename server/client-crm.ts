@@ -87,18 +87,14 @@ export function registerClientCrmRoutes(app:Express){
   const category=req.query.category==null||req.query.category===''?null:intParam(req.query.category,0,1,1000000)
   const tag=typeof req.query.tag==='string'?req.query.tag.trim().slice(0,24):''
   const phone=normalizePhone(q)||'',digits=q.replace(/\D/g,'')
-  const where=`c.account=? AND (?='' OR c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? OR (?<>'' AND c.phone LIKE ?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.branch') AS INTEGER)=?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.staff') AS INTEGER)=?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM client_category_links cl WHERE cl.account=c.account AND cl.client_id=c.id AND cl.category_id=?)) AND (?='' OR EXISTS(SELECT 1 FROM client_tag_links tl JOIN client_tags t ON t.id=tl.tag_id AND t.account=tl.account WHERE tl.account=c.account AND tl.client_id=c.id AND t.name=?))`
- const escaped=q.replace(/[\\%_]/g,'\\  const staff=req.query.staff==null||req.query.staff===''?null:intParam(req.query.staff,0,0,1000000)
-  const phone=normalizePhone(q)||'',digits=q.replace(/\D/g,'')
-  const where=`c.account=? AND (?='' OR c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? OR (?<>'' AND c.phone LIKE ?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.branch') AS INTEGER)=?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.staff') AS INTEGER)=?))`
- const escaped=q.replace(/[\\%_]/g,'\\$&')
- const args=[account,q,'%'+escaped+'%','%'+phone+'%',digits,'%'+digits+'%',branch,branch,staff,staff]')
- const args=[account,q,'%'+escaped+'%','%'+phone+'%',digits,'%'+digits+'%',branch,branch,staff,staff,category,category,tag,tag]
- const total=(sql.prepare(`SELECT COUNT(*) AS total FROM clients c WHERE ${where}`).get(...args) as {total:number}).total
- const rows=sql.prepare(`SELECT c.id,c.name,c.phone,c.notes,c.created_at AS createdAt,c.updated_at AS updatedAt,
-  (SELECT COUNT(*) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id)+(SELECT COUNT(*) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id AND i.channel<>'payment') AS interactions,
-  MAX(c.updated_at,COALESCE((SELECT MAX(e.created_at) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id),0),COALESCE((SELECT MAX(i.occurred_at) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id),0)) AS lastInteraction
-  FROM clients c WHERE ${where} ORDER BY lastInteraction DESC,c.name COLLATE NOCASE,c.id LIMIT ? OFFSET ?`).all(...args,pageSize,(page-1)*pageSize)
+  const where=`c.account=? AND (?='' OR c.name LIKE ? ESCAPE '!' OR c.phone LIKE ? OR (?<>'' AND c.phone LIKE ?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.branch') AS INTEGER)=?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.account=c.account AND json_extract(a.details,'$.clientId')=c.id AND CAST(json_extract(a.details,'$.staff') AS INTEGER)=?)) AND (? IS NULL OR EXISTS(SELECT 1 FROM client_category_links cl WHERE cl.account=c.account AND cl.client_id=c.id AND cl.category_id=?)) AND (?='' OR EXISTS(SELECT 1 FROM client_tag_links tl JOIN client_tags t ON t.id=tl.tag_id AND t.account=tl.account WHERE tl.account=c.account AND tl.client_id=c.id AND t.name=?))`
+  const escaped=q.replace(/[!%_]/g,'!$&')
+  const args=[account,q,'%'+escaped+'%','%'+phone+'%',digits,'%'+digits+'%',branch,branch,staff,staff,category,category,tag,tag]
+  const total=(sql.prepare(`SELECT COUNT(*) AS total FROM clients c WHERE ${where}`).get(...args) as {total:number}).total
+  const rows=sql.prepare(`SELECT c.id,c.name,c.phone,c.notes,c.created_at AS createdAt,c.updated_at AS updatedAt,
+   (SELECT COUNT(*) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id)+(SELECT COUNT(*) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id AND i.channel<>'payment') AS interactions,
+   MAX(c.updated_at,COALESCE((SELECT MAX(e.created_at) FROM client_events e WHERE e.account=c.account AND e.client_id=c.id),0),COALESCE((SELECT MAX(i.occurred_at) FROM client_interactions i WHERE i.account=c.account AND i.client_id=c.id),0)) AS lastInteraction
+   FROM clients c WHERE ${where} ORDER BY lastInteraction DESC,c.name COLLATE NOCASE,c.id LIMIT ? OFFSET ?`).all(...args,pageSize,(page-1)*pageSize)
   res.json({items:rows,total,page,pageSize,pages:Math.ceil(total/pageSize)})
  })
  app.get('/api/private/client-categories',(_req,res)=>{
