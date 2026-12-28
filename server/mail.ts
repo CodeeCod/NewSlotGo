@@ -10,10 +10,13 @@ import {getSystemMessageTemplate} from './message-templates'
 import {publicSite} from './config'
 import {createNotificationOutbox} from './notification-outbox'
 import {buildHaskimailRequestDiagnostic} from './haskimail-request'
+import {recordClientInteraction} from './client-interactions'
+import {randomUUID} from 'node:crypto'
 sql.exec('CREATE TABLE IF NOT EXISTS smtp_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT)')
 sql.exec('CREATE TABLE IF NOT EXISTS haskimail_settings(id INTEGER PRIMARY KEY, settings TEXT, secret TEXT, webhook_secret TEXT)')
 try{sql.exec('ALTER TABLE haskimail_settings ADD COLUMN webhook_secret TEXT')}catch{}
-sql.exec(`CREATE TABLE IF NOT EXISTS haskimail_messages(message_id TEXT PRIMARY KEY,recipient TEXT NOT NULL,subject TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'accepted',accepted_at INTEGER NOT NULL,delivered_at INTEGER,last_event_at TEXT)`)
+sql.exec(`CREATE TABLE IF NOT EXISTS haskimail_messages(message_id TEXT PRIMARY KEY,recipient TEXT NOT NULL,subject TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'accepted',accepted_at INTEGER NOT NULL,delivered_at INTEGER,last_event_at TEXT,account INTEGER,phone TEXT,appointment_id INTEGER)`)
+for(const [column,type] of [['account','INTEGER'],['phone','TEXT'],['appointment_id','INTEGER']]){try{sql.exec('ALTER TABLE haskimail_messages ADD COLUMN '+column+' '+type)}catch{}}
 sql.exec(`CREATE TABLE IF NOT EXISTS haskimail_webhook_events(id INTEGER PRIMARY KEY AUTOINCREMENT,event_key TEXT NOT NULL UNIQUE,event TEXT NOT NULL,message_id TEXT NOT NULL,recipient TEXT NOT NULL,event_time TEXT NOT NULL,payload TEXT NOT NULL,created_at INTEGER NOT NULL)`)
 sql.exec("CREATE TABLE IF NOT EXISTS mail_provider_settings(id INTEGER PRIMARY KEY CHECK(id=1), provider TEXT NOT NULL CHECK(provider IN ('smtp','haskimail')))")
 sql.prepare("INSERT OR IGNORE INTO mail_provider_settings(id,provider) VALUES(1,'smtp')").run()
@@ -70,8 +73,8 @@ function describeHaskimailFailure(error:unknown){
 }
 let lastTestMail:{to:string,subject:string,text:string,kind:string}|null=null
 export function getLastTestMailForTests(){return lastTestMail}
-async function sendPlatformMail(to:string,subject:string,text:string,kind='system'){
- if(process.env.NODE_ENV==='test'){lastTestMail={to,subject,text,kind};return}
+async function sendPlatformMail(to:string,subject:string,text:string,kind='system',clientContext?:{account:number,phone:string,appointmentId:number}){
+ if(process.env.NODE_ENV==='test'){lastTestMail={to,subject,text,kind};return {provider:'test',providerMessageId:'test:'+kind+':'+(clientContext?.appointmentId??randomUUID())}}
  const provider=activeProvider()
  if(provider==='haskimail'){
   const setting=readHaskimail()
@@ -80,14 +83,14 @@ async function sendPlatformMail(to:string,subject:string,text:string,kind='syste
   if(setting.config.messageStream)payload.MessageStream=setting.config.messageStream
   const response=await fetch('https://api.haskimail.ru/email',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Haskimail-Server-Token':open(setting.secret)},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)})
   const accepted=await readHaskimailAcceptance(response)
-  sql.prepare(`INSERT OR REPLACE INTO haskimail_messages(message_id,recipient,subject,kind,status,accepted_at,delivered_at,last_event_at) VALUES(?,?,?,?,'accepted',?,NULL,NULL)`).run(accepted.MessageID,to,subject,kind,Date.now())
+  sql.prepare(`INSERT OR REPLACE INTO haskimail_messages(message_id,recipient,subject,kind,status,accepted_at,delivered_at,last_event_at,account,phone,appointment_id) VALUES(?,?,?,?,'accepted',?,NULL,NULL,?,?,?)`).run(accepted.MessageID,to,subject,kind,Date.now(),clientContext?.account??null,clientContext?.phone??null,clientContext?.appointmentId??null)
   record('Письмо принято Haskimail API','MessageID: '+accepted.MessageID)
-  return
+  return {provider:'haskimail',providerMessageId:'haskimail:'+accepted.MessageID}
  }
  const setting=read()
  if(!setting)throw Error('SMTP is selected but not configured')
  const smtp=await transport(setting.config,setting.secret)
- try{await smtp.sendMail({from:setting.config.from,to,subject,text})}finally{smtp.close()}
+ try{const sent=await smtp.sendMail({from:setting.config.from,to,subject,text});return {provider:'smtp',providerMessageId:'smtp:'+(sent.messageId||randomUUID())}}finally{smtp.close()}
 }
 async function sendConfiguredNotification(row:any,company:string){
  const provider=activeProvider()
@@ -217,13 +220,20 @@ export function mailRoutes(app:Express,audit:Log){
    sql.transaction(()=>{
     sql.prepare('INSERT INTO haskimail_webhook_events(event_key,event,message_id,recipient,event_time,payload,created_at) VALUES(?,?,?,?,?,?,?)')
      .run(eventKey,event,messageId,recipient,eventTime,JSON.stringify({event,message_id:messageId,recipient,event_time_utc:eventTime,code:body.code||'',description:body.description||'',error:body.error||'',bounce_category:body.bounce_category||''}),Date.now())
-    const previous=sql.prepare('SELECT last_event_at FROM haskimail_messages WHERE message_id=? AND lower(recipient)=?').get(messageId,recipient) as {last_event_at:string|null}|undefined
+    const previous=sql.prepare('SELECT last_event_at,account,phone,appointment_id FROM haskimail_messages WHERE message_id=? AND lower(recipient)=?').get(messageId,recipient) as {last_event_at:string|null,account:number|null,phone:string|null,appointment_id:number|null}|undefined
     const currentTime=Date.parse(eventTime)||0,previousTime=Date.parse(previous?.last_event_at||'')||0
     const isNewer=!previous?.last_event_at||currentTime>=previousTime
     const status=statuses[event]
     if(status&&isNewer)sql.prepare("UPDATE haskimail_messages SET status=?,delivered_at=CASE WHEN ?='delivered' THEN ? ELSE delivered_at END,last_event_at=? WHERE message_id=? AND lower(recipient)=?")
      .run(status,status,Date.parse(eventTime)||Date.now(),eventTime,messageId,recipient)
     else if(isNewer)sql.prepare('UPDATE haskimail_messages SET last_event_at=? WHERE message_id=? AND lower(recipient)=?').run(eventTime,messageId,recipient)
+    const interactionStatus:Record<string,string>={delivered:'delivered',opened:'read',clicked:'read',bounced:'failed',complained:'failed'}
+    const timelineStatus=interactionStatus[event]
+    if(isNewer&&timelineStatus&&previous?.account&&previous.phone){
+     const summary=timelineStatus==='delivered'?'Email доставлено':timelineStatus==='read'?'Клиент открыл Email':'Email не доставлено'
+     sql.prepare(`UPDATE client_interactions SET status=?,summary=?,occurred_at=? WHERE account=? AND channel='email' AND provider_event_id=?`)
+      .run(timelineStatus,summary,Date.parse(eventTime)||Date.now(),previous.account,'haskimail:'+messageId)
+    }
    }).immediate()
   }catch(error:any){
    if(error?.code==='SQLITE_CONSTRAINT_UNIQUE'){res.status(200).json({ok:true,duplicate:true});return}
@@ -301,4 +311,28 @@ export async function sendStaffInvitationMail(to:string,company:string,employee:
   'Если вы не ожидали приглашение, проигнорируйте это письмо.'].join('\n')
  const template=getSystemMessageTemplate('staff_invitation','email',{employee_name:employee,company_name:company,invite_code:code,site_name:publicSite.name})
  await sendPlatformMail(to,template?.subject||publicSite.name+' · Приглашение в команду',template?.body||fallback,'staff_invitation')
+}
+
+
+export async function sendClientBookingConfirmation(input:{account:number,phone:string,email?:string|null,consent:boolean,appointmentId:number,clientName:string,companyName:string,serviceName:string,day:string,time:string,employeeName?:string}){
+ const email=typeof input.email==='string'?input.email.trim().toLowerCase():''
+ if(!email||!input.consent||!z.string().email().safeParse(email).success)return false
+ const provider=activeProvider(),setting=provider==='haskimail'?readHaskimail():read()
+ if(process.env.NODE_ENV!=='test'&&(!setting?.config.enabled))return false
+ const subject=publicSite.name+' · Подтверждение записи'
+ const body=['Здравствуйте, '+input.clientName+'!','',
+  'Ваша запись в организации «'+input.companyName+'» подтверждена.',
+  'Услуга: '+input.serviceName,
+  'Специалист: '+(input.employeeName||'не указан'),
+  'Дата: '+input.day,
+  'Время: '+input.time,
+  '', 'Если планы изменятся, свяжитесь с организацией для изменения или отмены записи.'].join('\\n')
+ try{
+  const sent=await sendPlatformMail(email,subject,body,'client_booking_confirmation',{account:input.account,phone:input.phone,appointmentId:input.appointmentId})
+  recordClientInteraction({account:input.account,phone:input.phone,eventType:'email_booking_confirmation',channel:'email',direction:'outbound',status:'accepted',summary:'Email подтверждение записи принято почтовым провайдером',provider:sent.provider,providerEventId:sent.providerMessageId,metadata:{appointmentId:input.appointmentId}})
+  return true
+ }catch{
+  recordClientInteraction({account:input.account,phone:input.phone,eventType:'email_booking_confirmation_failed',channel:'email',direction:'outbound',status:'failed',summary:'Не удалось отправить Email подтверждение записи',provider,providerEventId:'email:booking:'+input.appointmentId+':failed',metadata:{appointmentId:input.appointmentId,reasonCode:'send_failed'}})
+  return false
+ }
 }
