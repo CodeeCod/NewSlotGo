@@ -153,7 +153,7 @@ export function Booking({slug}:{slug:string}){
  const [info,set]=useState<Info>(),[si,S]=useState(0),[pi,P]=useState(0),[day,D]=useState(today),[start,T]=useState(-1),[times,L]=useState<number[]|null>(null),[error,E]=useState(''),[busy,B]=useState(false),[done,F]=useState(false),[rev,R]=useState(0),[telegramLink,setTelegramLink]=useState<TelegramLink|null>(null)
  const [location,pick]=useState(0),idempotency=useRef<string|null>(null),analyticsSession=useRef(''),bookingStarted=useRef(false)
  const [phoneInput,setPhoneInput]=useState(''),[otpCode,setOtpCode]=useState(''),[otpChallengeId,setOtpChallengeId]=useState(''),[verificationToken,setVerificationToken]=useState(''),[otpBusy,setOtpBusy]=useState(false),[otpNotice,setOtpNotice]=useState('')
- const [promoCode,setPromoCode]=useState(''),[promoState,setPromoState]=useState<{code:string,kind:'percent'|'fixed',value:number}|null>(null),[promoBusy,setPromoBusy]=useState(false)
+ const [promoCode,setPromoCode]=useState(''),[promoState,setPromoState]=useState<{code:string,kind:'percent'|'fixed',value:number}|null>(null),[promoBusy,setPromoBusy]=useState(false),[loyaltyQuote,setLoyaltyQuote]=useState<{discount:{discountPercent:number,source:string}|null}|null>(null),[loyaltyQuoteBusy,setLoyaltyQuoteBusy]=useState(false)
  const branch=info?.branches[location]
  const services=info?.services.filter(s=>s.people.some(e=>e.branch===branch?.id))||[]
  const service=services[si],person=service?.people.filter(e=>e.branch===branch?.id)[pi]
@@ -257,7 +257,7 @@ export function Booking({slug}:{slug:string}){
  </fieldset>
  <fieldset disabled={busy} className="paper contact"><h2>Ваша запись</h2>{summary}
  <label>Ваше имя<input required name="name" maxLength={60} autoComplete="name" placeholder="Имя" onChange={()=>{idempotency.current=null}}/></label>
- <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} value={phoneInput} placeholder="+7 000 000-00-00" onChange={e=>{setPhoneInput(e.target.value);idempotency.current=null;setVerificationToken('');setOtpChallengeId('');setOtpNotice('');setPromoState(null)}} onBlur={e=>{const normalized=normalizePhone(e.currentTarget.value);if(normalized){setPhoneInput(normalized);e.currentTarget.value=normalized}}}/></label>
+ <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} value={phoneInput} placeholder="+7 000 000-00-00" onChange={e=>{setPhoneInput(e.target.value);idempotency.current=null;setVerificationToken('');setOtpChallengeId('');setOtpNotice('');setPromoState(null);setLoyaltyQuote(null)}} onBlur={e=>{const normalized=normalizePhone(e.currentTarget.value);if(normalized){setPhoneInput(normalized);e.currentTarget.value=normalized}}}/></label>
  <small>Телефон будет сохранён в международном формате, например +79998882211.</small>
  <label>Email (необязательно)<input name="email" type="email" autoComplete="email" maxLength={200} placeholder="name@example.com"/></label>
  <label className="consent"><input type="checkbox" name="emailConsent" value="on"/> Согласен получать по Email подтверждение этой записи.</label>
