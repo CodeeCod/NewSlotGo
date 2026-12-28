@@ -273,6 +273,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   const counts=new Map<number,number>()
   for(const visit of period)counts.set(visit.clientId,(counts.get(visit.clientId)||0)+1)
   const repeatClients=Array.from(counts.values()).filter(count=>count>=2).length
+  const repeatVisits=Array.from(counts.values()).reduce((sum,count)=>sum+Math.max(0,count-1),0)
   const totalAmount=period.reduce((sum,v)=>sum+v.amount,0)
   const lifetimeByClient=new Map<number,{visits:number,amount:number,lastVisit:string}>()
   for(const visit of completed.filter(inFilters)){
@@ -334,7 +335,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   const marketingRows=Array.from(marketing.values()).map(row=>({...row,bookingConversion:row.views?Math.round(row.bookings/row.views*1000)/10:0,completionRate:row.bookings?Math.round(row.completed/row.bookings*1000)/10:0})).sort((a,b)=>b.completed-a.completed||b.bookings-a.bookings)
   res.json({
    period:{from,to,previousFrom,previousTo,lostAfterDays},
-   totals:{completedVisits:period.length,activeClients:currentClients.size,repeatClients,repeatRate:currentClients.size?Math.round(repeatClients/currentClients.size*1000)/10:0,returningClients:returning.size,previousClients:previousClients.size,retentionRate:previousClients.size?Math.round(returning.size/previousClients.size*1000)/10:0,newClients:Array.from(currentClients).filter(id=>firstVisitByClient.get(id)!==undefined&&firstVisitByClient.get(id)!>=from&&firstVisitByClient.get(id)!<=to).length,amount:totalAmount,averageCheck:period.length?Math.round(totalAmount/period.length):0,lifetimeValueTotal:lifetimeTotal,lifetimeValueAverage:lifetimeByClient.size?Math.round(lifetimeTotal/lifetimeByClient.size):0,lostClients:lostAll.length},
+   totals:{completedVisits:period.length,activeClients:currentClients.size,repeatClients,repeatVisits,repeatRate:currentClients.size?Math.round(repeatClients/currentClients.size*1000)/10:0,returningClients:returning.size,previousClients:previousClients.size,retentionRate:previousClients.size?Math.round(returning.size/previousClients.size*1000)/10:0,newClients:Array.from(currentClients).filter(id=>firstVisitByClient.get(id)!==undefined&&firstVisitByClient.get(id)!>=from&&firstVisitByClient.get(id)!<=to).length,amount:totalAmount,averageCheck:period.length?Math.round(totalAmount/period.length):0,lifetimeValueTotal:lifetimeTotal,lifetimeValueAverage:lifetimeByClient.size?Math.round(lifetimeTotal/lifetimeByClient.size):0,lostClients:lostAll.length},
    employees,lost,marketing:marketingRows
   })
  })
