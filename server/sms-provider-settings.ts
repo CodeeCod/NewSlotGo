@@ -46,7 +46,7 @@ export function registerSmsProviderSettingsRoutes(app: Express, audit: (event: s
     const row = sql.prepare('SELECT provider_id AS providerId,updated_at AS updatedAt FROM sms_organization_provider_settings WHERE account=?').get(account) as { providerId: string | null; updatedAt: number } | undefined
     res.json({ providers: listSmsProviders(), providerId: getSmsProviderId(account), override: row?.providerId ?? null, updatedAt: row?.updatedAt ?? 0 })
   })
-  app.post('/api/private/sms/provider', (req, res) => {
+  app.put('/api/private/sms/provider', (req, res) => {
     const parsed = z.object({ providerId: z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/).nullable() }).strict().safeParse(req.body)
     if (!parsed.success || (parsed.data.providerId !== null && !listSmsProviders().some(provider => provider.id === parsed.data.providerId))) {
       res.status(400).send('Выберите зарегистрированный SMS-провайдер или платформенный вариант.')
