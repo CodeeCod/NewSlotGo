@@ -6,6 +6,7 @@ import {sql} from './storage'
 import {branches} from './workspace'
 import {pricingRoutes,pricing,assignedPlan} from './plans'
 import {billingRoutes,billingSummary,ledger} from './billing'
+import {registerYooKassaAdminRoutes} from './yookassa'
 import {mailRoutes} from './mail'
 import {ceoRoutes} from './ceo'
 import {pushAdminRoutes} from './push'
@@ -108,6 +109,7 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  })
  pricingRoutes(app,audit)
  billingRoutes(app,audit)
+ registerYooKassaAdminRoutes(app,audit)
  app.get('/api/admin/data',(_,res)=>{
  const rates=pricing()
  const rows=sql.prepare(`SELECT o.id,o.biz,o.owner,o.company,o.email,o.yandex_login,o.yandex_first_name,o.yandex_last_name,o.yandex_sex,o.yandex_phone,o.yandex_avatar,o.yandex_email,coalesce(c.blocked,0) blocked,coalesce(c.paused,0) paused,
