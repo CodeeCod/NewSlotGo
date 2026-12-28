@@ -242,6 +242,7 @@ type ClientAnalyticsData={
 }
 export function ClientAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from:string,to:string,branch:number,staff:string,refresh:number}){
  const [data,setData]=useState<ClientAnalyticsData>(),[error,fail]=useState(''),[lostAfter,setLostAfter]=useState(90)
+ const [campaigns,setCampaigns]=useState<Array<{id:number,name:string,active:number}>>([]),[bookingSlug,setBookingSlug]=useState<string|null>(null),[campaignName,setCampaignName]=useState(''),[campaignError,setCampaignError]=useState(''),[campaignBusy,setCampaignBusy]=useState(false)
  useEffect(()=>{
   let live=true;setData(undefined);fail('')
   if(!from||!to){fail('Выберите обе даты.');return}
@@ -250,6 +251,9 @@ export function ClientAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from
   request('private/client-analytics?'+query.toString(),a.token).then(value=>{if(live)setData(value)}).catch(e=>{if(live)fail(message(e))})
   return ()=>{live=false}
  },[a.token,from,to,branch,staff,refresh,lostAfter])
+ useEffect(()=>{let live=true;request('private/marketing-campaigns',a.token).then(value=>{if(live){setCampaigns(value.items||[]);setBookingSlug(value.bookingSlug||null)}}).catch(e=>{if(live)setCampaignError(message(e))});return()=>{live=false}},[a.token])
+ async function addCampaign(){const name=campaignName.trim();if(!name||campaignBusy)return;setCampaignBusy(true);setCampaignError('');try{const created=await request('private/marketing-campaigns',a.token,{name});setCampaigns(items=>[created,...items]);setCampaignName('')}catch(e){setCampaignError(message(e))}finally{setCampaignBusy(false)}}
+ async function toggleCampaign(item:{id:number,name:string,active:number}){try{await request('private/marketing-campaigns/'+item.id+'/active',a.token,{active:!item.active});setCampaigns(items=>items.map(row=>row.id===item.id?{...row,active:item.active?0:1}:row))}catch(e){setCampaignError(message(e))}}
  const money=(value:number)=>rub(value)
  return <div className="qrAnalytics">
   <div className="row"><h2>Аналитика клиентов</h2><label>Считать потерянным после<select value={lostAfter} onChange={e=>setLostAfter(Number(e.target.value))}><option value={60}>60 дней</option><option value={90}>90 дней</option><option value={120}>120 дней</option><option value={180}>180 дней</option><option value={365}>365 дней</option></select></label></div>
@@ -283,6 +287,7 @@ export function ClientAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from
     {data.lost.length?data.lost.map(row=><div className="loadLine" key={row.clientId}><div><b>{row.name}</b><small>{row.phone} · последнее посещение {row.lastVisit} · {row.daysSince} дн. назад</small></div><span>{row.visits} посещений</span><b>{money(row.lifetimeValue)}</b></div>):<p>Потерянных клиентов по выбранному порогу нет.</p>}
     {data.lost.length===100&&<small>Показаны первые 100 клиентов с самым давним посещением.</small>}
    </div>
+   <div className="workCard"><h2>Маркетинговые кампании</h2><p>Создайте отдельную ссылку для каждой рекламной кампании. Созданные по ней записи будут связаны с кампанией.</p><div className="row"><input aria-label="Название кампании" placeholder="Например, Реклама ВКонтакте — декабрь" maxLength={80} value={campaignName} onChange={e=>setCampaignName(e.target.value)}/><button className="primary" type="button" disabled={!campaignName.trim()||campaignBusy} onClick={addCampaign}>{campaignBusy?'Создание…':'Создать кампанию'}</button></div>{campaignError&&<p role="alert">{campaignError}</p>}{campaigns.length?campaigns.map(item=>{const url=bookingSlug?window.location.origin+'/book/'+bookingSlug+'?sg_campaign='+item.id:'';return <div className="loadLine" key={item.id}><div><b>{item.name}</b><small>{item.active?'Активна':'Отключена'}</small>{url?<input aria-label={'Ссылка кампании '+item.name} readOnly value={url}/>:<small>Включите публичную онлайн-запись, чтобы получить ссылку.</small>}</div><div className="row">{url&&<button className="border" type="button" onClick={()=>void navigator.clipboard?.writeText(url)}>Копировать ссылку</button>}<button className="border" type="button" onClick={()=>toggleCampaign(item)}>{item.active?'Отключить':'Включить'}</button></div></div>}):<p>Кампании ещё не созданы.</p>}</div>
    <div className="workCard"><h2>Эффективность маркетинговых источников</h2>
     {data.marketing.length?data.marketing.map(row=><div className="loadLine" key={row.sourceType+':'+row.sourceId}><div><b>{row.name}</b><small>{row.views} переходов · {row.starts} начали запись · конверсия {row.bookingConversion}%</small></div><span>{row.bookings} записей · {row.completed} завершено ({row.completionRate}%)</span><b>{money(row.amount)}</b></div>):<p>Нет данных об источниках привлечения за выбранный период.</p>}
     <small>Эффективность оценивается по атрибуции публичной записи: переходы, начало оформления, созданные записи и завершённые посещения. Сейчас доступны источники: прямая ссылка, QR организации, филиалы и сотрудники.</small>
