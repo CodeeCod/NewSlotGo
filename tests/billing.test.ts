@@ -24,6 +24,7 @@ const assignedPlanForTest=(account:number)=>(sql.prepare('SELECT plan FROM subsc
 
 const app=express()
 app.use(express.json())
+app.use('/api/admin',(req,res,next)=>{res.locals.adminKey='test-superadmin-session';next()})
 billingRoutes(app,()=>{})
 const server=app.listen(0)
 const baseUrl=await new Promise<string>(resolve=>server.once('listening',()=>resolve('http://127.0.0.1:'+((server.address() as any).port))))
