@@ -235,6 +235,7 @@ export function registerClientCrmRoutes(app:Express){
 
  app.get('/api/private/client-tags',(_req,res)=>{
   const account=Number(res.locals.id)
+  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
   const rows=sql.prepare(`SELECT t.id,t.name,COUNT(l.client_id) AS clients FROM client_tags t LEFT JOIN client_tag_links l ON l.account=t.account AND l.tag_id=t.id WHERE t.account=? GROUP BY t.id,t.name ORDER BY t.name COLLATE NOCASE`).all(account)
   res.json({items:rows})
  })
