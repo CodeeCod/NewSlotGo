@@ -1104,7 +1104,7 @@ export function createTelegramClientService(
           channel: 'telegram', direction: 'outbound', status: 'accepted',
           summary: 'Уведомление Telegram принято',
           provider: 'telegram', providerEventId: 'telegram:' + row.dedupe_key + ':accepted',
-          occurredAt: Date.now(), metadata: { appointmentId: row.appointment_id, template: row.event },
+          occurredAt: now, metadata: { appointmentId: row.appointment_id, template: row.event },
         })
         db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
         return 'sent'
