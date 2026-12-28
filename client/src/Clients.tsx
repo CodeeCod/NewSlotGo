@@ -1,0 +1,40 @@
+import {useEffect,useState} from 'react'
+import {Search,UsersRound,Phone,CalendarDays,Clock3,Save,ArrowLeft,History} from 'lucide-react'
+import {API_BASE} from './lib/queryClient'
+
+type ClientRow={id:number,name:string,phone:string,notes:string,createdAt:number,updatedAt:number,interactions:number,lastInteraction:number|null}
+type ClientDetail={client:ClientRow,events:Array<{id:number,appointmentId:number|null,type:string,payload:Record<string,unknown>,createdAt:number}>,appointments:Array<{id:number,day:string,start:number,service:number,staff:number,branch?:number}>}
+const date=(value:number)=>new Date(value).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'})
+const eventName=(type:string)=>({booking_created:'Запись создана',booking_updated:'Запись изменена',booking_cancelled:'Запись отменена',legacy_import:'История перенесена',note_updated:'Заметка обновлена'} as Record<string,string>)[type]||type
+async function api<T>(path:string,token:string,body?:unknown):Promise<T>{
+ const response=await fetch(API_BASE+'/api/private/'+path,{method:body?'PUT':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),'X-Slot':token},body:body?JSON.stringify(body):undefined})
+ if(!response.ok)throw new Error(await response.text()||'Не удалось загрузить данные.')
+ return response.json()
+}
+export function Clients({token}:{token:string}){
+ const [rows,setRows]=useState<ClientRow[]>([]),[query,setQuery]=useState(''),[selected,setSelected]=useState<ClientDetail|null>(null),[notes,setNotes]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ async function load(){setError('');try{setRows(await api<ClientRow[]>('clients'+(query?'?q='+encodeURIComponent(query):''),token))}catch(e:any){setError(e.message)}}
+ useEffect(()=>{void load()},[token,query])
+ async function open(id:number){setBusy(true);setError('');try{const value=await api<ClientDetail>('clients/'+id,token);setSelected(value);setNotes(value.client.notes||'')}catch(e:any){setError(e.message)}finally{setBusy(false)}}
+ async function saveNotes(){if(!selected)return;setBusy(true);setError('');try{await api('clients/'+selected.client.id+'/notes',token,{notes});setSelected({...selected,client:{...selected.client,notes}})}catch(e:any){setError(e.message)}finally{setBusy(false)}}
+ return <section className="ownerSettings">
+  <div className="row" style={{justifyContent:'space-between',flexWrap:'wrap'}}><div><h1>Клиенты</h1><p>Единая история клиентов вашей организации. Поиск выполняется по имени и нормализованному номеру телефона.</p></div><b>{rows.length} клиентов</b></div>
+  {error&&<p role="alert">{error}</p>}
+  {selected?<><button className="border" onClick={()=>setSelected(null)}><ArrowLeft/>К списку клиентов</button>
+   <article className="settingsCard"><div className="settingsHeading"><UsersRound/><div><h2>{selected.client.name}</h2><p><Phone size={14}/> {selected.client.phone}</p></div></div>
+    <p>Взаимодействий: {selected.events.length} · Записей сейчас: {selected.appointments.length}</p>
+    <label>Заметки организации<textarea rows={4} maxLength={4000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Предпочтения, важные детали обслуживания…"/></label>
+    <button className="primary" disabled={busy} onClick={saveNotes}><Save/>Сохранить заметки</button>
+   </article>
+   <article className="settingsCard"><div className="settingsHeading"><History/><div><h2>История взаимодействий</h2><p>События сохраняются отдельно от текущего состояния записи.</p></div></div>
+    {!selected.events.length?<p>История пока пуста.</p>:selected.events.map(event=><div className="member" key={event.id}><div><b>{eventName(event.type)}</b><small>{date(event.createdAt)}{event.appointmentId?' · Запись №'+event.appointmentId:''}</small></div></div>)}
+   </article>
+   <article className="settingsCard"><div className="settingsHeading"><CalendarDays/><div><h2>Текущие записи</h2></div></div>
+    {!selected.appointments.length?<p>Активных записей нет.</p>:selected.appointments.map(item=><div className="member" key={item.id}><b>{item.day} · {String(Math.floor(item.start/60)).padStart(2,'0')}:{String(item.start%60).padStart(2,'0')}</b><small>Запись №{item.id} · услуга #{item.service} · сотрудник #{item.staff}</small></div>)}
+   </article>
+  </>:<><label className="search"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Имя или телефон клиента"/></label>
+   {!rows.length?<div className="empty"><UsersRound/><h2>Клиентов пока нет</h2><p>После первой записи клиент автоматически появится здесь. Отдельная регистрация клиента не требуется.</p></div>:
+    <div className="members">{rows.map(client=><button type="button" className="member" key={client.id} onClick={()=>open(client.id)} style={{width:'100%',textAlign:'left',cursor:'pointer'}}><div className="person"><span className="initial"><UsersRound/></span><div><b>{client.name}</b><small><Phone size={13}/> {client.phone}</small></div></div><div className="schedule"><b>{client.interactions} событий</b><small>{client.lastInteraction?date(client.lastInteraction):'Без истории'}</small></div></button>)}</div>}
+  </>}
+ </section>
+}
