@@ -329,7 +329,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   for(const item of attribution){
    const row=getSource(item.source_type,item.source_id);row.bookings++
    const visit=byAppointment.get(item.appointment_id)
-   if(visit?.status==='completed'&&visit.day>=from&&visit.day<=to&&inFilters(visit)){row.completed++;row.amount+=visit.amount}
+   if(visit?.status==='completed'&&inFilters(visit)){row.completed++;row.amount+=visit.amount}
   }
   const marketingRows=Array.from(marketing.values()).map(row=>({...row,bookingConversion:row.views?Math.round(row.bookings/row.views*1000)/10:0,completionRate:row.bookings?Math.round(row.completed/row.bookings*1000)/10:0})).sort((a,b)=>b.completed-a.completed||b.bookings-a.bookings)
   res.json({
