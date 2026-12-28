@@ -255,7 +255,9 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
     const d=JSON.parse(row.details),clientId=Number(d.clientId)
     if(!Number.isSafeInteger(clientId)||!clientById.has(clientId)||typeof d.day!=='string')return []
     const service=items[Number(d.service)],person=people.find(p=>p.id===Number(d.staff))
-    const amount=Number.isSafeInteger(d.finalPrice)&&d.finalPrice>=0?d.finalPrice:service?.price??0
+    const listPrice=service?.price??0,promoDiscount=Number.isSafeInteger(d.promo?.discountValue)?Math.max(0,Number(d.promo.discountValue)):0,personalPercent=Number.isFinite(Number(d.loyaltyDiscount?.discountPercent))?Math.max(0,Math.min(100,Number(d.loyaltyDiscount.discountPercent))):0
+    const discount=Math.max(promoDiscount,Math.floor(listPrice*personalPercent/100))
+    const amount=Number.isSafeInteger(d.finalPrice)&&d.finalPrice>=0?d.finalPrice:Math.max(0,listPrice-discount)
     return [{id:row.id,clientId,day:d.day as string,staff:Number(d.staff),branch:Number(d.branch??person?.branch??0),service:Number(d.service),status:String(d.visitStatus||'scheduled'),amount}]
    }catch{return []}
   })
