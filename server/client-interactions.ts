@@ -54,7 +54,8 @@ export function recordClientInteraction(input: {
   const phone = normalizePhone(input.phone)
   if (!phone || !Number.isSafeInteger(input.account) || input.account <= 0) return null
   const now = Date.now()
-  const client = sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(input.account, phone) as { id: number } | undefined
+  const clientsTable = sql.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clients'").get()
+  const client = clientsTable ? sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(input.account, phone) as { id: number } | undefined : undefined
   const result = sql.prepare(`INSERT OR IGNORE INTO client_interactions
     (account,client_id,phone,event_type,channel,direction,status,summary,provider,provider_event_id,metadata,occurred_at,created_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
