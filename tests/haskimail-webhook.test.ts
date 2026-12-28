@@ -9,8 +9,27 @@ import express from 'express'
 const dir=mkdtempSync(join(tmpdir(),'slotgo-haskimail-webhook-'))
 process.env.SLOTGO_DB=':memory:'
 process.env.SLOTGO_KEY_FILE=join(dir,'mail-key')
-const {mailRoutes}=await import('../server/mail.ts')
 const {sql}=await import('../server/storage.ts')
+// Simulate a database created by the earlier CRM release: new provider-specific
+// statuses must be added without losing existing timeline rows.
+sql.exec(`
+ CREATE TABLE client_interactions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,client_id INTEGER,phone TEXT NOT NULL,event_type TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK(channel IN ('booking','sms','email','max','telegram','push','payment','system')),
+  direction TEXT NOT NULL CHECK(direction IN ('inbound','outbound','internal')),
+  status TEXT NOT NULL CHECK(status IN ('created','queued','accepted','delivered','read','failed','cancelled','unknown','completed')),
+  summary TEXT NOT NULL,provider TEXT,provider_event_id TEXT,metadata TEXT NOT NULL DEFAULT '{}',
+  occurred_at INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(account,channel,provider,provider_event_id)
+ );
+ CREATE INDEX client_interactions_client_idx ON client_interactions(account,client_id,occurred_at DESC,id DESC);
+ CREATE INDEX client_interactions_phone_idx ON client_interactions(account,phone,occurred_at DESC);
+`)
+sql.prepare(`INSERT INTO client_interactions(account,phone,event_type,channel,direction,status,summary,provider,provider_event_id,metadata,occurred_at,created_at)
+ VALUES(7,'+79990000000','legacy_note','system','internal','completed','Существующая CRM-запись','system','legacy:1','{}',?,?)`).run(Date.now(),Date.now())
+const {mailRoutes}=await import('../server/mail.ts')
+const migratedSchema=(sql.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='client_interactions'").get() as any).sql
+assert.ok(migratedSchema.includes("'opened'")&&migratedSchema.includes("'clicked'")&&migratedSchema.includes("'complained'"))
+assert.equal((sql.prepare("SELECT summary FROM client_interactions WHERE provider_event_id='legacy:1'").get() as any).summary,'Существующая CRM-запись')
 const app=express()
 app.use(express.json())
 const auditEvents:Array<{event:string,detail?:string}>=[]
