@@ -258,6 +258,9 @@ export function Booking({slug}:{slug:string}){
  <label>Ваше имя<input required name="name" maxLength={60} autoComplete="name" placeholder="Имя" onChange={()=>{idempotency.current=null}}/></label>
  <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} value={phoneInput} placeholder="+7 000 000-00-00" onChange={e=>{setPhoneInput(e.target.value);idempotency.current=null;setVerificationToken('');setOtpChallengeId('');setOtpNotice('')}} onBlur={e=>{const normalized=normalizePhone(e.currentTarget.value);if(normalized){setPhoneInput(normalized);e.currentTarget.value=normalized}}}/></label>
  <small>Телефон будет сохранён в международном формате, например +79998882211.</small>
+ <label>Email (необязательно)<input name="email" type="email" autoComplete="email" maxLength={200} placeholder="name@example.com"/></label>
+ <label className="consent"><input type="checkbox" name="emailConsent" value="on"/> Согласен получать по Email подтверждение этой записи.</label>
+ <small>Email можно не указывать. Без адреса и отдельного согласия письма не отправляются.</small>
  {info.smsVerificationEnabled&&<div className="bookingPhoneVerification">
   {!verificationToken?<><button type="button" className="border wide" disabled={otpBusy||!phoneInput.trim()} onClick={requestPhoneCode}>{otpBusy?'Отправка…':'Получить SMS-код'}</button>
    {otpChallengeId&&<><label>Код из SMS<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otpCode} onChange={e=>setOtpCode(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="000000"/></label><button type="button" className="border wide" disabled={otpBusy||otpCode.length!==6} onClick={verifyPhoneCode}>{otpBusy?'Проверка…':'Подтвердить телефон'}</button></>}
