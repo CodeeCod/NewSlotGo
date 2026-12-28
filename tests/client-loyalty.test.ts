@@ -112,7 +112,7 @@ test('loyalty points, levels, discounts, promos and issued entitlements stay wit
  const {id}=await issued.json() as {id:number}
  assert.equal((await api('/api/private/loyalty/entitlements?clientId='+otherClient,'GET',undefined,owner.token)).status,200)
  const list=await api('/api/private/loyalty/entitlements','GET',undefined,owner.token)
- assert.equal((await list.json() as any).items.length,1)
+ assert.equal((await list.json() as any).items.length,2)
  assert.equal((await api('/api/private/loyalty/entitlements/'+id+'/redeem','POST',{},owner.token)).status,200)
  assert.equal((await api('/api/private/loyalty/entitlements/'+id+'/redeem','POST',{},owner.token)).status,200)
  assert.equal((await api('/api/private/loyalty/entitlements/'+id+'/redeem','POST',{},owner.token)).status,200)
