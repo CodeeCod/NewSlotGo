@@ -23,6 +23,7 @@ import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
 import {upsertClient,attachLegacyClients,registerClientCrmRoutes} from './client-crm'
+import {requestClientOtp,verifyClientOtp,consumeClientPhoneVerification,getClientHistorySession,getClientCrmSettings} from './client-otp'
 import {notifyNewAppointment} from './push'
 import {queueGreenSms,cancelPendingGreenSmsReminders} from './greensms'
 import {requestRecovery,resetPassword} from './recovery'
@@ -167,7 +168,49 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(source.sourceType!=='direct')recordAnalyticsEvent(id,'qr_open',source,sessionHash)
  const people=team(id).filter(e=>e.active)
  const services=catalog(id,biz).filter(s=>s.active).sort(serviceOrder).map(s=>({id:s.id,name:s.name,price:s.price,minutes:s.minutes,people:people.filter(e=>assigned(s,e.id,e.branch)).map(({id,name,role,branch})=>({id,name,role,branch}))})).filter(s=>s.people.length)
- res.json({company,biz,services,branches:branches(id).filter(b=>b.active&&services.some(s=>s.people.some(e=>e.branch===b.id)))})
+ res.json({company,biz,services,branches:branches(id).filter(b=>b.active&&services.some(s=>s.people.some(e=>e.branch===b.id))),smsVerificationEnabled:hasOption(id,'crm')&&getClientCrmSettings(id).smsVerificationEnabled})
+ })
+ app.post('/api/book/:slug/otp/request',async(req,res)=>{
+  const {id}=res.locals.org
+  const parsed=z.object({phone:z.string().min(1).max(30),purpose:z.enum(['booking','client_history'])}).strict().safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Проверьте номер телефона и назначение кода.');return}
+  if(!hasOption(id,'crm')){res.status(403).send('CRM не входит в тариф организации.');return}
+  if(parsed.data.purpose==='booking'&&!getClientCrmSettings(id).smsVerificationEnabled){res.status(409).send('Подтверждение телефона для записи отключено.');return}
+  if(parsed.data.purpose==='client_history'){
+   const phone=normalizePhone(parsed.data.phone)
+   const exists=phone&&sql.prepare('SELECT 1 FROM clients WHERE account=? AND phone=?').get(id,phone)
+   if(!exists){res.json({ok:true});return}
+  }
+  try{
+   const result=await requestClientOtp(id,parsed.data.phone,parsed.data.purpose)
+   res.json({ok:true,...result})
+  }catch(error){
+   const details=error as Error&{httpStatus?:number}
+   res.status(details.httpStatus||502).send(error instanceof Error?error.message:'Не удалось отправить SMS-код.')
+  }
+ })
+ app.post('/api/book/:slug/otp/verify',(req,res)=>{
+  const {id}=res.locals.org
+  const parsed=z.object({phone:z.string().min(1).max(30),purpose:z.enum(['booking','client_history']),challengeId:z.string().uuid(),code:z.string().regex(/^\\d{6}$/)}).strict().safeParse(req.body)
+  if(!parsed.success){res.status(400).send('Проверьте номер, код и идентификатор подтверждения.');return}
+  if(!hasOption(id,'crm')){res.status(403).send('CRM не входит в тариф организации.');return}
+  if(parsed.data.purpose==='booking'&&!getClientCrmSettings(id).smsVerificationEnabled){res.status(409).send('Подтверждение телефона для записи отключено.');return}
+  try{res.json(verifyClientOtp(id,parsed.data.phone,parsed.data.purpose,parsed.data.challengeId,parsed.data.code))}
+  catch(error){const details=error as Error&{httpStatus?:number};res.status(details.httpStatus||400).send(error instanceof Error?error.message:'Не удалось проверить SMS-код.')}
+ })
+ app.get('/api/book/:slug/client/history',(req,res)=>{
+  const {id}=res.locals.org
+  if(!hasOption(id,'crm')){res.status(403).send('CRM не входит в тариф организации.');return}
+  const authorization=req.get('Authorization')||''
+  const phone=getClientHistorySession(id,authorization.startsWith('Bearer ')?authorization.slice(7):'')
+  if(!phone){res.status(401).send('Сессия клиента истекла. Подтвердите телефон ещё раз.');return}
+  const client=sql.prepare('SELECT id,name,phone,created_at AS createdAt,updated_at AS updatedAt FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number,name:string,phone:string,createdAt:number,updatedAt:number}|undefined
+  if(!client){res.status(404).send('История клиента не найдена.');return}
+  const events=sql.prepare('SELECT id,appointment_id AS appointmentId,type,payload,created_at AS createdAt FROM client_events WHERE account=? AND client_id=? ORDER BY created_at DESC,id DESC LIMIT 300').all(id,client.id) as Array<{payload:string,[key:string]:unknown}>
+  const history=events.map(({payload,...event})=>({...event,payload:JSON.parse(payload||'{}')}))
+  const appointments=(sql.prepare('SELECT id,details FROM appointments WHERE account=? ORDER BY id DESC').all(id) as Array<{id:number,details:string}>)
+   .flatMap(row=>{try{const d=JSON.parse(row.details);return d.clientId===client.id?[{id:row.id,day:d.day,start:d.start,service:d.service,staff:d.staff,branch:d.branch}]:[]}catch{return []}})
+  res.json({client,events:history,appointments})
  })
  app.post('/api/book/:slug/analytics',(req,res)=>{
   const parsed=z.object({event:z.literal('booking_start'),sessionId:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/),attribution:z.unknown().optional()}).safeParse(req.body)
@@ -187,9 +230,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const {id,biz}=res.locals.org
  const key=req.get('Idempotency-Key')||''
  if(!/^[A-Za-z0-9._:-]{16,128}$/.test(key)){res.status(400).send('Для бронирования требуется корректный ключ идемпотентности.');return}
- const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(30),start:z.number().int(),analyticsSession:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/).optional(),attribution:z.unknown().optional()}).safeParse(req.body)
+ const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(30),verificationToken:z.string().min(32).max(128).optional(),start:z.number().int(),analyticsSession:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/).optional(),attribution:z.unknown().optional()}).safeParse(req.body)
  if(!p.success){res.status(400).send('Проверьте имя и телефон.');return}
- const u=p.data,{analyticsSession,attribution,...bookingData}=u,source=analyticsSource(id,attribution),sessionHash=analyticsSessionHash(analyticsSession),requestHash=digest(JSON.stringify(bookingData))
+ const u=p.data,{analyticsSession,attribution,verificationToken,...bookingData}=u,source=analyticsSource(id,attribution),sessionHash=analyticsSessionHash(analyticsSession),requestHash=digest(JSON.stringify(bookingData))
  const result=sql.transaction(()=>{
   const previous=sql.prepare('SELECT request_hash,response FROM booking_idempotency WHERE account=? AND key=?').get(id,key) as {request_hash:string,response:string}|undefined
   if(previous){
@@ -199,6 +242,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
   const branch=team(id).find(e=>e.id===u.staff)!.branch??0
   if(u.branch!==undefined&&u.branch!==branch)return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
+  if(getClientCrmSettings(id).smsVerificationEnabled&&!consumeClientPhoneVerification(id,u.phone,verificationToken||''))return {status:403 as const,message:'Сначала подтвердите номер телефона по SMS.'}
   const bookingSource={...source,branch,staff:u.staff}
   const appointmentId=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...bookingData,biz,branch})).lastInsertRowid)
   const clientId=upsertClient(id,bookingData.name,bookingData.phone,appointmentId,'booking_created',{day:bookingData.day,start:bookingData.start,service:bookingData.service,staff:bookingData.staff,branch})
