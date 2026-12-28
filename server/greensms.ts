@@ -846,9 +846,7 @@ registerSmsProvider({
     if (!resolved.available) {
       throw Object.assign(new Error('SMS-аккаунт организации недоступен.'), { httpStatus: 503 })
     }
-    if (!hasOption(account, 'sms')) {
-      throw Object.assign(new Error('SMS не входит в тариф организации.'), { httpStatus: 403 })
-    }
+    // CRM OTP is governed by the CRM entitlement, not the legacy GreenSMS notification option.
     const result = await greenSmsRequest(resolved.token, '/sms/send', {
       to: recipient.replace(/^\\+/, ''),
       txt: message,
