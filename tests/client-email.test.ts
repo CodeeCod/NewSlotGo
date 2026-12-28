@@ -35,5 +35,5 @@ test('client email is accepted and recorded in CRM only with address and explici
  assert.match(rows[0].summary,/принято/)
  assert.equal(rows[0].metadata,'{"appointmentId":41}')
  assert.equal(getLastTestMailForTests()?.to,'client@example.test')
- assert.match(getLastTestMailForTests()?.text||/./,/Ваша запись/)
+ assert.match(getLastTestMailForTests()?.text||'',/Ваша запись/)
 })
