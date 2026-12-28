@@ -9,7 +9,7 @@ import {profiles,time,today,shift} from '@shared/model'
 import {normalizePhone} from '@shared/phone'
 type Page={slug:string,enabled:boolean,paused:boolean,restricted:boolean,billingPaused:boolean}
 type TelegramLink={url:string,expiresAt:number}
-type Info={branches:Branch[],company:string,biz:number,smsVerificationEnabled?:boolean,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
+type Info={branches:Branch[],company:string,biz:number,crmEnabled?:boolean,smsVerificationEnabled?:boolean,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
 const money=(n:number)=>n.toLocaleString('ru')+' ₽'
 const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateString('ru',{...opts,timeZone:'UTC'})
 const pretty=(day:string)=>date(day,{day:'numeric',month:'long',weekday:'short'})
@@ -242,7 +242,7 @@ export function Booking({slug}:{slug:string}){
   const response=await fetch(API_BASE+'/api/'+api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
    body:JSON.stringify({...fields,phone:normalizePhone(String(fields.phone||'')),...(verificationToken?{verificationToken}:{}),branch:branch?.id,service:service.id,staff:person.id,day,start,analyticsSession:analyticsSession.current,attribution:bookingAttribution()})})
   if(!response.ok)throw Object.assign(new Error(await response.text()),{status:response.status})
-  const result=await response.json() as {telegramLink?:TelegramLink};setTelegramLink(result.telegramLink||null);idempotency.current=null;F(true);window.scrollTo(0,0)
+  const result=await response.json() as {telegramLink?:TelegramLink};setTelegramLink(result.telegramLink||null);idempotency.current=null;setVerificationToken('');setOtpChallengeId('');setOtpCode('');F(true);window.scrollTo(0,0)
  }
  catch(e:any){if(e.status===409){idempotency.current=null;T(-1);R(rev+1)}E(e.status?e.message:'Проверьте подключение к сети.')}finally{B(false)}
  }}>
@@ -267,5 +267,5 @@ export function Booking({slug}:{slug:string}){
  </div>}
  {error&&<p role="alert">{error}</p>}
  <button className="primary wide" disabled={busy||!times?.includes(start)||(!!info.smsVerificationEnabled&&!verificationToken)}>{busy?'Сохраняем…':'Подтвердить запись'}</button>
- </fieldset></form>}<ClientHistoryAccess slug={slug}/></div>
+ </fieldset></form>}{info.crmEnabled&&<ClientHistoryAccess slug={slug}/ >}</div>
 }
