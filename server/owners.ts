@@ -11,7 +11,7 @@ import {adminRoutes,access,audit} from './admin'
 import {registerMaxOwnerRoutes} from './max'
 import {queueMaxAppointment} from './max-delivery'
 import {ownerMessageTemplateRoutes} from './message-templates'
-import {notify,enqueueNotification,sendVerificationMail} from './mail'
+import {notify,enqueueNotification,sendVerificationMail,sendClientBookingConfirmation} from './mail'
 import {telegramRoutes} from './telegram'
 import {publicSite,avatarDir} from './config'
 import fs from 'node:fs/promises'
@@ -230,7 +230,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const {id,biz}=res.locals.org
  const key=req.get('Idempotency-Key')||''
  if(!/^[A-Za-z0-9._:-]{16,128}$/.test(key)){res.status(400).send('Для бронирования требуется корректный ключ идемпотентности.');return}
- const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(30),verificationToken:z.string().min(32).max(128).optional(),start:z.number().int(),analyticsSession:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/).optional(),attribution:z.unknown().optional()}).safeParse(req.body)
+ const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(30),email:z.union([z.string().trim().toLowerCase().email().max(200),z.literal('')]).optional(),emailConsent:z.preprocess(value=>value===true||value==='on'||value==='true',z.boolean()).optional().default(false),verificationToken:z.string().min(32).max(128).optional(),start:z.number().int(),analyticsSession:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/).optional(),attribution:z.unknown().optional()}).refine(value=>!value.emailConsent||!!value.email).safeParse(req.body)
  if(!p.success){res.status(400).send('Проверьте имя и телефон.');return}
  const u=p.data,{analyticsSession,attribution,verificationToken,...bookingData}=u,source=analyticsSource(id,attribution),sessionHash=analyticsSessionHash(analyticsSession),requestHash=digest(JSON.stringify(bookingData))
  const result=sql.transaction(()=>{
@@ -262,6 +262,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
   const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
   const serviceName=catalog(id,biz)[u.service]?.name||'услуга'
+  void sendClientBookingConfirmation({account:id,phone:u.phone,email:u.email,consent:u.emailConsent,appointmentId:result.response.id,clientName:u.name,companyName:company,serviceName,day:u.day,time:time(u.start),employeeName:team(id).find(e=>e.id===u.staff)?.name||''})
   queueGreenSms(id,'created','public-booking-'+result.response.id+'-created',u.phone,
    company+': запись создана на '+u.day+' в '+time(u.start)+'. Услуга: '+serviceName+'.',{
     client_name:u.name,service_name:serviceName,employee_name:team(id).find(e=>e.id===u.staff)?.name||'',
