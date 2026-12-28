@@ -627,8 +627,8 @@ app.post('/api/private/password',async(req,res)=>{
   if(!u.id)u.id=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify(u)).lastInsertRowid)
   const event=p.data.id?'changed' as const:'created' as const
   const clientId=upsertClient(id,u.name,u.phone,u.id,event==='created'?'booking_created':'booking_updated',{day:u.day,start:u.start,service:u.service,staff:u.staff,branch:u.branch})
-  if(clientId)u.clientId=clientId
-  sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify(u),id,u.id)
+  const stored=clientId?{...u,clientId}:u
+  sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify(stored),id,u.id)
   enqueueNotification(event,id,u.day+' '+time(u.start)+' МСК')
   return {status:200 as const,visit:u,event}
  }).immediate()
