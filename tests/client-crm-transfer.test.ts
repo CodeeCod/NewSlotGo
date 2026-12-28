@@ -29,7 +29,8 @@ test('CSV import previews duplicates and invalid rows, then commits only confirm
  const otherAccount=(sql.prepare('SELECT id FROM owners WHERE email=?').get('transfer-other@example.test') as {id:number}).id
  for(const id of [account,otherAccount])sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(?,'professional')").run(id)
  const pricingRow=sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}
- const pricing=JSON.parse(pricingRow.document);const option=pricing.options.find((item:{id:string})=>item.id==='crm');assert.ok(option);option.enabled=true
+ const pricing=JSON.parse(pricingRow.document);const option=pricing.options.find((item:{id:string})=>item.id==='crm');assert.ok(option);option.enabled=false
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing));assert.equal((await api('/api/private/clients/export?format=csv','GET',undefined,owner.token)).status,403);assert.equal((await api('/api/private/clients/import/preview','POST',{format:'csv',content:'name,phone\\nA,+79990000001'},owner.token)).status,403);option.enabled=true
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(pricing))
  const now=Date.now()
  sql.prepare('INSERT INTO clients(account,phone,name,notes,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(account,'+79990000001','Существующий','Не перезаписывать',now,now)
