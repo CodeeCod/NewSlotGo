@@ -153,6 +153,7 @@ export function Booking({slug}:{slug:string}){
  const [info,set]=useState<Info>(),[si,S]=useState(0),[pi,P]=useState(0),[day,D]=useState(today),[start,T]=useState(-1),[times,L]=useState<number[]|null>(null),[error,E]=useState(''),[busy,B]=useState(false),[done,F]=useState(false),[rev,R]=useState(0),[telegramLink,setTelegramLink]=useState<TelegramLink|null>(null)
  const [location,pick]=useState(0),idempotency=useRef<string|null>(null),analyticsSession=useRef(''),bookingStarted=useRef(false)
  const [phoneInput,setPhoneInput]=useState(''),[otpCode,setOtpCode]=useState(''),[otpChallengeId,setOtpChallengeId]=useState(''),[verificationToken,setVerificationToken]=useState(''),[otpBusy,setOtpBusy]=useState(false),[otpNotice,setOtpNotice]=useState('')
+ const [promoCode,setPromoCode]=useState(''),[promoState,setPromoState]=useState<{code:string,kind:'percent'|'fixed',value:number}|null>(null),[promoBusy,setPromoBusy]=useState(false),[loyaltyQuote,setLoyaltyQuote]=useState<{discount:{discountPercent:number,source:string}|null}|null>(null),[loyaltyQuoteBusy,setLoyaltyQuoteBusy]=useState(false)
  const branch=info?.branches[location]
  const services=info?.services.filter(s=>s.people.some(e=>e.branch===branch?.id))||[]
  const service=services[si],person=service?.people.filter(e=>e.branch===branch?.id)[pi]
@@ -222,10 +223,26 @@ export function Booking({slug}:{slug:string}){
   }catch(e:any){E(e.message||'Не удалось подтвердить телефон.')}
   finally{setOtpBusy(false)}
  }
+ async function checkLoyaltyDiscount(){
+  const phone=normalizePhone(phoneInput);if(!phone){E('Сначала укажите корректный телефон.');return}
+  setLoyaltyQuoteBusy(true);E('')
+  try{const response=await fetch(API_BASE+'/api/'+api+'/loyalty/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone})});if(!response.ok)throw new Error(await response.text());setLoyaltyQuote(await response.json())}
+  catch(err:any){E(err.message||'Не удалось проверить персональную скидку.')}finally{setLoyaltyQuoteBusy(false)}
+ }
+ async function validatePromo(){
+  const code=promoCode.trim(),phone=normalizePhone(phoneInput)
+  if(!code){E('Введите промокод.');return}if(!phone){E('Сначала укажите корректный телефон.');return}
+  setPromoBusy(true);E('')
+  try{const response=await fetch(API_BASE+'/api/'+api+'/promo/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,phone})});if(!response.ok)throw new Error(await response.text());const result=await response.json();setPromoState(result);setPromoCode(result.code)}
+  catch(err:any){setPromoState(null);E(err.message||'Не удалось проверить промокод.')}finally{setPromoBusy(false)}
+ }
  function reset(){idempotency.current=null;T(-1);L(null);E('')}
  const logo=<Brand/>
  if(!info)return <div className="guest">{logo}<p>{error||'Загрузка…'}</p></div>
- const summary=service&&person&&<div className="recap"><b>{service.name}</b><p>{person.name} · {person.role}</p><p>{pretty(day)}{start>=0?' · '+time(start)+' – '+time(start+service.minutes)+' МСК':''}</p><div className="row"><span>{service.minutes} мин</span><strong>{money(service.price)}</strong></div></div>
+ const promoDiscount=service&&promoState?(promoState.kind==='percent'?Math.floor(service.price*promoState.value/100):Math.min(service.price,promoState.value)):0
+ const personalDiscount=service&&loyaltyQuote?.discount?Math.floor(service.price*loyaltyQuote.discount.discountPercent/100):0
+ const appliedDiscount=Math.max(promoDiscount,personalDiscount)
+ const summary=service&&person&&<div className="recap"><b>{service.name}</b><p>{person.name} · {person.role}</p><p>{pretty(day)}{start>=0?' · '+time(start)+' – '+time(start+service.minutes)+' МСК':''}</p><div className="row"><span>{service.minutes} мин</span><strong>{appliedDiscount?<><s>{money(service.price)}</s> {money(service.price-appliedDiscount)}</>:money(service.price)}</strong></div>{promoDiscount>=personalDiscount&&promoDiscount>0&&<small>Скидка по промокоду {promoState?.code}: −{money(promoDiscount)}</small>}{personalDiscount>promoDiscount&&<small>Персональная скидка: −{money(personalDiscount)}</small>}</div>
  const limit=shift(today(),90)
  return <div className="guest"><div className="guestTop">{logo}<span>Онлайн-запись</span></div>
  <h1><Store/>{info.company}</h1>
@@ -239,7 +256,7 @@ export function Booking({slug}:{slug:string}){
  try{
   const key=idempotency.current||(idempotency.current=crypto.randomUUID())
   const response=await fetch(API_BASE+'/api/'+api,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
-   body:JSON.stringify({...fields,phone:normalizePhone(String(fields.phone||'')),...(verificationToken?{verificationToken}:{}),branch:branch?.id,service:service.id,staff:person.id,day,start,analyticsSession:analyticsSession.current,attribution:bookingAttribution()})})
+   body:JSON.stringify({...fields,phone:normalizePhone(String(fields.phone||'')),...(verificationToken?{verificationToken}:{}),branch:branch?.id,service:service.id,staff:person.id,day,start,analyticsSession:analyticsSession.current,attribution:bookingAttribution(),...(promoState?{promoCode:promoState.code}:{})})})
   if(!response.ok)throw Object.assign(new Error(await response.text()),{status:response.status})
   const result=await response.json() as {telegramLink?:TelegramLink};setTelegramLink(result.telegramLink||null);idempotency.current=null;setVerificationToken('');setOtpChallengeId('');setOtpCode('');F(true);window.scrollTo(0,0)
  }
@@ -256,11 +273,18 @@ export function Booking({slug}:{slug:string}){
  </fieldset>
  <fieldset disabled={busy} className="paper contact"><h2>Ваша запись</h2>{summary}
  <label>Ваше имя<input required name="name" maxLength={60} autoComplete="name" placeholder="Имя" onChange={()=>{idempotency.current=null}}/></label>
- <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} value={phoneInput} placeholder="+7 000 000-00-00" onChange={e=>{setPhoneInput(e.target.value);idempotency.current=null;setVerificationToken('');setOtpChallengeId('');setOtpNotice('')}} onBlur={e=>{const normalized=normalizePhone(e.currentTarget.value);if(normalized){setPhoneInput(normalized);e.currentTarget.value=normalized}}}/></label>
+ <label>Телефон<input required name="phone" type="tel" autoComplete="tel" maxLength={22} value={phoneInput} placeholder="+7 000 000-00-00" onChange={e=>{setPhoneInput(e.target.value);idempotency.current=null;setVerificationToken('');setOtpChallengeId('');setOtpNotice('');setPromoState(null);setLoyaltyQuote(null)}} onBlur={e=>{const normalized=normalizePhone(e.currentTarget.value);if(normalized){setPhoneInput(normalized);e.currentTarget.value=normalized}}}/></label>
  <small>Телефон будет сохранён в международном формате, например +79998882211.</small>
  <label>Email (необязательно)<input name="email" type="email" autoComplete="email" maxLength={200} placeholder="name@example.com"/></label>
  <label className="consent"><input type="checkbox" name="emailConsent" value="on"/> Согласен получать по Email подтверждение этой записи.</label>
  <small>Email можно не указывать. Без адреса и отдельного согласия письма не отправляются.</small>
+ <div className="bookingPromo">
+  <label>Промокод<input value={promoCode} maxLength={32} onChange={e=>{setPromoCode(e.target.value.toUpperCase());setPromoState(null)}} placeholder="Введите промокод"/></label>
+  <button type="button" className="border" disabled={promoBusy||!promoCode.trim()} onClick={validatePromo}>{promoBusy?'Проверяем…':'Применить'}</button>
+  <button type="button" className="border" disabled={loyaltyQuoteBusy||!phoneInput.trim()} onClick={checkLoyaltyDiscount}>{loyaltyQuoteBusy?'Проверяем…':'Проверить персональную скидку'}</button>
+  {promoState&&<small role="status">Промокод применён: {promoState.kind==='percent'?promoState.value+'%':'−'+money(promoState.value)}</small>}
+  {loyaltyQuote?.discount&&<small role="status">Ваша персональная скидка: {loyaltyQuote.discount.discountPercent}%</small>}
+ </div>
  {info.smsVerificationEnabled&&<div className="bookingPhoneVerification">
   {!verificationToken?<><button type="button" className="border wide" disabled={otpBusy||!phoneInput.trim()} onClick={requestPhoneCode}>{otpBusy?'Отправка…':'Получить SMS-код'}</button>
    {otpChallengeId&&<><label>Код из SMS<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otpCode} onChange={e=>setOtpCode(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="000000"/></label><button type="button" className="border wide" disabled={otpBusy||otpCode.length!==6} onClick={verifyPhoneCode}>{otpBusy?'Проверка…':'Подтвердить телефон'}</button></>}

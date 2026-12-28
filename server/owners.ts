@@ -23,6 +23,7 @@ import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
 import {upsertClient,attachLegacyClients,registerClientCrmRoutes} from './client-crm'
+import {registerClientLoyaltyRoutes,awardCompletedVisit,previewPromoForBooking,redeemPromoForBooking,clientDiscountSnapshot} from './client-loyalty'
 import {registerClientCrmTransferRoutes} from './client-crm-transfer'
 import {requestClientOtp,verifyClientOtp,consumeClientPhoneVerification,getClientHistorySession,getClientCrmSettings} from './client-otp'
 import {notifyNewAppointment} from './push'
@@ -231,9 +232,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const {id,biz}=res.locals.org
  const key=req.get('Idempotency-Key')||''
  if(!/^[A-Za-z0-9._:-]{16,128}$/.test(key)){res.status(400).send('Для бронирования требуется корректный ключ идемпотентности.');return}
- const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(30),email:z.union([z.string().trim().toLowerCase().email().max(200),z.literal('')]).optional(),emailConsent:z.preprocess(value=>value===true||value==='on'||value==='true',z.boolean()).optional().default(false),verificationToken:z.string().min(32).max(128).optional(),start:z.number().int(),analyticsSession:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/).optional(),attribution:z.unknown().optional()}).refine(value=>!value.emailConsent||!!value.email).safeParse(req.body)
+ const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(30),email:z.union([z.string().trim().toLowerCase().email().max(200),z.literal('')]).optional(),emailConsent:z.preprocess(value=>value===true||value==='on'||value==='true',z.boolean()).optional().default(false),verificationToken:z.string().min(32).max(128).optional(),promoCode:z.string().trim().max(32).optional(),start:z.number().int(),analyticsSession:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/).optional(),attribution:z.unknown().optional()}).refine(value=>!value.emailConsent||!!value.email).safeParse(req.body)
  if(!p.success){res.status(400).send('Проверьте имя и телефон.');return}
- const u=p.data,{analyticsSession,attribution,verificationToken,...bookingData}=u,source=analyticsSource(id,attribution),sessionHash=analyticsSessionHash(analyticsSession),requestHash=digest(JSON.stringify(bookingData))
+ const u=p.data,{analyticsSession,attribution,verificationToken,promoCode,...bookingData}=u,source=analyticsSource(id,attribution),sessionHash=analyticsSessionHash(analyticsSession),requestHash=digest(JSON.stringify({...bookingData,promoCode:promoCode||''}))
  const result=sql.transaction(()=>{
   const previous=sql.prepare('SELECT request_hash,response FROM booking_idempotency WHERE account=? AND key=?').get(id,key) as {request_hash:string,response:string}|undefined
   if(previous){
@@ -241,13 +242,17 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    return {status:200 as const,response:JSON.parse(previous.response),replayed:true}
   }
   if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
+  const promo=promoCode?previewPromoForBooking(id,promoCode,u.phone):null
+  if(promoCode&&!promo)return {status:409 as const,message:'Промокод недействителен, уже использован или больше не действует.'}
   const branch=team(id).find(e=>e.id===u.staff)!.branch??0
   if(u.branch!==undefined&&u.branch!==branch)return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
   if(hasOption(id,'crm')&&getClientCrmSettings(id).smsVerificationEnabled&&!consumeClientPhoneVerification(id,u.phone,verificationToken||''))return {status:403 as const,message:'Сначала подтвердите номер телефона по SMS.'}
   const bookingSource={...source,branch,staff:u.staff}
   const appointmentId=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...bookingData,biz,branch})).lastInsertRowid)
   const clientId=upsertClient(id,bookingData.name,bookingData.phone,appointmentId,'booking_created',{day:bookingData.day,start:bookingData.start,service:bookingData.service,staff:bookingData.staff,branch})
-  if(clientId)sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...bookingData,biz,branch,clientId}),id,appointmentId)
+  const promoSnapshot=promo&&clientId?redeemPromoForBooking(id,promo,clientId,appointmentId,catalog(id,biz)[bookingData.service]?.price||0):null
+  const loyaltyDiscount=clientId?clientDiscountSnapshot(id,clientId):null
+  if(clientId)sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...bookingData,biz,branch,clientId,...(promoSnapshot?{promo:promoSnapshot}:{}),...(loyaltyDiscount?{loyaltyDiscount}:{})}),id,appointmentId)
   const response={ok:true,id:appointmentId}
   sql.prepare('INSERT INTO booking_idempotency(account,key,request_hash,response,created) VALUES(?,?,?,?,?)')
    .run(id,key,requestHash,JSON.stringify(response),Date.now())
@@ -386,6 +391,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  })
  registerClientCrmTransferRoutes(app)
  registerClientCrmRoutes(app)
+  registerClientLoyaltyRoutes(app)
  registerYooKassaOwnerRoutes(app)
  registerMaxOwnerRoutes(app,audit)
  ownerMessageTemplateRoutes(app,audit)
@@ -728,6 +734,7 @@ app.post('/api/private/password',async(req,res)=>{
    return {status:200 as const,unchanged:false,details:updated}
   }).immediate()
   if(result.status!==200){res.status(result.status).send(result.message);return}
+  if(target==='completed')awardCompletedVisit(account,Number(result.details.clientId),appointmentId)
   res.json({ok:true,unchanged:result.unchanged,visit:result.details})
  })
 
