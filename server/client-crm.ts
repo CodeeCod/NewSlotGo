@@ -1,6 +1,7 @@
 import type {Express} from 'express'
 import {normalizePhone} from '../shared/phone'
 import {sql} from './storage'
+import {hasOption} from './plans'
 
 type ClientEventType='booking_created'|'booking_updated'|'booking_cancelled'|'legacy_import'|'note_updated'
 sql.exec(`
@@ -59,6 +60,10 @@ export function attachLegacyClients(account:number){
 }
 
 export function registerClientCrmRoutes(app:Express){
+ app.use('/api/private/clients',(req,res,next)=>{
+  if(!hasOption(res.locals.id,'crm')){res.status(403).send('CRM и история клиентов не входят в ваш тариф или отключены суперадминистратором.');return}
+  next()
+ })
  app.get('/api/private/clients',(req,res)=>{
   const account=res.locals.id
   const q=typeof req.query.q==='string'?req.query.q.trim().slice(0,80):''
