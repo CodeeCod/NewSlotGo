@@ -101,6 +101,8 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const secrets = await import('../server/secret-storage')
     const green = await import('../server/greensms')
     db.exec('CREATE TABLE appointments(account INTEGER,id INTEGER,details TEXT)')
+    db.exec('CREATE TABLE clients(id INTEGER PRIMARY KEY,account INTEGER NOT NULL,phone TEXT NOT NULL)')
+    db.prepare('INSERT INTO clients(id,account,phone) VALUES(101,7,?)').run('+79990000001')
     const config = plans.pricing()
     const professional = config.plans.find((plan: any) => plan.id === 'professional')!
     if (!professional.options.includes('sms')) professional.options.push('sms')
@@ -183,7 +185,17 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const callback = { type: 'onSMSStatus', uuid: webhookRequestId, dt: '2026-12-26T10:00:00.000Z', status: 'Delivery success', status_code: 1 }
     assert.deepEqual(green.processGreenSmsWebhook(callback), { accepted: true, matched: true, duplicate: false })
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
+    const webhookInteraction = db.prepare("SELECT account,client_id,channel,direction,status,summary,provider,provider_event_id,metadata FROM client_interactions WHERE account=7 AND phone='79990000001'").get() as any
+    assert.equal(webhookInteraction.client_id, 101)
+    assert.equal(webhookInteraction.channel, 'sms')
+    assert.equal(webhookInteraction.direction, 'outbound')
+    assert.equal(webhookInteraction.status, 'delivered')
+    assert.equal(webhookInteraction.summary, 'SMS доставлено')
+    assert.equal(webhookInteraction.provider, 'greensms')
+    assert.match(webhookInteraction.provider_event_id, /greensms:/)
+    assert.deepEqual(JSON.parse(webhookInteraction.metadata), { reasonCode: '1' })
     assert.deepEqual(green.processGreenSmsWebhook(callback), { accepted: true, matched: true, duplicate: true })
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM client_interactions WHERE account=7 AND phone='79990000001'").get() as any).n, 1)
     assert.deepEqual(green.processGreenSmsWebhook({ ...callback, status_code: 2, status: 'late failure' }), { accepted: true, matched: true, duplicate: false })
     assert.equal((db.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(Number(webhookJob.lastInsertRowid)) as any).status, 'delivered')
     assert.equal(green.processGreenSmsWebhook({ ...callback, uuid: 'unknown-request-id' }).matched, false)
