@@ -29,6 +29,6 @@ test('client tags are tenant-scoped, deduplicated and limited',async()=>{
  assert.equal(saved.status,200);assert.deepEqual((await saved.json() as any).items.map((x:any)=>x.name),['vip','постоянный'])
  assert.equal((await api('/api/private/clients/'+cb+'/tags','GET',undefined,a.token)).status,404)
  assert.equal((await api('/api/private/clients/'+ca+'/tags','PUT',{tags:Array.from({length:11},(_,i)=>'tag'+i)},a.token)).status,400)
- const list=await api('/api/private/clients/tags','GET',undefined,a.token)
+ const list=await api('/api/private/client-tags','GET',undefined,a.token)
  assert.equal(list.status,200);assert.equal(((await list.json() as any).items).length,2)
 })
