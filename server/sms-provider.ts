@@ -20,7 +20,7 @@ export function registerSmsProvider(provider: SmsProvider) {
 }
 
 export function listSmsProviders() {
-  return [...providers.values()].map(({ id, name }) => ({ id, name }))
+  return Array.from(providers.values()).map(({ id, name }) => ({ id, name }))
 }
 
 export async function sendSms(input: {
