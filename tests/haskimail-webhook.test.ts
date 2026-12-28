@@ -64,19 +64,21 @@ test('Haskimail webhook validates signature, deduplicates events and updates del
  let row=sql.prepare('SELECT status,delivered_at FROM haskimail_messages WHERE message_id=?').get(messageId) as any
  assert.equal(row.status,'delivered')
  assert.ok(row.delivered_at)
- const timeline=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+messageId) as any
- assert.equal(timeline.status,'delivered')
- assert.equal(timeline.summary,'Email принято сервером получателя')
+ const timelineRows=()=>sql.prepare("SELECT status,summary,event_type AS eventType FROM client_interactions WHERE account=7 AND provider='haskimail' AND provider_event_id LIKE ? ORDER BY occurred_at,id").all('haskimail:'+messageId+':%') as any[]
+ assert.equal(timelineRows().length,1)
+ assert.deepEqual(timelineRows()[0],{status:'delivered',summary:'Email принято сервером получателя',eventType:'email_provider_delivered'})
 
  assert.equal((await call('/api/webhooks/haskimail',makeEvent('opened','2026-12-24T10:00:30.000Z'))).status,200)
- let timelineStatus=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+messageId) as any
- assert.deepEqual(timelineStatus,{status:'opened',summary:'Haskimail зафиксировал открытие Email'})
  assert.equal((await call('/api/webhooks/haskimail',makeEvent('clicked','2026-12-24T10:00:40.000Z'))).status,200)
- timelineStatus=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+messageId) as any
- assert.deepEqual(timelineStatus,{status:'clicked',summary:'Haskimail зафиксировал переход по ссылке Email'})
  assert.equal((await call('/api/webhooks/haskimail',makeEvent('complained','2026-12-24T10:03:00.000Z'))).status,200)
- timelineStatus=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+messageId) as any
- assert.deepEqual(timelineStatus,{status:'complained',summary:'Haskimail сообщил о жалобе на Email как на спам'})
+ assert.deepEqual(timelineRows().map((item:any)=>item.status),['delivered','opened','clicked','complained'])
+ assert.deepEqual(timelineRows().map((item:any)=>item.eventType),['email_provider_delivered','email_provider_opened','email_provider_clicked','email_provider_complained'])
+ assert.equal((sql.prepare("SELECT status FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+messageId) as any).status,'accepted','the original acceptance event must remain intact')
+ // A late receipt is retained as history but cannot roll back the latest message state.
+ assert.equal((await call('/api/webhooks/haskimail',makeEvent('delivered','2026-12-24T09:59:00.000Z'))).status,200)
+ assert.deepEqual(timelineRows().map((item:any)=>item.status),['delivered','opened','clicked','complained','delivered'])
+ row=sql.prepare('SELECT status FROM haskimail_messages WHERE message_id=?').get(messageId) as any
+ assert.equal(row.status,'complaint','late older receipt must not replace the latest provider state')
 
  const bouncedMessageId=randomUUID()
  sql.prepare("INSERT INTO client_interactions(account,client_id,phone,event_type,channel,direction,status,summary,provider,provider_event_id,metadata,occurred_at,created_at) VALUES(?,1,?,'email_booking_confirmation','email','outbound','accepted','Email подтверждение записи принято почтовым провайдером','haskimail',?,'{}',?,?)").run(7,clientPhone,'haskimail:'+bouncedMessageId,Date.now(),Date.now())
@@ -93,7 +95,7 @@ test('Haskimail webhook validates signature, deduplicates events and updates del
  assert.equal((await call('/api/webhooks/haskimail',makeEvent('bounced','2026-12-24T10:02:00.000Z',bouncedMessageId))).status,200)
  row=sql.prepare('SELECT status FROM haskimail_messages WHERE message_id=?').get(bouncedMessageId) as any
  assert.equal(row.status,'bounced')
- const bouncedTimeline=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id=?").get('haskimail:'+bouncedMessageId) as any
+ const bouncedTimeline=sql.prepare("SELECT status,summary FROM client_interactions WHERE provider_event_id LIKE ?").get('haskimail:'+bouncedMessageId+':%') as any
  assert.deepEqual(bouncedTimeline,{status:'failed',summary:'Haskimail сообщил о недоставке Email'})
 
  assert.equal((await call('/api/webhooks/haskimail',makeEvent('subscriptionchange','2026-12-24T10:04:00.000Z'))).status,200)
