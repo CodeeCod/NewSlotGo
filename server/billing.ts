@@ -53,6 +53,9 @@ export function ledger(account:number){
  ensureWallet(account)
  return sql.prepare('SELECT id,amount_kop AS amountKop,kind,description,period,actor,created_at AS createdAt FROM billing_ledger WHERE account=? ORDER BY id DESC LIMIT 100').all(account)
 }
+export function planHistory(account:number){
+ return sql.prepare('SELECT id,from_plan AS fromPlan,to_plan AS toPlan,action,effective_at AS effectiveAt,created_at AS createdAt FROM billing_plan_history WHERE account=? ORDER BY id DESC LIMIT 100').all(account)
+}
 export function processDueSubscriptions(now=Date.now()){
  const existing=sql.prepare('SELECT id FROM owners WHERE id NOT IN (SELECT account FROM billing_wallets)').all() as {id:number}[]
  for(const row of existing)ensureWallet(row.id,now)
@@ -170,7 +173,7 @@ export function billingRoutes(app:Express,audit:(event:string,detail:string)=>vo
  app.get('/api/admin/billing/:account',(req,res)=>{
   const account=Number(req.params.account)
   if(!Number.isSafeInteger(account)||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)){sendApiError(res,404,'Не найдено.');return}
-  res.json({wallet:billingSummary(account),ledger:ledger(account)})
+  res.json({wallet:billingSummary(account),ledger:ledger(account),planHistory:planHistory(account)})
  })
  app.post('/api/admin/billing/topup',(req,res)=>{
   // This route must be mounted behind the superadmin session middleware in admin.ts.
