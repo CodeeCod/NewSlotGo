@@ -94,6 +94,7 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal(vk.enabled, true)
     sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(1,'start')").run()
     assert.equal((await api('/api/private/vk', {headers})).status, 403)
+    current.plans.find((plan: {id:string}) => plan.id === 'professional').options.push('vk')
     const enabled = await pricingApi('/api/admin/pricing', json(current))
     assert.equal(enabled.status, 200, await enabled.text())
     sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(1,'professional')").run()
