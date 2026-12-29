@@ -12,5 +12,5 @@ export async function loadSite(){
  site.registration=data.registration
 }
 export function Brand(){
- return <div className={'brand'+(site.name==='SlotGo'?'':' customBrand')} title={site.name} style={{display:'flex',alignItems:'center',gap:8}}>{site.name==='SlotGo'?<><img src="/favicon.svg" alt="" style={{width:'1.1em',height:'1.1em',borderRadius:'0.28em',objectFit:'contain'}}/><span style={{color:'var(--ink)'}}>Slot<span>Go</span></span></>:site.name}</div>
+ return <div className={'brand'+(site.name==='SlotGo'?'':' customBrand')} title={site.name} style={{display:'flex',alignItems:'center',gap:8}}>{site.name==='SlotGo'?<><img src="/favicon.svg" alt="" style={{width:'1.1em',height:'1.1em',borderRadius:'0.28em',objectFit:'contain'}}/><span style={{color:'var(--ink)'}}>Slot<span style={{color:'#5948e9'}}>Go</span></span></>:site.name}</div>
 }
