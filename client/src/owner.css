@@ -78,3 +78,10 @@
 
 
 .maxOwnerCard .settingsHeading{display:flex;align-items:flex-start;gap:12px}.maxOwnerCard .settingsHeading>svg{color:var(--blue);flex:none}.maxOwnerCard .settingsHeading p{line-height:1.5}.maxOwnerCard form{display:grid;gap:13px}.maxOwnerCard form>label:not(.switch){display:grid;gap:6px;font-weight:550}.maxOwnerCard input:not([type=checkbox]){width:100%;min-width:0;padding:11px 12px;border:1px solid var(--line);border-radius:9px;background:white}.maxOwnerCard .switch{display:flex;align-items:center;gap:9px;font-weight:500}.maxOwnerCard .switch input{width:17px;height:17px;accent-color:var(--blue)}.maxOwnerCard .maxActions{display:flex;flex-wrap:wrap;gap:9px}.maxOwnerCard .maxActions button{display:flex;align-items:center;gap:7px}.maxOwnerCard .maxStatus{display:flex;align-items:center;gap:8px;margin:12px 0;padding:10px 12px;border-radius:9px;background:#f0faf6;color:#087455;font-size:13px}.maxOwnerCard .maxStatus svg{width:17px}.maxOwnerCard .maxError,.maxOwnerCard .maxNotice,.maxOwnerCard .maxWarning{padding:10px 12px;border-radius:9px;font-size:13px}.maxOwnerCard .maxError{background:#fff2f1;color:#a52d2a}.maxOwnerCard .maxNotice{background:#effaf5;color:#087455}.maxOwnerCard .maxWarning{background:#fff8e9;color:#875c13;display:flex;gap:8px}.maxOwnerCard .maxFootnote{display:block;margin-top:14px;line-height:1.55;color:var(--gray)}@media(max-width:760px){.maxOwnerCard .maxActions button{flex:1;justify-content:center}}
+
+
+/* Mandatory user agreement consent in registration form */
+.owner.auth .agreementAccept{display:flex;align-items:flex-start;gap:10px;margin:2px 0 16px;font-size:13px;line-height:1.5;color:var(--text)}
+.owner.auth .agreementAccept input{width:18px;height:18px;flex:none;margin:1px 0 0;accent-color:#5845ed}
+.owner.auth .agreementAccept a{color:#5845ed;text-decoration:underline;text-underline-offset:2px}
+.owner.auth .agreementAccept a:focus-visible{outline:2px solid #5845ed;outline-offset:3px}
