@@ -1044,7 +1044,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     // callbacks never enqueue or initiate paid provider operations.
     const result = processGreenSmsWebhook(req.body)
     if (!result.accepted) { sendApiErrorResponse(res,400,{ ok: false, reason: result.reason }); return }
-    sendApiErrorResponse(res,200,{ success: true })
+    res.status(200).json({ success: true })
   })
   if (process.env.NODE_ENV !== 'test') startGreenSmsWorker()
   registerGreenSmsCallRoutes(app, audit, {
