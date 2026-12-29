@@ -126,20 +126,20 @@ export function registerClientCrmRoutes(app:Express){
  app.delete('/api/private/client-segments/:id',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
   if(!hasOption(account,'crm')){sendApiError(res,403,'CRM не входит в ваш тариф или отключена суперадминистратором.');return}
-  if(!Number.isSafeInteger(id)||id<=0){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(id)||id<=0){sendApiError(res,404,'Не найдено.');return}
   const result=sql.prepare('DELETE FROM client_segments WHERE account=? AND id=?').run(account,id)
-  if(!result.changes){sendApiError(res,404,Не найдено.);return}
+  if(!result.changes){sendApiError(res,404,'Не найдено.');return}
   res.json({ok:true})
  })
  app.get('/api/private/clients/:id/category',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
   const category=sql.prepare(`SELECT c.id,c.name FROM client_category_links l JOIN client_categories c ON c.id=l.category_id AND c.account=l.account WHERE l.account=? AND l.client_id=?`).get(account,id)||null
   res.json({category})
  })
  app.put('/api/private/clients/:id/category',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.category
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
   if(raw!==null&&raw!==undefined&&typeof raw!=='string'){sendApiError(res,400,'Укажите название категории текстом.');return}
   const name=typeof raw==='string'?raw.trim().replace(/\\s+/g,' '):''
   if(name.length>32||Array.from(name).some(ch=>ch==='<'||ch==='>'||ch.charCodeAt(0)<32)){sendApiError(res,400,'Категория должна содержать не более 32 допустимых символов.');return}
@@ -157,13 +157,13 @@ export function registerClientCrmRoutes(app:Express){
  })
  app.get('/api/private/clients/:id/preferences',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
   const row=sql.prepare('SELECT preferences FROM client_preferences WHERE account=? AND client_id=?').get(account,id) as {preferences:string}|undefined
   try{res.json({preferences:JSON.parse(row?.preferences||'{}')})}catch{res.json({preferences:{}})}
  })
  app.put('/api/private/clients/:id/preferences',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.preferences
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
   if(!raw||typeof raw!=='object'||Array.isArray(raw)){sendApiError(res,400,'Укажите объект предпочтений.');return}
   const allowed=['preferredTime','preferredDays','preferredServices','preferredStaff']
   if(Object.keys(raw).some(key=>!allowed.includes(key))){sendApiError(res,400,'Неизвестное поле предпочтений.');return}
@@ -182,9 +182,9 @@ export function registerClientCrmRoutes(app:Express){
  })
  app.post('/api/private/clients/:id/interactions',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id),kind=req.body?.kind,channel=req.body?.channel,direction=req.body?.direction,summary=typeof req.body?.summary==='string'?req.body.summary.trim():''
-  if(!Number.isSafeInteger(id)||id<=0){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(id)||id<=0){sendApiError(res,404,'Не найдено.');return}
   const client=sql.prepare('SELECT phone FROM clients WHERE account=? AND id=?').get(account,id) as {phone:string}|undefined
-  if(!client){sendApiError(res,404,Не найдено.);return}
+  if(!client){sendApiError(res,404,'Не найдено.');return}
   if(!['call','message','note','other'].includes(kind)||!['sms','email','max','telegram','push','system'].includes(channel)||!['inbound','outbound','internal'].includes(direction)||!summary||summary.length>240){sendApiError(res,400,'Проверьте тип, канал, направление и краткий итог взаимодействия (до 240 символов).');return}
   const eventType=kind==='call'?'manual_call':kind==='message'?'manual_message':kind==='note'?'manual_note':'manual_other'
   const idResult=recordClientInteraction({account,phone:client.phone,eventType,channel,direction,status:kind==='message'?'unknown':'completed',summary})
@@ -193,7 +193,7 @@ export function registerClientCrmRoutes(app:Express){
  })
  app.get('/api/private/clients/:id/timeline',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
   const page=intParam(req.query.page,1,1,1000000),pageSize=intParam(req.query.pageSize,30,1,100)
   const channel=typeof req.query.channel==='string'?req.query.channel.slice(0,24):'',type=typeof req.query.type==='string'?req.query.type.slice(0,64):''
   const from=dayStart(req.query.from),to=dayEnd(req.query.to)
@@ -217,9 +217,9 @@ export function registerClientCrmRoutes(app:Express){
  })
  app.get('/api/private/clients/:id',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(id)||id<=0){sendApiError(res,404,'Не найдено.');return}
   const client=sql.prepare('SELECT id,name,phone,notes,created_at AS createdAt,updated_at AS updatedAt FROM clients WHERE account=? AND id=?').get(account,id)
-  if(!client){sendApiError(res,404,Не найдено.);return}
+  if(!client){sendApiError(res,404,'Не найдено.');return}
   const events=sql.prepare('SELECT id,appointment_id AS appointmentId,type,payload,created_at AS createdAt FROM client_events WHERE account=? AND client_id=? ORDER BY created_at DESC,id DESC LIMIT 100').all(account,id) as Array<{payload:string,[key:string]:unknown}>
   const history=events.map(({payload,...event})=>({...event,payload:JSON.parse(payload||'{}')}))
   const appointments=(sql.prepare(`SELECT id,details FROM appointments WHERE account=? AND json_extract(details,'$.clientId')=? ORDER BY id DESC LIMIT 100`).all(account,id) as Array<{id:number,details:string}>).flatMap(row=>{try{const d=JSON.parse(row.details);return [{id:row.id,day:d.day,start:d.start,name:d.name,phone:d.phone,service:d.service,staff:d.staff,branch:d.branch,visitStatus:d.visitStatus??null}]}catch{return []}})
@@ -229,7 +229,7 @@ export function registerClientCrmRoutes(app:Express){
   const account=res.locals.id,id=Number(req.params.id),notes=typeof req.body?.notes==='string'?req.body.notes.trim():''
   if(!Number.isSafeInteger(id)||id<=0||notes.length>4000){sendApiError(res,400,'Проверьте заметку (не более 4000 символов).');return}
   const result=sql.prepare('UPDATE clients SET notes=?,updated_at=? WHERE account=? AND id=?').run(notes,Date.now(),account,id)
-  if(!result.changes){sendApiError(res,404,Не найдено.);return}
+  if(!result.changes){sendApiError(res,404,'Не найдено.');return}
   sql.prepare('INSERT INTO client_events(account,client_id,type,payload,created_at) VALUES(?,?,\'note_updated\',?,?)').run(account,id,JSON.stringify({length:notes.length}),Date.now())
   res.json({ok:true,notes})
  })
@@ -242,13 +242,13 @@ export function registerClientCrmRoutes(app:Express){
  })
  app.get('/api/private/clients/:id/tags',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
   const items=sql.prepare(`SELECT t.id,t.name FROM client_tag_links l JOIN client_tags t ON t.id=l.tag_id AND t.account=l.account WHERE l.account=? AND l.client_id=? ORDER BY t.name COLLATE NOCASE`).all(account,id)
   res.json({items})
  })
  app.put('/api/private/clients/:id/tags',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.tags
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
   if(!Array.isArray(raw)||raw.length>10||raw.some((v:unknown)=>typeof v!=='string')){sendApiError(res,400,'Укажите не более 10 меток.');return}
   const names=Array.from(new Set(raw.map((v:string)=>v.trim().replace(/\s+/g,' ')).filter(Boolean).map((v:string)=>v.slice(0,24).toLocaleLowerCase('ru-RU'))))
   if(names.some((v:string)=>v.length<1||/[<>\u0000-\u001f]/.test(v))){sendApiError(res,400,'Метка содержит недопустимые символы.');return}
