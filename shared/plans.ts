@@ -13,5 +13,5 @@ export const initialPricing:Pricing={revision:1,options:[
 ],plans:[
  {id:'start',name:'Старт',price:0,description:'Для салонов, барбершопов и автосервисов.',status:'active',limit:0,online:true,options:['calendar','services']},
  {id:'business',name:'Бизнес',price:990,description:'Для растущей команды и нескольких филиалов.',status:'active',limit:0,online:true,options:['calendar','services','branches','reports']},
- {id:'professional',name:'Профессиональный',price:1990,description:'Полный набор возможностей SlotGo для профессиональной работы.',status:'active',limit:0,online:true,options:['calendar','services','branches','reports','push','telegram','vk','crm']}
+ {id:'professional',name:'Профессиональный',price:1990,description:'Полный набор возможностей SlotGo для профессиональной работы.',status:'active',limit:0,online:true,options:['calendar','services','branches','reports','push','telegram','crm']}
 ]}
