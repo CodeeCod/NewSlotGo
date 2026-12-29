@@ -21,6 +21,7 @@
 .sg-publicPage,.sg-publicPage *{box-sizing:border-box}
 .sg-publicPage>.sg-publicHeader{
  position:relative;
+ height:auto!important;
  z-index:20;
  display:flex;
  align-items:center;
@@ -46,6 +47,7 @@
 .sg-publicPage>.sg-publicHeader .sg-publicBrand .brand{white-space:nowrap}
 .sg-publicPage>.sg-publicHeader .sg-publicNav{
  display:flex;
+ height:auto!important;
  align-items:center;
  justify-content:center;
  gap:clamp(10px,2vw,24px);
@@ -97,12 +99,13 @@
  overflow:visible;
 }
 .sg-publicContainer{width:min(var(--sg-public-container),100%);margin-inline:auto;padding-inline:clamp(16px,3vw,32px)}
-.sg-publicIntro{width:min(100%,var(--sg-public-container));margin-inline:auto;padding:clamp(34px,6vw,68px) clamp(16px,3vw,32px) clamp(24px,4vw,42px);text-align:center}
+.sg-publicIntro{display:block!important;flex:none;width:min(100%,var(--sg-public-container));margin-inline:auto;padding:clamp(34px,6vw,68px) clamp(16px,3vw,32px) clamp(24px,4vw,42px);text-align:center}
 .sg-publicEyebrow{display:block;margin-bottom:12px;color:var(--sg-public-violet);font-size:12px;font-weight:750;letter-spacing:.14em;text-transform:uppercase}
 .sg-publicIntro h1{max-width:900px;margin:0 auto;color:var(--sg-public-ink);font-size:clamp(30px,5vw,48px);font-weight:750;line-height:1.12;letter-spacing:-.045em;overflow-wrap:anywhere}
 .sg-publicIntro p{max-width:680px;margin:14px auto 0;color:var(--sg-public-muted);font-size:clamp(14px,1.6vw,17px);line-height:1.65}
 .sg-publicPage>.sg-publicFooter{
  display:flex;
+ height:auto!important;
  align-items:center;
  flex:0 0 auto;
  flex-wrap:wrap;
@@ -117,7 +120,7 @@
  color:var(--sg-public-muted);
 }
 .sg-publicPage>.sg-publicFooter .sg-publicFooterBrand{display:inline-flex;align-items:center;flex:0 0 auto;color:inherit;text-decoration:none}
-.sg-publicPage>.sg-publicFooter .sg-publicFooterLinks{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 18px;min-width:0;margin-inline:auto}
+.sg-publicPage>.sg-publicFooter .sg-publicFooterLinks{display:flex;height:auto!important;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 18px;min-width:0;margin-inline:auto}
 .sg-publicPage>.sg-publicFooter .sg-publicFooterLinks a{color:inherit;font-size:13px;text-decoration:none}
 .sg-publicPage>.sg-publicFooter .sg-publicFooterLinks a:hover{color:var(--sg-public-violet);text-decoration:underline}
 .sg-publicPage>.sg-publicFooter .sg-publicFooterTrailing{display:flex;align-items:center;justify-content:flex-end;margin-left:auto}
