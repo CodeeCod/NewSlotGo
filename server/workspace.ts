@@ -64,7 +64,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  app.get('/api/private/directory',(_,res)=>res.json(directory(res.locals.id)))
  app.post('/api/private/team/:staff/avatar',async(req,res)=>{
   const staff=Number(req.params.staff),id=res.locals.id
-  if(!Number.isSafeInteger(staff)||!team(id).some(e=>e.id===staff)){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(staff)||!team(id).some(e=>e.id===staff)){sendApiError(res,404,'Не найдено.');return}
   res.json({avatar:await saveAvatar(id,staff,req.body?.image)})
  })
  app.post('/api/private/branches',(req,res)=>{
@@ -231,7 +231,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   if(!hasOption(account,'reports')||!hasOption(account,'crm')){sendApiError(res,403,'Управление кампаниями доступно при включённых CRM и отчётах.');return}
   if(!Number.isSafeInteger(id)||id<=0||typeof active!=='boolean'){sendApiError(res,400,'Проверьте кампанию и её статус.');return}
   const result=sql.prepare('UPDATE marketing_campaigns SET active=? WHERE account=? AND id=?').run(Number(active),account,id)
-  if(!result.changes){sendApiError(res,404,Не найдено.);return}
+  if(!result.changes){sendApiError(res,404,'Не найдено.');return}
   res.json({ok:true,id,active})
  })
 
@@ -414,7 +414,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  })
   app.post('/api/staff/avatar',async(req,res)=>{
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
-  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){sendApiError(res,401,Требуется авторизация.);return}
+  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){sendApiError(res,401,'Требуется авторизация.');return}
   res.json({avatar:await saveAvatar(user.account,user.staff,req.body?.image)})
  })
 app.get('/api/staff/agenda',(req,res)=>{
@@ -443,7 +443,7 @@ app.get('/api/staff/agenda',(req,res)=>{
   const redirectUri=process.env.YANDEX_REDIRECT_URI||((process.env.SITE_URL||'').replace(/\/$/,'')+'/api/auth/yandex/callback')
   if(!clientId||!process.env.YANDEX_CLIENT_SECRET||!/^https:\/\//.test(redirectUri)){sendApiError(res,503,'Вход через Yandex ID ещё не настроен.');return}
   const intent=req.query.intent==='register'?'register':'login'
-  if((role!=='owner'&&role!=='staff')||(intent==='register'&&role!=='owner')){sendApiError(res,400,Некорректный запрос.);return}
+  if((role!=='owner'&&role!=='staff')||(intent==='register'&&role!=='owner')){sendApiError(res,400,'Некорректный запрос.');return}
   if(intent==='register'&&!publicSite.registration){sendApiError(res,403,'Регистрация новых организаций отключена.');return}
   const state=randomBytes(32).toString('hex')
   sql.prepare('DELETE FROM yandex_auth_states WHERE expires<=?').run(Date.now())
