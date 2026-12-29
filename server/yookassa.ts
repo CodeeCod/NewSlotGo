@@ -108,7 +108,7 @@ export function registerYooKassaOwnerRoutes(app:Express) {
  })
  app.post('/api/private/yookassa/payments/:id/check',async(req,res)=>{
   const local=sql.prepare('SELECT * FROM yookassa_payments WHERE id=? AND account=?').get(req.params.id,res.locals.id) as (Payment&{created_at:number})|undefined
-  if(!local){sendApiError(res,404,Не найдено.);return}
+  if(!local){sendApiError(res,404,'Не найдено.');return}
   try{
    let remoteId=local.yookassa_id
    if(!remoteId){
@@ -148,10 +148,10 @@ export function registerYooKassaOwnerRoutes(app:Express) {
 export function registerYooKassaWebhookRoutes(app:Express) {
  app.post('/api/webhooks/yookassa',async(req,res)=>{
   const source=req.ip||req.socket.remoteAddress||''
-  if(!isAllowedYooKassaIp(source)){sendApiError(res,403,Недостаточно прав.);return}
+  if(!isAllowedYooKassaIp(source)){sendApiError(res,403,'Недостаточно прав.');return}
   const event=typeof req.body?.event==='string'?req.body.event:''
   const objectId=typeof req.body?.object?.id==='string'?req.body.object.id:''
-  if(req.body?.type!=='notification'||!/^payment\.(succeeded|waiting_for_capture|canceled)$/.test(event)||!objectId){sendApiError(res,400,Некорректный запрос.);return}
+  if(req.body?.type!=='notification'||!/^payment\.(succeeded|waiting_for_capture|canceled)$/.test(event)||!objectId){sendApiError(res,400,'Некорректный запрос.');return}
   const eventKey=event+':'+objectId
   try {
    const prior=sql.prepare('SELECT 1 FROM yookassa_events WHERE event_key=?').get(eventKey)
@@ -161,7 +161,7 @@ export function registerYooKassaWebhookRoutes(app:Express) {
    res.sendStatus(200)
   } catch(error:any) {
    console.error('YooKassa webhook verification failed:',String(error?.message||error).slice(0,240))
-   sendApiError(res,503,Некорректный запрос.)
+   sendApiError(res,503,'Некорректный запрос.')
   }
  })
 }
