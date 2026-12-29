@@ -24,7 +24,8 @@ const assignedPlanForTest=(account:number)=>(sql.prepare('SELECT plan FROM subsc
 function resetPlanChangeFixture(){
  const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
  const paid=current.plans.find((plan:any)=>plan.id==='paid')||{...current.plans[0],id:'paid',name:'Платный',price:990,status:'active'}
- current.plans=[paid,{...paid,id:'premium',name:'Премиум',price:1490,status:'active'}]
+ const start={...paid,id:'start',name:'Старт',price:0,limit:0,status:'active'}
+ current.plans=[start,paid,{...paid,id:'premium',name:'Премиум',price:1490,status:'active'}]
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
  assign(1,'premium')
  const due=Date.UTC(2030,0,31,12)
