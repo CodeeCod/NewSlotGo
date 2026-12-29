@@ -71,9 +71,9 @@ export function startProfessionalTrial(account:number,now=Date.now()){
 }
 export function billingSummary(account:number,now=Date.now()){
  ensureWallet(account,now)
- const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,trial_ends_at,pending_plan,pending_plan_at FROM billing_wallets WHERE account=?').get(account) as any
+ const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,trial_ends_at,pending_plan,pending_plan_at,period_started_at FROM billing_wallets WHERE account=?').get(account) as any
  const pendingPlan=wallet.pending_plan?pricing().plans.find(plan=>plan.id===wallet.pending_plan)||null:null
- return {balanceKop:wallet.balance_kop,debtKop:wallet.debt_kop,nextChargeAt:wallet.next_charge_at,trialEndsAt:wallet.trial_ends_at??null,trialActive:!!wallet.trial_ends_at&&wallet.trial_ends_at>now,pendingPlan:pendingPlan?{id:pendingPlan.id,name:pendingPlan.name,price:pendingPlan.price}:null,pendingPlanAt:wallet.pending_plan_at??null,overdue:wallet.debt_kop>0,currency:'RUB'}
+ return {balanceKop:wallet.balance_kop,debtKop:wallet.debt_kop,nextChargeAt:wallet.next_charge_at,periodStartedAt:wallet.period_started_at??subtractMonth(wallet.next_charge_at),trialEndsAt:wallet.trial_ends_at??null,trialActive:!!wallet.trial_ends_at&&wallet.trial_ends_at>now,pendingPlan:pendingPlan?{id:pendingPlan.id,name:pendingPlan.name,price:pendingPlan.price}:null,pendingPlanAt:wallet.pending_plan_at??null,overdue:wallet.debt_kop>0,currency:'RUB'}
 }
 export function ledger(account:number){
  ensureWallet(account)
