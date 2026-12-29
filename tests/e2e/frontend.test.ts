@@ -747,3 +747,55 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await context.close();
   }
 });
+
+
+test('public pages remain horizontally contained across desktop, tablet and mobile viewports', async () => {
+  const context = await browser.newContext();
+  const current = await context.newPage();
+  try {
+    for (const width of [320, 375, 768, 1024]) {
+      await current.setViewportSize({ width, height: 900 });
+      for (const route of [
+        { path: '/', heading: /онлайн-запись/i, status: 200 },
+        { path: '/terms', heading: 'Пользовательское соглашение', status: 200 },
+        { path: '/help', heading: 'Руководство пользователя', status: 200 },
+        { path: '/__public-design-system-not-found__', heading: 'Страница не найдена', status: 404 },
+      ]) {
+        const response = await current.goto(baseUrl + route.path, { waitUntil: 'networkidle' });
+        assert.equal(response?.status(), route.status, route.path + ' HTTP status at ' + width + 'px');
+        await current.getByRole('heading', { name: route.heading }).waitFor();
+        const dimensions = await current.evaluate(() => ({
+          viewport: document.documentElement.clientWidth,
+          document: document.documentElement.scrollWidth,
+          body: document.body.scrollWidth,
+        }));
+        assert.ok(dimensions.document <= dimensions.viewport + 1,
+          route.path + ' overflows horizontally at ' + width + 'px: ' + JSON.stringify(dimensions));
+        assert.ok(dimensions.body <= dimensions.viewport + 1,
+          route.path + ' body overflows horizontally at ' + width + 'px: ' + JSON.stringify(dimensions));
+      }
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('public header navigation collapses into an accessible mobile menu', async () => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const current = await context.newPage();
+  try {
+    await current.goto(baseUrl, { waitUntil: 'networkidle' });
+    await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
+    const toggle = current.getByRole('button', { name: 'Открыть меню' });
+    await toggle.waitFor({ state: 'visible' });
+    await toggle.click();
+    const nav = current.locator('.sg-publicNav');
+    assert.equal(await nav.isVisible(), true, 'mobile navigation should open');
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    await nav.getByRole('button', { name: 'Возможности' }).click();
+    assert.equal(await nav.isVisible(), false, 'mobile navigation should close after selecting an item');
+    assert.equal(await current.getByRole('button', { name: 'Открыть меню' }).getAttribute('aria-expanded'), 'false');
+  } finally {
+    await context.close();
+  }
+});
