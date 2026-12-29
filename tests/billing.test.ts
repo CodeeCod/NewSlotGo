@@ -182,7 +182,7 @@ test('manual top-up API rejects requests without a superadmin session',async()=>
 test('downgrades apply immediately and credit the unused part of the paid period',()=>{
  const due=resetPlanChangeFixture()
  const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
- current.plans.push({...current.plans[0],id:'basic-downgrade',name:'Базовый',price:100,limit:1,status:'active'})
+ current.plans.push({...current.plans[0],id:'basic-downgrade',name:'Базовый',price:100,limit:2,status:'active'})
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
  sql.exec('CREATE TABLE members(id INTEGER PRIMARY KEY,account INTEGER,profile TEXT)')
  sql.prepare('INSERT INTO members(id,account,profile) VALUES(1,1,?),(2,1,?)').run('{"active":true}','{"active":true}')
