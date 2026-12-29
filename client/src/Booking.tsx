@@ -3,7 +3,8 @@ import {CalendarCheck,Check,ChevronLeft,ChevronRight,Copy,Eye,Link2,Store} from 
 import {request} from './Owner'
 import {QrDesigner} from './QrDesigner'
 import {API_BASE} from './lib/queryClient'
-import {site,Brand} from './Site'
+import {site} from './Site'
+import {PublicLayout,PublicHeader,PublicFooter} from './PublicLayout'
 import type {Account,Branch} from '@shared/team'
 import {profiles,time,today,shift} from '@shared/model'
 import {normalizePhone} from '@shared/phone'
@@ -239,14 +240,15 @@ export function Booking({slug}:{slug:string}){
   catch(err:any){setPromoState(null);E(err.message||'Не удалось проверить промокод.')}finally{setPromoBusy(false)}
  }
  function reset(){idempotency.current=null;T(-1);L(null);E('')}
- const logo=<Brand/>
- if(!info)return <div className="guest">{logo}<p>{error||'Загрузка…'}</p></div>
+ const publicHeader=<PublicHeader className="guestTop" actions={<span>Онлайн-запись</span>}/>
+ const publicFooter=<PublicFooter className="guestFooter" links={[{label:'Пользовательское соглашение',href:'/terms'},{label:'Руководство пользователя',href:'/help'}]}/>
+ if(!info)return <PublicLayout className="guest sg-publicBooking" header={publicHeader} footer={publicFooter}><div className="guestContent"><p>{error||'Загрузка…'}</p></div></PublicLayout>
  const promoDiscount=service&&promoState?(promoState.kind==='percent'?Math.floor(service.price*promoState.value/100):Math.min(service.price,promoState.value)):0
  const personalDiscount=service&&loyaltyQuote?.discount?Math.floor(service.price*loyaltyQuote.discount.discountPercent/100):0
  const appliedDiscount=Math.max(promoDiscount,personalDiscount)
  const summary=service&&person&&<div className="recap"><b>{service.name}</b><p>{person.name} · {person.role}</p><p>{pretty(day)}{start>=0?' · '+time(start)+' – '+time(start+service.minutes)+' МСК':''}</p><div className="row"><span>{service.minutes} мин</span><strong>{appliedDiscount?<><s>{money(service.price)}</s> {money(service.price-appliedDiscount)}</>:money(service.price)}</strong></div>{promoDiscount>=personalDiscount&&promoDiscount>0&&<small>Скидка по промокоду {promoState?.code}: −{money(promoDiscount)}</small>}{personalDiscount>promoDiscount&&<small>Персональная скидка: −{money(personalDiscount)}</small>}</div>
  const limit=shift(today(),90)
- return <div className="guest"><div className="guestTop">{logo}<span>Онлайн-запись</span></div>
+ return <PublicLayout className="guest sg-publicBooking" header={publicHeader} footer={publicFooter}><div className="guestContent">
  <h1><Store/>{info.company}</h1>
  {branch&&<div className="branchChoice">{!done&&info.branches.length>1?<label>Филиал<select value={location} onChange={e=>{pick(+e.target.value);S(0);P(0);reset()}}>{info.branches.map((b,i)=><option key={b.id} value={i}>{b.name}{b.address?' · '+b.address:''}</option>)}</select></label>:<b>{branch.name}</b>}{branch.address&&<p>{branch.address}</p>}</div>}
  {!service||!person?<div className="paper">Пока нет доступных услуг. Свяжитесь с организацией.</div>:done?<div className="paper successBox"><CalendarCheck/><h2>Вы записаны</h2>{summary}{telegramLink&&<div className="telegramInvite"><p>Хотите получать напоминания в Telegram? Это необязательно — запись уже оформлена.</p><a className="primary wide" href={telegramLink.url} target="_blank" rel="noreferrer">Подключить Telegram</a><small>Ссылка действует 15 минут. Подключение можно отменить командой /stop в боте.</small></div>}<button className="border wide" onClick={()=>{F(false);setTelegramLink(null);reset()}}>Записаться ещё</button></div>:
@@ -296,4 +298,5 @@ export function Booking({slug}:{slug:string}){
  {error&&<p role="alert">{error}</p>}
  <button className="primary wide" disabled={busy||!times?.includes(start)||(!!info.smsVerificationEnabled&&!verificationToken)}>{busy?'Сохраняем…':'Подтвердить запись'}</button>
  </fieldset></form>}{info.crmEnabled&&<ClientHistoryAccess slug={slug}/>}</div>
+ </PublicLayout>
 }
