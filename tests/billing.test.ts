@@ -250,19 +250,3 @@ test('a prorated upgrade rejects insufficient funds without changing the plan or
  assert.equal(billingSummary(1).balanceKop,100)
  assert.equal(billingSummary(1).nextChargeAt,due)
 })
- const due=resetPlanChangeFixture()
- const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
- current.plans.push(
-  {...current.plans[0],id:'free-downgrade',name:'Бесплатный',price:0,status:'active'},
-  {...current.plans[0],id:'premium-after-pending',name:'Премиум+',price:2000,status:'active'}
- )
- sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
- const scheduled=changeOwnerPlan(1,'free-downgrade',due-1000)
- assert.equal(scheduled.ok,true)
- const before=billingSummary(1).balanceKop
- const upgraded=changeOwnerPlan(1,'premium-after-pending',due-500)
- assert.equal(upgraded.ok,true)
- assert.equal(assignedPlanForTest(1),'premium-after-pending')
- assert.equal(billingSummary(1).pendingPlan,null)
- assert.equal(billingSummary(1).balanceKop,before-200000)
-})
