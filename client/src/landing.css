@@ -127,3 +127,7 @@
 /* Legal pages must not inherit the calendar workspace's global main/section flex layout. */
 .sg-legalMain{display:block;height:auto;min-height:0;flex:none;min-width:0}
 .sg-legalSection{display:block;flex:none;min-width:0}
+
+
+/* The shared public main selector is intentionally stronger than dashboard main rules. */
+.sg-publicPage>.sg-legalMain{width:min(850px,90%);margin-inline:auto}
