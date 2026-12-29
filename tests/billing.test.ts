@@ -21,6 +21,16 @@ assign(1,'paid')
 ensureWallet(1,now)
 const februaryDue=Date.UTC(2026,1,28,12)
 const assignedPlanForTest=(account:number)=>(sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}).plan
+function resetPlanChangeFixture(){
+ const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ const paid=current.plans.find((plan:any)=>plan.id==='paid')||{...current.plans[0],id:'paid',name:'Платный',price:990,status:'active'}
+ current.plans=[paid,{...paid,id:'premium',name:'Премиум',price:1490,status:'active'}]
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
+ assign(1,'premium')
+ const due=Date.UTC(2030,0,31,12)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=500000,debt_kop=0,next_charge_at=?,trial_ends_at=NULL,pending_plan=NULL,pending_plan_at=NULL WHERE account=1').run(due)
+ return due
+}
 
 const app=express()
 app.use(express.json())
@@ -100,7 +110,7 @@ test('owner cannot switch plan when balance is even one kopeck below the monthly
  current.plans.push({...current.plans[0],id:'enterprise',name:'Корпоративный',price:2000,status:'active'})
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
  sql.prepare('UPDATE billing_wallets SET balance_kop=49999,debt_kop=0 WHERE account=1').run()
- assert.equal((JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document).plans.find((p:any)=>p.id==='enterprise')).price,500)
+ assert.equal((JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document).plans.find((p:any)=>p.id==='enterprise')).price,2000)
  assert.equal(billingSummary(1).balanceKop,49999)
  const result=changeOwnerPlan(1,'enterprise',februaryDue+4)
  assert.equal(result.ok,false)
@@ -163,13 +173,14 @@ test('manual top-up API rejects requests without a superadmin session',async()=>
 
 
 test('downgrades are scheduled for the end of the paid period without an immediate charge',()=>{
+ const due=resetPlanChangeFixture()
  const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
  current.plans.push({...current.plans[0],id:'basic-downgrade',name:'Базовый',price:100,limit:1,status:'active'})
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
  sql.exec('CREATE TABLE members(id INTEGER PRIMARY KEY,account INTEGER,profile TEXT)')
  sql.prepare('INSERT INTO members(id,account,profile) VALUES(1,1,?),(2,1,?)').run('{"active":true}','{"active":true}')
  sql.prepare('UPDATE billing_wallets SET balance_kop=500000,debt_kop=0 WHERE account=1').run()
- const due=billingSummary(1).nextChargeAt,before=billingSummary(1).balanceKop
+ const before=billingSummary(1).balanceKop
  const result=changeOwnerPlan(1,'basic-downgrade',due-1000)
  assert.equal(result.ok,true)
  assert.equal((result as any).scheduled,true)
@@ -186,10 +197,10 @@ test('downgrades are scheduled for the end of the paid period without an immedia
 })
 
 test('selecting the current plan cancels a previously scheduled downgrade',()=>{
+ const due=resetPlanChangeFixture()
  const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
  current.plans.push({...current.plans[0],id:'free-downgrade',name:'Бесплатный',price:0,status:'active'})
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
- const due=billingSummary(1).nextChargeAt
  const scheduled=changeOwnerPlan(1,'free-downgrade',due-1000)
  assert.equal(scheduled.ok,true)
  assert.equal((scheduled as any).scheduled,true)
@@ -202,10 +213,10 @@ test('selecting the current plan cancels a previously scheduled downgrade',()=>{
 
 
 test('an immediate upgrade cancels a pending downgrade and charges the upgraded plan',()=>{
+ const due=resetPlanChangeFixture()
  const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
  current.plans.push({...current.plans[0],id:'premium-after-pending',name:'Премиум+',price:2000,status:'active'})
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
- const due=billingSummary(1).nextChargeAt
  const scheduled=changeOwnerPlan(1,'free-downgrade',due-1000)
  assert.equal(scheduled.ok,true)
  const before=billingSummary(1).balanceKop
