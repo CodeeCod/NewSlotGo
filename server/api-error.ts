@@ -64,3 +64,22 @@ export function sendValidationError(
 ) {
   return sendApiError(res, status, message, zodErrorDetails(error))
 }
+
+/** Convert an existing legacy JSON error object without dropping useful metadata. */
+export function sendApiErrorResponse(
+  res: Response,
+  status: number,
+  payload: Record<string, unknown>,
+) {
+  const legacyError = payload.error
+  const message = typeof legacyError === 'string'
+    ? legacyError
+    : typeof payload.message === 'string'
+      ? payload.message
+      : 'Не удалось обработать запрос.'
+  const code = typeof payload.code === 'string' ? payload.code : undefined
+  const details = Object.fromEntries(
+    Object.entries(payload).filter(([key]) => !['error', 'message', 'code'].includes(key)),
+  )
+  return sendApiError(res, status, message, Object.keys(details).length ? details : undefined, code)
+}
