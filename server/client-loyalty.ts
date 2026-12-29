@@ -1,4 +1,5 @@
 import type {Express} from 'express'
+import { sendApiError } from './api-error'
 import {z} from 'zod'
 import {sql} from './storage'
 import {hasOption} from './plans'
@@ -95,7 +96,7 @@ export function clientDiscountSnapshot(account:number,clientId:number){
 }
 export function registerClientLoyaltyRoutes(app:Express){
  app.use('/api/private/loyalty',(req,res,next)=>{
-  if(!enabled(accountOf(res))){res.status(403).send('Программа лояльности доступна при включённой CRM.');return}
+  if(!enabled(accountOf(res))){sendApiError(res,403,'Программа лояльности доступна при включённой CRM.');return}
   next()
  })
  app.get('/api/private/loyalty',(_req,res)=>{
@@ -107,7 +108,7 @@ export function registerClientLoyaltyRoutes(app:Express){
  })
  app.put('/api/private/loyalty/settings',(req,res)=>{
   const parsed=z.object({enabled:z.boolean(),pointsPerVisit:z.number().int().min(0).max(100000)}).strict().safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Проверьте настройки начисления бонусов.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте настройки начисления бонусов.');return}
   sql.prepare('INSERT INTO loyalty_settings(account,enabled,points_per_visit,updated_at) VALUES(?,?,?,?) ON CONFLICT(account) DO UPDATE SET enabled=excluded.enabled,points_per_visit=excluded.points_per_visit,updated_at=excluded.updated_at')
    .run(accountOf(res),Number(parsed.data.enabled),parsed.data.pointsPerVisit,now())
   res.json({ok:true})
@@ -115,12 +116,12 @@ export function registerClientLoyaltyRoutes(app:Express){
  app.post('/api/private/loyalty/levels',(req,res)=>{
   const account=accountOf(res)
   const parsed=z.object({name:z.string().trim().min(2).max(40),minPoints:z.number().int().min(0).max(100000000),discountPercent:z.number().int().min(0).max(100)}).strict().safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Проверьте название, порог баллов и скидку уровня.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте название, порог баллов и скидку уровня.');return}
   const p=parsed.data
   try{
    const id=Number(sql.prepare('INSERT INTO loyalty_levels(account,name,min_points,discount_percent,sort_order,created_at) VALUES(?,?,?,?,?,?)').run(account,p.name,p.minPoints,p.discountPercent,p.minPoints,now()).lastInsertRowid)
    res.status(201).json({id})
-  }catch{res.status(409).send('Уровень с таким названием уже существует.');}
+  }catch{sendApiError(res,409,'Уровень с таким названием уже существует.');}
  })
  app.get('/api/private/loyalty/clients',(req,res)=>{
   const account=accountOf(res),q=typeof req.query.q==='string'?req.query.q.trim().slice(0,80):''
@@ -135,30 +136,30 @@ export function registerClientLoyaltyRoutes(app:Express){
  })
  app.get('/api/private/loyalty/clients/:id/ledger',(req,res)=>{
   const account=accountOf(res),id=clientIdParam.safeParse(req.params.id)
-  if(!id.success||!ensureClient(account,id.data)){res.sendStatus(404);return}
+  if(!id.success||!ensureClient(account,id.data)){sendApiError(res,404,Не найдено.);return}
   const items=sql.prepare('SELECT id,delta,reason,source_type AS sourceType,source_id AS sourceId,created_at AS createdAt FROM loyalty_ledger WHERE account=? AND client_id=? ORDER BY created_at DESC,id DESC LIMIT 100').all(account,id.data)
   res.json({items})
  })
  app.post('/api/private/loyalty/clients/:id/points',(req,res)=>{
   const account=accountOf(res),id=clientIdParam.safeParse(req.params.id)
   const parsed=z.object({delta:z.number().int().min(-1000000).max(1000000).refine(v=>v!==0),reason:z.string().trim().min(3).max(160)}).strict().safeParse(req.body)
-  if(!id.success||!parsed.success){res.status(400).send('Укажите клиента, количество баллов и причину корректировки.');return}
-  if(!ensureClient(account,id.data)){res.sendStatus(404);return}
+  if(!id.success||!parsed.success){sendApiError(res,400,'Укажите клиента, количество баллов и причину корректировки.');return}
+  if(!ensureClient(account,id.data)){sendApiError(res,404,Не найдено.);return}
   const changed=sql.transaction(()=>{
    const current=wallet(account,id.data)
    if(current.balance+parsed.data.delta<0)return false
    return addLedger(account,id.data,parsed.data.delta,parsed.data.reason,'manual',null)
   }).immediate()
-  if(!changed){res.status(409).send('Недостаточно бонусных баллов.');return}
+  if(!changed){sendApiError(res,409,'Недостаточно бонусных баллов.');return}
   res.json(wallet(account,id.data))
  })
  app.put('/api/private/loyalty/clients/:id/discount',(req,res)=>{
   const account=accountOf(res),id=clientIdParam.safeParse(req.params.id)
   const parsed=z.object({discountPercent:z.number().int().min(0).max(100),startsAt:z.number().int().positive().nullable().optional(),expiresAt:z.number().int().positive().nullable().optional(),note:z.string().trim().max(160).default('')}).strict().safeParse(req.body)
-  if(!id.success||!parsed.success){res.status(400).send('Проверьте персональную скидку.');return}
-  if(!ensureClient(account,id.data)){res.sendStatus(404);return}
+  if(!id.success||!parsed.success){sendApiError(res,400,'Проверьте персональную скидку.');return}
+  if(!ensureClient(account,id.data)){sendApiError(res,404,Не найдено.);return}
   const p=parsed.data
-  if(p.startsAt&&p.expiresAt&&p.expiresAt<=p.startsAt){res.status(400).send('Дата окончания должна быть позже даты начала.');return}
+  if(p.startsAt&&p.expiresAt&&p.expiresAt<=p.startsAt){sendApiError(res,400,'Дата окончания должна быть позже даты начала.');return}
   if(p.discountPercent===0)sql.prepare('DELETE FROM loyalty_discounts WHERE account=? AND client_id=?').run(account,id.data)
   else sql.prepare('INSERT INTO loyalty_discounts(account,client_id,discount_percent,starts_at,expires_at,note,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(account,client_id) DO UPDATE SET discount_percent=excluded.discount_percent,starts_at=excluded.starts_at,expires_at=excluded.expires_at,note=excluded.note,updated_at=excluded.updated_at')
    .run(account,id.data,p.discountPercent,p.startsAt??null,p.expiresAt??null,p.note,now())
@@ -174,20 +175,20 @@ export function registerClientLoyaltyRoutes(app:Express){
  app.post('/api/private/loyalty/promos',(req,res)=>{
   const account=accountOf(res)
   const parsed=z.object({code:z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_-]+$/),kind:z.enum(['percent','fixed']),value:z.number().int().min(1).max(1000000),maxUses:z.number().int().positive().max(1000000).nullable().optional(),startsAt:z.number().int().positive().nullable().optional(),expiresAt:z.number().int().positive().nullable().optional(),active:z.boolean().default(true)}).strict().safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Проверьте промокод и его условия.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте промокод и его условия.');return}
   const p=parsed.data
-  if(p.kind==='percent'&&p.value>100){res.status(400).send('Процент скидки не может превышать 100%.');return}
-  if(p.startsAt&&p.expiresAt&&p.expiresAt<=p.startsAt){res.status(400).send('Дата окончания должна быть позже даты начала.');return}
+  if(p.kind==='percent'&&p.value>100){sendApiError(res,400,'Процент скидки не может превышать 100%.');return}
+  if(p.startsAt&&p.expiresAt&&p.expiresAt<=p.startsAt){sendApiError(res,400,'Дата окончания должна быть позже даты начала.');return}
   try{
    const id=Number(sql.prepare('INSERT INTO loyalty_promos(account,code,kind,value,max_uses,starts_at,expires_at,active,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run(account,p.code.toUpperCase(),p.kind,p.value,p.maxUses??null,p.startsAt??null,p.expiresAt??null,Number(p.active),now()).lastInsertRowid)
    res.status(201).json({id})
-  }catch{res.status(409).send('Промокод с таким кодом уже существует.');}
+  }catch{sendApiError(res,409,'Промокод с таким кодом уже существует.');}
  })
  app.patch('/api/private/loyalty/promos/:id',(req,res)=>{
   const account=accountOf(res),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0||typeof req.body?.active!=='boolean'){res.status(400).send('Укажите состояние промокода.');return}
+  if(!Number.isSafeInteger(id)||id<=0||typeof req.body?.active!=='boolean'){sendApiError(res,400,'Укажите состояние промокода.');return}
   const result=sql.prepare('UPDATE loyalty_promos SET active=? WHERE account=? AND id=?').run(Number(req.body.active),account,id)
-  if(!result.changes){res.sendStatus(404);return}
+  if(!result.changes){sendApiError(res,404,Не найдено.);return}
   res.json({ok:true})
  })
  app.get('/api/private/loyalty/entitlements',(req,res)=>{
@@ -200,20 +201,20 @@ export function registerClientLoyaltyRoutes(app:Express){
  app.post('/api/private/loyalty/entitlements',(req,res)=>{
   const account=accountOf(res)
   const parsed=z.object({clientId:z.number().int().positive(),type:z.enum(['subscription','certificate']),title:z.string().trim().min(2).max(80),code:z.string().trim().min(4).max(32).regex(/^[A-Za-z0-9_-]+$/),discountPercent:z.number().int().min(0).max(100).default(0),totalUses:z.number().int().positive().max(10000).nullable().optional(),expiresAt:z.number().int().positive().nullable().optional()}).strict().safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Проверьте данные абонемента или сертификата.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте данные абонемента или сертификата.');return}
   const p=parsed.data
-  if(!ensureClient(account,p.clientId)){res.sendStatus(404);return}
-  if(p.type==='subscription'&&!p.totalUses){res.status(400).send('Для абонемента укажите количество посещений.');return}
-  if(p.type==='certificate'&&!p.totalUses&&p.discountPercent===0){res.status(400).send('Для сертификата укажите скидку или количество посещений.');return}
+  if(!ensureClient(account,p.clientId)){sendApiError(res,404,Не найдено.);return}
+  if(p.type==='subscription'&&!p.totalUses){sendApiError(res,400,'Для абонемента укажите количество посещений.');return}
+  if(p.type==='certificate'&&!p.totalUses&&p.discountPercent===0){sendApiError(res,400,'Для сертификата укажите скидку или количество посещений.');return}
   try{
    const id=Number(sql.prepare('INSERT INTO loyalty_entitlements(account,client_id,type,title,code,discount_percent,total_uses,remaining_uses,expires_at,status,issued_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
     .run(account,p.clientId,p.type,p.title,p.code.toUpperCase(),p.discountPercent,p.totalUses??null,p.totalUses??null,p.expiresAt??null,'active',now()).lastInsertRowid)
    res.status(201).json({id})
-  }catch{res.status(409).send('Код уже используется в этой организации.');}
+  }catch{sendApiError(res,409,'Код уже используется в этой организации.');}
  })
  app.post('/api/private/loyalty/entitlements/:id/redeem',(req,res)=>{
   const account=accountOf(res),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0){res.status(400).send('Некорректный сертификат или абонемент.');return}
+  if(!Number.isSafeInteger(id)||id<=0){sendApiError(res,400,'Некорректный сертификат или абонемент.');return}
   const result=sql.transaction(()=>{
    const row=sql.prepare('SELECT remaining_uses AS remainingUses,expires_at AS expiresAt,status FROM loyalty_entitlements WHERE account=? AND id=?').get(account,id) as any
    if(!row)return {status:404}
@@ -227,29 +228,29 @@ export function registerClientLoyaltyRoutes(app:Express){
  })
  app.post('/api/book/:slug/loyalty/quote',(req,res)=>{
   const org=res.locals.org as {id:number}|undefined
-  if(!org){res.sendStatus(404);return}
+  if(!org){sendApiError(res,404,Не найдено.);return}
   const parsed=z.object({phone:z.string().min(1).max(30)}).strict().safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Укажите телефон клиента.');return}
+  if(!parsed.success){sendApiError(res,400,'Укажите телефон клиента.');return}
   if(!programEnabled(org.id)){res.json({discount:null});return}
   const phone=normalizePhone(parsed.data.phone)
-  if(!phone){res.status(400).send('Укажите корректный телефон клиента.');return}
+  if(!phone){sendApiError(res,400,'Укажите корректный телефон клиента.');return}
   const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(org.id,phone) as {id:number}|undefined
   res.json({discount:client?clientDiscountSnapshot(org.id,client.id):null})
  })
  app.post('/api/book/:slug/promo/validate',(req,res)=>{
   const org=res.locals.org as {id:number}|undefined
-  if(!org){res.sendStatus(404);return}
+  if(!org){sendApiError(res,404,Не найдено.);return}
   const parsed=z.object({code:z.string().trim().min(3).max(32),phone:z.string().max(30).optional()}).strict().safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Проверьте промокод.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте промокод.');return}
   const account=org.id,code=parsed.data.code.toUpperCase(),phone=parsed.data.phone?normalizePhone(parsed.data.phone):null
-  if(!programEnabled(account)){res.status(404).send('Программа лояльности отключена.');return}
+  if(!programEnabled(account)){sendApiError(res,404,'Программа лояльности отключена.');return}
   const promo=sql.prepare('SELECT id,kind,value,max_uses AS maxUses,starts_at AS startsAt,expires_at AS expiresAt FROM loyalty_promos WHERE account=? AND code=? COLLATE NOCASE AND active=1').get(account,code) as any
-  if(!promo||(promo.startsAt&&promo.startsAt>now())||(promo.expiresAt&&promo.expiresAt<=now())){res.status(404).send('Промокод не найден или срок его действия истёк.');return}
+  if(!promo||(promo.startsAt&&promo.startsAt>now())||(promo.expiresAt&&promo.expiresAt<=now())){sendApiError(res,404,'Промокод не найден или срок его действия истёк.');return}
   const used=sql.prepare('SELECT COUNT(*) AS count FROM loyalty_promo_redemptions WHERE account=? AND promo_id=?').get(account,promo.id) as {count:number}
-  if(promo.maxUses!==null&&used.count>=promo.maxUses){res.status(409).send('Лимит использований промокода исчерпан.');return}
+  if(promo.maxUses!==null&&used.count>=promo.maxUses){sendApiError(res,409,'Лимит использований промокода исчерпан.');return}
   if(phone){
    const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(account,phone) as {id:number}|undefined
-   if(client&&sql.prepare('SELECT 1 FROM loyalty_promo_redemptions WHERE account=? AND promo_id=? AND client_id=?').get(account,promo.id,client.id)){res.status(409).send('Этот промокод уже использован клиентом.');return}
+   if(client&&sql.prepare('SELECT 1 FROM loyalty_promo_redemptions WHERE account=? AND promo_id=? AND client_id=?').get(account,promo.id,client.id)){sendApiError(res,409,'Этот промокод уже использован клиентом.');return}
   }
   res.json({valid:true,code,kind:promo.kind,value:promo.value})
  })
