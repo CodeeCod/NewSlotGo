@@ -208,7 +208,7 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   const action=target.price>current.price?'upgraded':'applied'
   sql.prepare("INSERT INTO billing_plan_history(account,from_plan,to_plan,action,effective_at,created_at) VALUES(?,?,?,?,?,?)")
    .run(account,current.id,target.id,action,now,now)
-  return {ok:true as const,plan:target,prorationKop:inTrial?0:deltaKop,creditedKop:!inTrial&&deltaKop<0?-deltaKop:0,chargedKop:!inTrial&&deltaKop>0?deltaKop:0,billing:billingSummary(account,now)}
+  return {ok:true as const,fromPlan:current,plan:target,prorationKop:inTrial?0:deltaKop,creditedKop:!inTrial&&deltaKop<0?-deltaKop:0,chargedKop:!inTrial&&deltaKop>0?deltaKop:0,billing:billingSummary(account,now)}
  }).immediate()
 }
 const topupSchema=z.object({account:z.number().int().positive(),amount:z.number().finite().min(0.01).max(10000000)})
