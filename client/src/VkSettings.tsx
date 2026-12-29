@@ -3,16 +3,17 @@ import {API_BASE} from './lib/queryClient'
 type VkSettingsState={configured:boolean;enabled:boolean;groupId:string;linked:boolean;notifyCreated:boolean;notifyChanged:boolean;notifyCancelled:boolean;callbackUrl:string;confirmationCode:string;callbackSecret:string}
 async function api(token:string,body?:unknown){
  const response=await fetch(API_BASE+'/api/private/vk',{method:body===undefined?'GET':'POST',headers:{...(token?{'X-Slot':token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)})
- if(!response.ok){const raw=await response.text();let message=raw;try{const value=JSON.parse(raw);message=value.error?.message||value.error||value.message||raw}catch{};throw new Error(message)}
+ if(!response.ok){const raw=await response.text();let message=raw;try{const value=JSON.parse(raw);message=value.error?.message||value.error||value.message||raw}catch{};throw Object.assign(new Error(message),{status:response.status})}
  return response.json()
 }
 export function VkSettings({token}:{token:string}){
- const [settings,setSettings]=useState<VkSettingsState|null>(null),[accessToken,setAccessToken]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState(''),[linkCode,setLinkCode]=useState('')
- useEffect(()=>{let active=true;api(token).then(value=>{if(active)setSettings(value)}).catch(e=>{if(active)setError(e.message||'Не удалось загрузить настройки VK.')});return()=>{active=false}},[token])
+ const [settings,setSettings]=useState<VkSettingsState|null>(null),[accessToken,setAccessToken]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState(''),[linkCode,setLinkCode]=useState(''),[unavailable,setUnavailable]=useState(false)
+ useEffect(()=>{let active=true;const load=()=>api(token).then(value=>{if(active){setSettings(value);setUnavailable(false);setError('')}}).catch(e=>{if(active&&e.status===403){setUnavailable(true);setSettings(null)}else if(active)setError(e.message||'Не удалось загрузить настройки VK.')});load();const timer=window.setInterval(load,30000);window.addEventListener('focus',load);return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',load)}},[token])
  async function run(action:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await action()}catch(e:any){setError(e.message||'Не удалось выполнить операцию.')}finally{setBusy(false)}}
  async function save(event:FormEvent){event.preventDefault();if(!settings)return;await run(async()=>{const value=await api(token,{groupId:settings.groupId,accessToken,enabled:settings.enabled,notifyCreated:settings.notifyCreated,notifyChanged:settings.notifyChanged,notifyCancelled:settings.notifyCancelled});setSettings(value);setAccessToken('');setNotice('Настройки VK сохранены.')})}
  async function connect(){await run(async()=>{const response=await fetch(API_BASE+'/api/private/vk/link',{method:'POST',headers:{'X-Slot':token,'Content-Type':'application/json'},body:'{}'});const value=await response.json();if(!response.ok)throw new Error(value.error?.message||'Не удалось создать код привязки.');setLinkCode(value.code);setNotice('Отправьте этот код сообщению вашего сообщества VK.')})}
  async function verify(){await run(async()=>{const response=await fetch(API_BASE+'/api/private/vk/test',{method:'POST',headers:{'X-Slot':token,'Content-Type':'application/json'},body:'{}'});const value=await response.json();if(!response.ok)throw new Error(value.error?.message||'VK не подтвердил подключение.');setNotice('Сообщество VK подключено: '+(value.name||value.groupId))})}
+ if(unavailable)return null
  if(!settings)return <article className="settingsCard"><h2>Уведомления через VK</h2><p>{error||'Загрузка настроек…'}</p></article>
  const callbackUrl=window.location.origin+settings.callbackUrl
  return <article className="settingsCard">
