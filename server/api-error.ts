@@ -76,10 +76,12 @@ export function sendApiErrorResponse(
     ? legacyError
     : typeof payload.message === 'string'
       ? payload.message
-      : 'Не удалось обработать запрос.'
+      : typeof payload.reason === 'string'
+        ? payload.reason
+        : 'Не удалось обработать запрос.'
   const code = typeof payload.code === 'string' ? payload.code : undefined
   const details = Object.fromEntries(
-    Object.entries(payload).filter(([key]) => !['error', 'message', 'code'].includes(key)),
+    Object.entries(payload).filter(([key]) => !['error', 'message', 'reason', 'code'].includes(key)),
   )
   return sendApiError(res, status, message, Object.keys(details).length ? details : undefined, code)
 }
