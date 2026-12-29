@@ -431,22 +431,19 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!parsed.success){sendApiError(res,400,'Выберите доступный тариф.');return}
   const result=changeOwnerPlan(res.locals.id,parsed.data.plan)
   if(!result.ok){
-   if(result.reason==='insufficient_funds'&&'requiredKop' in result){sendApiError(res,409,'Недостаточно средств на балансе для оплаты тарифа.',{requiredKop:result.requiredKop,balanceKop:result.balanceKop},'INSUFFICIENT_BALANCE');return}
+   if(result.reason==='insufficient_funds'&&'requiredKop' in result){sendApiError(res,409,'Недостаточно средств на балансе для пропорционального перерасчёта.',{requiredKop:result.requiredKop,balanceKop:result.balanceKop},'INSUFFICIENT_BALANCE');return}
    if(result.reason==='same_plan'){sendApiError(res,409,'Этот тариф уже подключён.');return}
    if(result.reason==='employee_limit'&&'activeEmployees' in result){sendApiError(res,409,'Нельзя перейти на этот тариф: активно сотрудников '+result.activeEmployees+', лимит нового тарифа — '+result.limit+'. Сначала отправьте лишних сотрудников в архив.');return}
    if(result.reason==='branch_limit'&&'activeBranches' in result){sendApiError(res,409,'Нельзя перейти на этот тариф: активно филиалов '+result.activeBranches+', лимит нового тарифа — '+result.branchLimit+'. Сначала отправьте лишние филиалы в архив.');return}
+   if(result.reason==='period_expired'){sendApiError(res,409,'Расчётный период уже завершён. Обновите страницу после выполнения очередного списания.');return}
    if(result.reason==='not_found'){sendApiError(res,404,'Не найдено.');return}
    sendApiError(res,400,'Выбранный тариф недоступен.');return
   }
-  if('scheduled' in result&&result.scheduled){
-   audit('Запланировано понижение тарифа','№ '+res.locals.id+' · '+result.plan.name+' → '+result.pendingPlan.name+' · с '+new Date(result.billing.nextChargeAt).toISOString())
-  }else if('cancelled' in result&&result.cancelled){
-   audit('Отменено понижение тарифа','№ '+res.locals.id+' · сохранён тариф '+result.plan.name)
-  }else{
-   audit('Владелец повысил тариф','№ '+res.locals.id+' · '+result.plan.name+' · списано '+result.plan.price+' ₽')
-  }
-  res.json({plan:assignedPlan(res.locals.id),billing:result.billing})
+  const charged=(result.chargedKop/100).toFixed(2),credited=(result.creditedKop/100).toFixed(2)
+  audit('Владелец изменил тариф','№ '+res.locals.id+' · '+result.fromPlan.name+' → '+result.plan.name+' · доплата '+charged+' ₽ · кредит '+credited+' ₽')
+  res.json({plan:assignedPlan(res.locals.id),billing:result.billing,prorationKop:result.prorationKop,chargedKop:result.chargedKop,creditedKop:result.creditedKop})
  })
+
  app.get('/api/private/me',(_,res)=>{
  const id=res.locals.id
  const owner=sql.prepare('SELECT email,owner,company,biz,yandex_login,yandex_first_name,yandex_last_name,yandex_sex,yandex_phone,yandex_avatar,yandex_email FROM owners WHERE id=?').get(id) as any
