@@ -1,6 +1,7 @@
 import {useState} from 'react'
 import {ArrowRight,CalendarCheck2,Check,CirclePlay,Users,Link2,ChevronLeft,ChevronRight,Plus,Scissors,CarFront} from 'lucide-react'
-import {Brand,site} from './Site'
+import {site} from './Site'
+import {PublicLayout,PublicHeader,PublicFooter} from './PublicLayout'
 import {Owner} from './Owner'
 import type {Account} from '@shared/team'
 import './landing.css'
@@ -36,9 +37,15 @@ export function Landing({enter,demo}:{enter:(a:Account)=>void,demo:()=>void}){
  if(login)return <Owner {...auth} login/>
  function jump(id:string){document.getElementById(id)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}
  const start=()=>jump('signup')
- return <div className="sg">
- <div className="sg-top"><Brand/><div className="sg-links"><button onClick={()=>jump('features')}>Возможности</button><button onClick={()=>jump('plans')}>Тарифы</button><a href="/help">Руководство</a></div>
- <button onClick={()=>{open(true);window.scrollTo(0,0)}}>Войти</button>{site.registration&&<button className="sg-action" onClick={start}>Регистрация</button>}</div>
+ return <PublicLayout className="sg" header={<PublicHeader className="sg-top" navClassName="sg-links" links={[
+  {label:'Возможности',onClick:()=>jump('features')},
+  {label:'Тарифы',onClick:()=>jump('plans')},
+  {label:'Руководство',href:'/help'}
+ ]} actions={<><button onClick={()=>{open(true);window.scrollTo(0,0)}}>Войти</button>{site.registration&&<button className="sg-action" onClick={start}>Регистрация</button>}</>}/>} footer={<PublicFooter className="sg-bottom" links={[
+  {label:'Руководство пользователя',href:'/help'},
+  {label:'Пользовательское соглашение',href:'/terms'},
+  {label:'Политика конфиденциальности',href:'/privacy'}
+ ]} trailing={<button onClick={()=>window.scrollTo(0,0)}>Наверх ↑</button>}/>}>
  <div className="sg-hero">
  <h1>Онлайн-запись<br/><em>для вашего бизнеса</em></h1>
  <p>Клиенты записываются в удобное время, а вы управляете расписанием, услугами и командой в одном календаре.</p>
@@ -60,6 +67,5 @@ export function Landing({enter,demo}:{enter:(a:Account)=>void,demo:()=>void}){
  <h2>{site.registration?'Регистрация организации':'Кабинет владельца'}</h2>
  <p>{site.registration?'Филиалы, отчёты и кабинеты сотрудников доступны на всех тарифах прототипа. После регистрации добавьте сотрудников и настройте расписание. В прототипе оплата не взимается.':'Войдите в свой аккаунт, чтобы управлять записями.'}</p></div>
  <Owner {...auth} embedded plan={plan} choose={choose}/></div>
- <div className="sg-bottom"><Brand/><a href="/help">Руководство пользователя</a><a href="/terms">Пользовательское соглашение</a><button onClick={()=>window.scrollTo(0,0)}>Наверх ↑</button></div>
- </div>
+ </PublicLayout>
 }
