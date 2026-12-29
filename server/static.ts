@@ -39,7 +39,7 @@ export function renderNotFoundDocument(html:string):string {
     .slotgo-not-found{min-height:100vh;box-sizing:border-box;display:flex;flex-direction:column;padding:28px max(24px,calc((100vw - 1120px)/2));font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#24233a;background:#fff}
     .slotgo-not-found__brand{display:inline-flex;align-items:center;gap:9px;width:max-content;color:#24233a;text-decoration:none;font-size:24px;font-weight:750;letter-spacing:-1px}.slotgo-not-found__brand-word{display:inline;white-space:nowrap}
     .slotgo-not-found__brand img{width:30px;height:30px}
-    .slotgo-not-found__brand span{color:#5948e9}
+    .slotgo-not-found__brand-word{color:#24233a}\n    .slotgo-not-found__brand-word span{color:#5948e9}
     .slotgo-not-found__content{width:min(100%,560px);margin:auto;text-align:center;padding:64px 0}
     .slotgo-not-found__code{margin:0;color:#5948e9;font-size:clamp(76px,16vw,132px);font-weight:800;line-height:1;letter-spacing:-.07em}
     .slotgo-not-found h1{margin:22px 0 12px;font-size:clamp(28px,5vw,40px);letter-spacing:-.04em}
