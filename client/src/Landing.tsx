@@ -44,7 +44,6 @@ export function Landing({enter,demo}:{enter:(a:Account)=>void,demo:()=>void}){
  ]} actions={<><button onClick={()=>{open(true);window.scrollTo(0,0)}}>Войти</button>{site.registration&&<button className="sg-action" onClick={start}>Регистрация</button>}</>}/>} footer={<PublicFooter className="sg-bottom" links={[
   {label:'Руководство пользователя',href:'/help'},
   {label:'Пользовательское соглашение',href:'/terms'},
-  {label:'Политика конфиденциальности',href:'/privacy'}
  ]} trailing={<button onClick={()=>window.scrollTo(0,0)}>Наверх ↑</button>}/>}>
  <div className="sg-hero">
  <h1>Онлайн-запись<br/><em>для вашего бизнеса</em></h1>
