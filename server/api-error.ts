@@ -26,10 +26,10 @@ export function apiErrorCode(status: number): string {
   return STATUS_CODES[status] || (status >= 500 ? 'SERVER_ERROR' : 'REQUEST_ERROR')
 }
 
-export function apiErrorBody(status: number, message: string, details?: ApiErrorDetails) {
+export function apiErrorBody(status: number, message: string, details?: ApiErrorDetails, code = apiErrorCode(status)) {
   return {
     error: {
-      code: apiErrorCode(status),
+      code,
       message,
       ...(details && Object.keys(details).length ? { details } : {}),
     },
@@ -41,8 +41,9 @@ export function sendApiError(
   status: number,
   message: string,
   details?: ApiErrorDetails,
+  code?: string,
 ) {
-  return res.status(status).json(apiErrorBody(status, message, details))
+  return res.status(status).json(apiErrorBody(status, message, details, code))
 }
 
 export function zodErrorDetails(error: ZodError): ApiErrorDetails {
