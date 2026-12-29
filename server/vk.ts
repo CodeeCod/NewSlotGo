@@ -32,6 +32,9 @@ export function createVkService(
       message TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, attempts INTEGER NOT NULL DEFAULT 0,
       next_attempt INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS vk_notification_dedupe(
+      dedupe_key TEXT PRIMARY KEY, created_at INTEGER NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS vk_notification_outbox_due ON vk_notification_outbox(next_attempt,id);
   `)
   function row(account:number):any { return db.prepare('SELECT * FROM vk_community_settings WHERE account=?').get(account) }
@@ -105,8 +108,15 @@ export function createVkService(
     if(!allowed) return
     const message=messageFor(account,appointment,event)
     const fingerprint=hash([event,appointment.id,appointment.day,appointment.start,appointment.service,appointment.staff].join(':')).slice(0,24)
-    db.prepare('INSERT OR IGNORE INTO vk_notification_outbox(account,peer_id,message,dedupe_key,created_at) VALUES(?,?,?,?,?)')
-      .run(account,current.linked_user_id,message,'vk:'+account+':'+appointment.id+':'+fingerprint,Date.now())
+    const dedupeKey='vk:'+account+':'+appointment.id+':'+fingerprint
+    const now=Date.now()
+    db.transaction(()=>{
+      db.prepare('DELETE FROM vk_notification_dedupe WHERE created_at<?').run(now-30*24*60*60_000)
+      const claimed=db.prepare('INSERT OR IGNORE INTO vk_notification_dedupe(dedupe_key,created_at) VALUES(?,?)').run(dedupeKey,now)
+      if(!claimed.changes)return
+      db.prepare('INSERT INTO vk_notification_outbox(account,peer_id,message,dedupe_key,created_at) VALUES(?,?,?,?,?)')
+        .run(account,current.linked_user_id,message,dedupeKey,now)
+    }).immediate()
     void drain()
   }
   async function sendMessage(account:number,peerId:string,message:string,randomId:number) {
