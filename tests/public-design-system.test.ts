@@ -17,6 +17,8 @@ test('public design tokens and layout rules are responsive and namespaced',()=>{
  assert.ok(css.includes('--sg-public-violet:#5948e9'))
  assert.ok(css.includes('.sg-publicPage{'))
  assert.ok(css.includes('.sg-publicPage>.sg-publicMain{'))
+ const landingCss=read('../client/src/landing.css')
+ assert.ok(landingCss.includes('.sg-publicPage>.sg-legalMain{width:min(850px,90%)'))
  assert.ok(css.includes('@media(max-width:760px)'))
  assert.ok(css.includes('@media(max-width:380px)'))
  assert.ok(css.includes('@media(prefers-reduced-motion:reduce)'))
