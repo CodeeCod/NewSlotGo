@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption, isOptionGloballyEnabled } from './plans'
 import { sendApiError } from './api-error'
+import { publicSite } from './config'
 
 type Appointment = { id:number; day:string; start:number; service:number; staff:number; name:string; biz?:number; branch?:number }
 type VkFetch = typeof fetch
@@ -27,6 +28,8 @@ export function createVkService(
       notify_cancelled INTEGER NOT NULL DEFAULT 1, link_code_hash TEXT, link_expires INTEGER,
       updated_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS vk_client_sessions(peer_id TEXT PRIMARY KEY,account INTEGER NOT NULL,slug TEXT NOT NULL,step TEXT NOT NULL,data TEXT NOT NULL,options TEXT NOT NULL,expires_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS vk_client_sessions_expiry ON vk_client_sessions(expires_at);
     CREATE TABLE IF NOT EXISTS vk_notification_outbox(
       id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, peer_id TEXT NOT NULL,
       message TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, attempts INTEGER NOT NULL DEFAULT 0,
@@ -119,10 +122,10 @@ export function createVkService(
     }).immediate()
     void drain()
   }
-  async function sendMessage(account:number,peerId:string,message:string,randomId:number) {
+  async function sendMessage(account:number,peerId:string,message:string,randomId:number,keyboard?:string) {
     const current=row(account)
     if(!current||!current.enabled||!globallyEnabled()||!featureEnabled(account)) throw new Error('VK integration is currently unavailable')
-    const params=new URLSearchParams({access_token:decryptPlatformSecret(current.access_token_encrypted),v:'5.199',peer_id:peerId,random_id:String(randomId),message})
+    const params=new URLSearchParams({access_token:decryptPlatformSecret(current.access_token_encrypted),v:'5.199',peer_id:peerId,random_id:String(randomId),message,...(keyboard?{keyboard}:{})})
     const response=await fetcher('https://api.vk.com/method/messages.send',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:params.toString()})
     const body=await response.json() as any
     if(!response.ok||body.error||typeof body.response!=='number') throw new Error(body.error?.error_msg||'VK messages.send failed')
@@ -155,6 +158,143 @@ export function createVkService(
   }
   async function drain() { for(let i=0;i<50;i++){const result=await processPending();if(result!=='sent'&&result!=='expired')break} }
   function start(intervalMs=5_000) {const timer=setInterval(()=>{void drain()},intervalMs);timer.unref();return timer}
+  type ClientSession={peer_id:string;account:number;slug:string;step:string;data:string;options:string;expires_at:number}
+  function getClientSession(peer:string){return db.prepare('SELECT * FROM vk_client_sessions WHERE peer_id=? AND expires_at>?').get(peer,Date.now()) as ClientSession|undefined}
+  function putClientSession(peer:string,account:number,slug:string,step:string,data:any,options:any[]=[]){
+    db.prepare('INSERT INTO vk_client_sessions VALUES(?,?,?,?,?,?,?) ON CONFLICT(peer_id) DO UPDATE SET account=excluded.account,slug=excluded.slug,step=excluded.step,data=excluded.data,options=excluded.options,expires_at=excluded.expires_at')
+      .run(peer,account,slug,step,JSON.stringify(data),JSON.stringify(options),Date.now()+30*60_000)
+  }
+  function dropClientSession(peer:string){db.prepare('DELETE FROM vk_client_sessions WHERE peer_id=?').run(peer)}
+  function keyboard(options:any[]){
+    if(!options.length)return undefined
+    const buttons=[]
+    for(let i=0;i<options.length;i+=4)buttons.push(options.slice(i,i+4).map((o:any,j:number)=>({action:{type:'text',label:(i+j+1)+'. '+String(o.label).slice(0,35),payload:JSON.stringify({slotgo:'choose',index:i+j})},color:'primary'})))
+    return JSON.stringify({one_time:true,buttons})
+  }
+  async function sendClient(account:number,peer:string,message:string,options:any[]=[]){
+    await sendMessage(account,peer,message,Number(randomBytes(4).readUInt32BE(0)%2147483647),keyboard(options))
+  }
+  async function publicRequest(path:string,method='GET',body?:any,key?:string){
+    if(!publicSite.url)throw new Error('Адрес онлайн-записи не настроен.')
+    const headers:Record<string,string>={'Accept':'application/json'}
+    if(body!==undefined)headers['Content-Type']='application/json'
+    if(key)headers['Idempotency-Key']=key
+    const response=await fetcher(new URL(path,publicSite.url).toString(),{method,headers,body:body===undefined?undefined:JSON.stringify(body)})
+    const raw=await response.text();let result:any={}
+    try{result=raw?JSON.parse(raw):{}}catch{result={error:raw}}
+    if(!response.ok)throw new Error(result.error||result.message||'Запрос не выполнен.')
+    return result
+  }
+  function choiceIndex(message:any,options:any[]){
+    let payload=message?.payload
+    if(typeof payload==='string'){try{payload=JSON.parse(payload)}catch{payload=null}}
+    const n=payload?.slotgo==='choose'?Number(payload.index):Number(String(message?.text||'').trim())-1
+    return Number.isInteger(n)&&n>=0&&n<options.length?n:-1
+  }
+  async function startBooking(account:number,peer:string,slug:string){
+    const page=db.prepare('SELECT p.slug FROM booking_pages p WHERE p.account=? AND p.slug=? AND p.enabled=1 UNION ALL SELECT p.slug FROM booking_page_aliases a JOIN booking_pages p ON p.account=a.account WHERE p.account=? AND a.slug=? AND p.enabled=1 LIMIT 1').get(account,slug,account,slug) as {slug:string}|undefined
+    if(!page){await sendClient(account,peer,'Страница записи не найдена. Проверьте адрес организации.');return}
+    const info=await publicRequest('/api/book/'+encodeURIComponent(page.slug))
+    const branches=info.branches||[],services=info.services||[]
+    if(!services.length){await sendClient(account,peer,'Сейчас нет доступных услуг.');return}
+    const data:any={company:info.company,branches,services,smsVerificationEnabled:!!info.smsVerificationEnabled}
+    if(branches.length>1){
+      const opts=branches.map((b:any)=>({id:b.id,label:b.name}))
+      putClientSession(peer,account,page.slug,'branch',data,opts)
+      await sendClient(account,peer,'Выберите филиал:',opts);return
+    }
+    data.branch=branches.length?branches[0].id:0
+    await showServices(account,peer,page.slug,data)
+  }
+  async function showServices(account:number,peer:string,slug:string,data:any){
+    const services=(data.services||[]).filter((s:any)=>s.people?.some((p:any)=>Number(p.branch||0)===Number(data.branch||0)))
+    const opts=services.map((s:any)=>({id:s.id,label:s.name+' · '+s.price+' ₽'}))
+    if(!opts.length){await sendClient(account,peer,'В этом филиале нет доступных услуг.');dropClientSession(peer);return}
+    putClientSession(peer,account,slug,'service',data,opts)
+    await sendClient(account,peer,'Выберите услугу:',opts)
+  }
+  async function showStaff(session:ClientSession,peer:string,data:any){
+    const service=data.services.find((s:any)=>Number(s.id)===Number(data.service))
+    const opts=(service?.people||[]).filter((p:any)=>Number(p.branch||0)===Number(data.branch||0)).map((p:any)=>({id:p.id,label:p.name}))
+    if(!opts.length){await sendClient(session.account,peer,'Нет доступных специалистов.');dropClientSession(peer);return}
+    if(opts.length===1){data.staff=opts[0].id;await showDays(session.account,peer,session.slug,data);return}
+    putClientSession(peer,session.account,session.slug,'staff',data,opts)
+    await sendClient(session.account,peer,'Выберите специалиста:',opts)
+  }
+  async function showDays(account:number,peer:string,slug:string,data:any){
+    const opts=[];const now=new Date()
+    for(let i=1;i<=10;i++){const d=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()+i)).toISOString().slice(0,10);opts.push({id:d,label:d})}
+    putClientSession(peer,account,slug,'day',data,opts)
+    await sendClient(account,peer,'Выберите дату:',opts)
+  }
+  async function showTimes(session:ClientSession,peer:string,data:any){
+    const path='/api/book/'+encodeURIComponent(session.slug)+'/times?day='+encodeURIComponent(data.day)+'&staff='+data.staff+'&service='+data.service
+    const times=await publicRequest(path)
+    if(!times.length){await sendClient(session.account,peer,'На эту дату нет свободного времени. Выберите другую дату.');await showDays(session.account,peer,session.slug,data);return}
+    const opts=times.map((t:number)=>({id:t,label:String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')}))
+    putClientSession(peer,session.account,session.slug,'time',data,opts)
+    await sendClient(session.account,peer,'Выберите свободное время:',opts)
+  }
+  async function finishBooking(session:ClientSession,peer:string,data:any){
+    const service=data.services.find((s:any)=>Number(s.id)===Number(data.service))
+    const staff=service?.people?.find((p:any)=>Number(p.id)===Number(data.staff))
+    const result=await publicRequest('/api/book/'+encodeURIComponent(session.slug),'POST',{
+      name:data.name,phone:data.phone,email:'',emailConsent:false,branch:Number(data.branch||0),
+      service:Number(data.service),staff:Number(data.staff),day:data.day,start:Number(data.start),
+      ...(data.verificationToken?{verificationToken:data.verificationToken}:{})
+    },'vk-'+randomBytes(18).toString('hex'))
+    dropClientSession(peer)
+    await sendClient(session.account,peer,'Запись успешно создана!\nОрганизация: '+data.company+'\nНомер: №'+result.id+
+      '\nУслуга: '+service.name+'\nСпециалист: '+staff.name+'\nДата: '+data.day+' в '+
+      String(Math.floor(data.start/60)).padStart(2,'0')+':'+String(data.start%60).padStart(2,'0')+
+      '\n\nДля переноса или отмены обратитесь в организацию.')
+  }
+  async function handleClientMessage(account:number,peer:string,message:any){
+    const text=String(message?.text||'').trim()
+    const command=text.match(/^(?:\/book|запись)\s+([a-z0-9-]{3,40})$/i)
+    if(command){await startBooking(account,peer,command[1].toLowerCase());return}
+    const session=getClientSession(peer)
+    if(!session||session.account!==account){
+      if(/^(?:\/start|начать|запись)$/i.test(text))await sendClient(account,peer,'Для записи отправьте адрес страницы SlotGo:\nзапись salon-name')
+      else if(text)await sendClient(account,peer,'Чтобы начать запись, отправьте: запись ВАШ_АДРЕС')
+      return
+    }
+    const data=JSON.parse(session.data),options=JSON.parse(session.options)
+    if(['branch','service','staff','day','time'].includes(session.step)){
+      const index=choiceIndex(message,options)
+      if(index<0){await sendClient(account,peer,'Выберите вариант кнопкой или отправьте его номер.');return}
+      const selected=options[index]
+      if(session.step==='branch'){data.branch=selected.id;await showServices(account,peer,session.slug,data);return}
+      if(session.step==='service'){data.service=selected.id;await showStaff(session,peer,data);return}
+      if(session.step==='staff'){data.staff=selected.id;await showDays(account,peer,session.slug,data);return}
+      if(session.step==='day'){data.day=selected.id;await showTimes(session,peer,data);return}
+      if(session.step==='time'){data.start=selected.id;putClientSession(peer,account,session.slug,'name',data);await sendClient(account,peer,'Как вас зовут?');return}
+    }
+    if(session.step==='name'){
+      if(text.length<2||text.length>100){await sendClient(account,peer,'Укажите имя длиной от 2 до 100 символов.');return}
+      data.name=text;putClientSession(peer,account,session.slug,'phone',data);await sendClient(account,peer,'Введите номер телефона.');return
+    }
+    if(session.step==='phone'){
+      const phone=text.replace(/[^\d+]/g,'')
+      if(!/^\+?\d{10,15}$/.test(phone)){await sendClient(account,peer,'Проверьте номер телефона.');return}
+      data.phone=phone
+      if(data.smsVerificationEnabled){
+        const otp=await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/otp/request','POST',{phone,purpose:'booking'})
+        if(!otp.challengeId){await sendClient(account,peer,'Не удалось отправить SMS-код.');return}
+        data.challengeId=otp.challengeId;putClientSession(peer,account,session.slug,'phone_otp',data)
+        await sendClient(account,peer,'Введите шестизначный код из SMS.');return
+      }
+      await finishBooking(session,peer,data);return
+    }
+    if(session.step==='phone_otp'){
+      if(!/^\d{6}$/.test(text)){await sendClient(account,peer,'Введите шесть цифр из SMS.');return}
+      const verified=await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/otp/verify','POST',{
+        phone:data.phone,purpose:'booking',challengeId:data.challengeId,code:text
+      })
+      data.verificationToken=verified.verificationToken;await finishBooking(session,peer,data);return
+    }
+    await sendClient(account,peer,'Сессия истекла. Начните заново: запись ВАШ_АДРЕС');dropClientSession(peer)
+  }
   function handleCallback(account:number,body:any):string {
     if(!globallyEnabled()||!featureEnabled(account))return 'ok'
     const current=row(account)
@@ -166,11 +306,18 @@ export function createVkService(
       const message=body?.object?.message||body?.object
       const fromId=Number(message?.from_id)
       const text=typeof message?.text==='string'?message.text.trim():''
-      if(Number.isSafeInteger(fromId)&&fromId>0&&Number(message?.peer_id)===fromId&&current.link_code_hash&&current.link_expires>Date.now()&&equal(hash(text),current.link_code_hash)) {
-        db.prepare('UPDATE vk_community_settings SET linked_user_id=?,link_code_hash=NULL,link_expires=NULL,updated_at=? WHERE account=?')
-          .run(String(fromId),Date.now(),account)
-        audit('Владелец привязал VK','Организация № '+account+' · VK ID '+fromId)
-        void sendMessage(account,String(fromId),'Уведомления SlotGo подключены. Теперь вы будете получать сообщения о новых, изменённых и отменённых записях.',Number(Date.now()%2147483647)).catch(()=>{})
+      if(Number.isSafeInteger(fromId)&&fromId>0&&Number(message?.peer_id)===fromId){
+        if(current.link_code_hash&&current.link_expires>Date.now()&&equal(hash(text),current.link_code_hash)){
+          db.prepare('UPDATE vk_community_settings SET linked_user_id=?,link_code_hash=NULL,link_expires=NULL,updated_at=? WHERE account=?')
+            .run(String(fromId),Date.now(),account)
+          audit('Владелец привязал VK','Организация № '+account+' · VK ID '+fromId)
+          void sendMessage(account,String(fromId),'Уведомления SlotGo подключены. Теперь вы будете получать сообщения о новых, изменённых и отменённых записях.',Number(Date.now()%2147483647)).catch(()=>{})
+        }else{
+          void handleClientMessage(account,String(fromId),message).catch(error=>{
+            audit('Ошибка VK-клиентской записи','Организация № '+account+' · '+(error instanceof Error?error.message:'ошибка'))
+            void sendClient(account,String(fromId),'Не удалось выполнить запрос. Попробуйте ещё раз.').catch(()=>{})
+          })
+        }
       }
     }
     return 'ok'
