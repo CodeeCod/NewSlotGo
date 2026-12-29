@@ -1,4 +1,5 @@
 import type {Express} from 'express'
+import { sendApiError, sendApiErrorResponse } from './api-error'
 import {lookup} from 'node:dns/promises'
 import {isIP} from 'node:net'
 import {request as httpRequest} from 'node:http'
@@ -92,27 +93,27 @@ export function diagnosticsRoutes(app:Express){
  })
  app.post('/api/admin/diagnostics/targets',(req,res)=>{
   const p=z.object({name:z.string().trim().min(1).max(80),url:z.string().trim().url().max(2048)}).strict().safeParse(req.body)
-  if(!p.success){res.status(400).json({message:'Укажите название и корректный URL.'});return}
+  if(!p.success){sendApiErrorResponse(res,400,{message:'Укажите название и корректный URL.'});return}
   let url:URL
-  try{url=validateDiagnosticUrl(p.data.url)}catch(e:any){res.status(400).json({message:e.message});return}
+  try{url=validateDiagnosticUrl(p.data.url)}catch(e:any){sendApiErrorResponse(res,400,{message:e.message});return}
   try{
    const count=sql.prepare('SELECT count(*) n FROM diagnostics_targets').get() as {n:number}
-   if(count.n>=30){res.status(409).json({message:'Можно отслеживать не более 30 адресов.'});return}
+   if(count.n>=30){sendApiErrorResponse(res,409,{message:'Можно отслеживать не более 30 адресов.'});return}
    const result=sql.prepare('INSERT INTO diagnostics_targets(name,url,created) VALUES(?,?,?)').run(p.data.name,url.toString(),Date.now())
-   res.status(201).json({id:Number(result.lastInsertRowid),name:p.data.name,url:url.toString(),created:Date.now()})
-  }catch{res.status(409).json({message:'Этот адрес уже добавлен.'})}
+   sendApiErrorResponse(res,201,{id:Number(result.lastInsertRowid),name:p.data.name,url:url.toString(),created:Date.now()})
+  }catch{sendApiErrorResponse(res,409,{message:'Этот адрес уже добавлен.'})}
  })
  app.post('/api/admin/diagnostics/targets/remove',(req,res)=>{
   const id=Number(req.body?.id)
-  if(!Number.isSafeInteger(id)||id<1){res.sendStatus(400);return}
+  if(!Number.isSafeInteger(id)||id<1){sendApiError(res,400,Некорректный запрос.);return}
   sql.prepare('DELETE FROM diagnostics_targets WHERE id=?').run(id)
   res.json({ok:true})
  })
  app.post('/api/admin/diagnostics/run',async(req,res)=>{
   const p=z.object({id:z.number().int().positive().optional()}).strict().safeParse(req.body||{})
-  if(!p.success){res.sendStatus(400);return}
+  if(!p.success){sendApiError(res,400,Некорректный запрос.);return}
   const targets=(p.data.id?sql.prepare('SELECT id,name,url FROM diagnostics_targets WHERE id=?').all(p.data.id):sql.prepare('SELECT id,name,url FROM diagnostics_targets ORDER BY id').all()) as {id:number,name:string,url:string}[]
-  if(!targets.length){res.status(404).json({message:'Адрес не найден.'});return}
+  if(!targets.length){sendApiErrorResponse(res,404,{message:'Адрес не найден.'});return}
   const results=[]
   for(let offset=0;offset<targets.length;offset+=5){
    const batch=await Promise.all(targets.slice(offset,offset+5).map(async target=>{
