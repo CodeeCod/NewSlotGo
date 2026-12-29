@@ -35,7 +35,7 @@ test('VK owner link, callback confirmation and notification delivery are secure 
  assert.equal(service.handleCallback(7,{type:'confirmation',group_id:123,secret:saved.callbackSecret}),saved.confirmationCode)
  const link=service.issueLink(7)!
  assert.match(link.code,/^SLOTGO-/)
- service.handleCallback(7,{type:'message_new',group_id:123,secret:saved.callbackSecret,object:{message:{from_id:9001,text:link.code}}})
+ service.handleCallback(7,{type:'message_new',group_id:123,secret:saved.callbackSecret,object:{message:{from_id:9001,peer_id:9001,text:link.code}}})
  assert.equal(service.publicSettings(7).linked,true)
  const appointment={id:41,day:'2026-12-30',start:600,service:0,staff:3,name:'Клиент'}
  service.notifyAppointment(7,appointment,'created')
@@ -56,6 +56,6 @@ test('VK owner link, callback confirmation and notification delivery are secure 
 test('VK callback rejects an incorrect secret and feature-disabled accounts cannot issue a link',()=>{
  const locked=createVkService(db,()=>{},fetcher,()=>false,()=>true)
  assert.equal(locked.issueLink(7),null)
- locked.handleCallback(7,{type:'message_new',group_id:123,secret:'wrong',object:{message:{from_id:9002,text:'irrelevant'}}})
+ locked.handleCallback(7,{type:'message_new',group_id:123,secret:'wrong',object:{message:{from_id:9002,peer_id:9002,text:'irrelevant'}}})
  assert.equal(service.publicSettings(7).linked,true)
 })
