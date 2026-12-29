@@ -14,12 +14,15 @@ import {Loyalty} from './Loyalty'
 import {useEffect,useState,type FormEvent} from 'react'
 import {ArrowLeft,Plus,LogOut,CalendarDays,Check,Pencil,UsersRound,Archive,RotateCcw,Search,Clock3,X,Store,UserRound,Bell} from 'lucide-react'
 import {API_BASE} from './lib/queryClient'
+import {apiErrorFromResponse} from './lib/api-error'
 import type {Account,Employee} from '@shared/team'
 import {profiles,time} from '@shared/model'
 import {normalizePhone} from '@shared/phone'
 export async function request(path:string,token='',body?:unknown){
- const r=await fetch(API_BASE+'/api/'+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{'X-Slot':token}:{})},body:JSON.stringify(body)})
- if(!r.ok){const raw=await r.text();let message=raw,details:any;try{details=JSON.parse(raw);message=details.error||details.message||raw}catch{}throw Object.assign(new Error(message),{status:r.status,details})}
+ const hasBody=body!==undefined
+ const r=await fetch(API_BASE+'/api/'+path,{method:hasBody?'POST':'GET',headers:{...(hasBody?{'Content-Type':'application/json'}:{}),...(token?{'X-Slot':token}:{})},body:hasBody?JSON.stringify(body):undefined})
+ if(!r.ok)throw await apiErrorFromResponse(r)
+ if(r.status===204)return null
  return r.json()
 }
 type TelegramPreferences={enabled:boolean,confirmations:boolean,reminders24h:boolean,reminders2h:boolean,configured:boolean}
