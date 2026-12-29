@@ -156,9 +156,9 @@ export function createVkService(
   async function drain() { for(let i=0;i<50;i++){const result=await processPending();if(result!=='sent'&&result!=='expired')break} }
   function start(intervalMs=5_000) {const timer=setInterval(()=>{void drain()},intervalMs);timer.unref();return timer}
   function handleCallback(account:number,body:any):string {
-    if(!globallyEnabled())return 'ok'
+    if(!globallyEnabled()||!featureEnabled(account))return 'ok'
     const current=row(account)
-    if(!current||String(body?.group_id)!==String(current.group_id))return 'ok'
+    if(!current||!current.enabled||String(body?.group_id)!==String(current.group_id))return 'ok'
     const supplied=typeof body?.secret==='string'?body.secret:''
     if(!equal(supplied,decryptPlatformSecret(current.callback_secret_encrypted)))return 'ok'
     if(body?.type==='confirmation')return current.confirmation_code
@@ -166,7 +166,7 @@ export function createVkService(
       const message=body?.object?.message||body?.object
       const fromId=Number(message?.from_id)
       const text=typeof message?.text==='string'?message.text.trim():''
-      if(Number.isSafeInteger(fromId)&&fromId>0&&current.link_code_hash&&current.link_expires>Date.now()&&equal(hash(text),current.link_code_hash)) {
+      if(Number.isSafeInteger(fromId)&&fromId>0&&Number(message?.peer_id)===fromId&&current.link_code_hash&&current.link_expires>Date.now()&&equal(hash(text),current.link_code_hash)) {
         db.prepare('UPDATE vk_community_settings SET linked_user_id=?,link_code_hash=NULL,link_expires=NULL,updated_at=? WHERE account=?')
           .run(String(fromId),Date.now(),account)
         audit('Владелец привязал VK','Организация № '+account+' · VK ID '+fromId)
