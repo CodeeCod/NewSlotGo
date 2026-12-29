@@ -29,6 +29,7 @@ export function createVkService(
       updated_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS vk_client_sessions(peer_id TEXT PRIMARY KEY,account INTEGER NOT NULL,slug TEXT NOT NULL,step TEXT NOT NULL,data TEXT NOT NULL,options TEXT NOT NULL,expires_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS vk_client_profiles(peer_id TEXT PRIMARY KEY,account INTEGER NOT NULL,slug TEXT NOT NULL,updated_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS vk_client_sessions_expiry ON vk_client_sessions(expires_at);
     CREATE TABLE IF NOT EXISTS vk_client_inbox(event_id TEXT PRIMARY KEY,created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS vk_notification_outbox(
@@ -176,11 +177,12 @@ export function createVkService(
   async function sendClient(account:number,peer:string,message:string,options:any[]=[]){
     await sendMessage(account,peer,message,Number(randomBytes(4).readUInt32BE(0)%2147483647),keyboard(options))
   }
-  async function publicRequest(path:string,method='GET',body?:any,key?:string){
+  async function publicRequest(path:string,method='GET',body?:any,key?:string,authToken?:string){
     if(!publicSite.url)throw new Error('Адрес онлайн-записи не настроен.')
     const headers:Record<string,string>={'Accept':'application/json'}
     if(body!==undefined)headers['Content-Type']='application/json'
     if(key)headers['Idempotency-Key']=key
+    if(authToken)headers.Authorization='Bearer '+authToken
     const response=await fetcher(new URL(path,publicSite.url).toString(),{method,headers,body:body===undefined?undefined:JSON.stringify(body)})
     const raw=await response.text();let result:any={}
     try{result=raw?JSON.parse(raw):{}}catch{result={error:raw}}
@@ -194,6 +196,7 @@ export function createVkService(
     return Number.isInteger(n)&&n>=0&&n<options.length?n:-1
   }
   async function startBooking(account:number,peer:string,slug:string){
+    db.prepare('INSERT INTO vk_client_profiles(peer_id,account,slug,updated_at) VALUES(?,?,?,?) ON CONFLICT(peer_id) DO UPDATE SET account=excluded.account,slug=excluded.slug,updated_at=excluded.updated_at').run(peer,account,slug,Date.now())
     const page=db.prepare('SELECT p.slug FROM booking_pages p WHERE p.account=? AND p.slug=? AND p.enabled=1 UNION ALL SELECT p.slug FROM booking_page_aliases a JOIN booking_pages p ON p.account=a.account WHERE p.account=? AND a.slug=? AND p.enabled=1 LIMIT 1').get(account,slug,account,slug) as {slug:string}|undefined
     if(!page){await sendClient(account,peer,'Страница записи не найдена. Проверьте адрес организации.');return}
     const info=await publicRequest('/api/book/'+encodeURIComponent(page.slug))
@@ -251,8 +254,83 @@ export function createVkService(
       String(Math.floor(data.start/60)).padStart(2,'0')+':'+String(data.start%60).padStart(2,'0')+
       '\n\nДля переноса или отмены обратитесь в организацию.')
   }
+
+  function clientProfile(account:number,peer:string){return db.prepare('SELECT slug FROM vk_client_profiles WHERE peer_id=? AND account=?').get(peer,account) as {slug:string}|undefined}
+  async function beginClientHistory(account:number,peer:string,slug:string){
+    putClientSession(peer,account,slug,'history_phone',{})
+    await sendClient(account,peer,'Чтобы открыть ваши записи, введите номер телефона, указанный при бронировании. Мы отправим SMS-код для подтверждения.')
+  }
+  async function showClientAppointments(account:number,peer:string,slug:string,data:any){
+    const history=await publicRequest('/api/book/'+encodeURIComponent(slug)+'/client/history','GET',undefined,undefined,data.sessionToken)
+    const info=await publicRequest('/api/book/'+encodeURIComponent(slug))
+    const appointments=Array.isArray(history.appointments)?history.appointments:[]
+    if(!appointments.length){dropClientSession(peer);await sendClient(account,peer,'По этому номеру пока нет записей.');return}
+    const services=info.services||[]
+    const sorted=appointments.slice().sort((a:any,b:any)=>String(a.day).localeCompare(String(b.day))||Number(a.start)-Number(b.start))
+    const options=sorted.slice(0,40).map((a:any)=>({id:a.id,label:'№'+a.id+' · '+a.day+' '+String(Math.floor(a.start/60)).padStart(2,'0')+':'+String(a.start%60).padStart(2,'0')}))
+    data.appointments=sorted.slice(0,40);data.services=services;data.company=info.company||'SlotGo'
+    putClientSession(peer,account,slug,'history_select',data,options)
+    const lines=sorted.slice(0,12).map((a:any)=>{
+      const service=services.find((item:any)=>Number(item.id)===Number(a.service))
+      const staff=service?.people?.find((person:any)=>Number(person.id)===Number(a.staff))
+      return '№'+a.id+' · '+a.day+' в '+String(Math.floor(a.start/60)).padStart(2,'0')+':'+String(a.start%60).padStart(2,'0')+' · '+(service?.name||'Услуга')+' · '+(staff?.name||'Специалист')
+    })
+    await sendClient(account,peer,'Ваши записи в '+data.company+':\\n'+lines.join('\\n')+'\\n\\nВыберите запись для управления:',options)
+  }
+  async function requestClientHistory(account:number,peer:string,session:ClientSession,phone:string){
+    const normalized=phone.replace(/[^\\d+]/g,'')
+    if(!/^\\+?\\d{10,15}$/.test(normalized)){await sendClient(account,peer,'Проверьте номер телефона и попробуйте ещё раз.');return}
+    const result=await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/otp/request','POST',{phone:normalized,purpose:'client_history'})
+    putClientSession(peer,account,session.slug,'history_otp',{phone:normalized,challengeId:result.challengeId||''})
+    await sendClient(account,peer,'Если номер зарегистрирован в организации, на него будет отправлен SMS-код. Введите шесть цифр из сообщения.')
+  }
+  async function verifyClientHistory(account:number,peer:string,session:ClientSession,data:any,code:string){
+    if(!/^\\d{6}$/.test(code)){await sendClient(account,peer,'Введите шесть цифр из SMS.');return}
+    const verified=await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/otp/verify','POST',{phone:data.phone,purpose:'client_history',challengeId:data.challengeId,code})
+    data.sessionToken=verified.sessionToken
+    await showClientAppointments(account,peer,session.slug,data)
+  }
+  async function showHistoryActions(account:number,peer:string,session:ClientSession,data:any,appointment:any){
+    data.selectedAppointment=appointment
+    const options=[{id:'cancel',label:'Отменить запись'},{id:'move',label:'Перенести запись'}]
+    putClientSession(peer,account,session.slug,'history_action',data,options)
+    await sendClient(account,peer,'Запись №'+appointment.id+'. Что вы хотите сделать?',options)
+  }
+  async function showMoveDays(account:number,peer:string,session:ClientSession,data:any){
+    const options=[];const now=new Date()
+    for(let i=1;i<=30;i++){const day=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()+i)).toISOString().slice(0,10);options.push({id:day,label:day})}
+    putClientSession(peer,account,session.slug,'history_move_day',data,options)
+    await sendClient(account,peer,'Выберите новую дату:',options)
+  }
+  async function showMoveTimes(account:number,peer:string,session:ClientSession,data:any){
+    const appointment=data.selectedAppointment
+    const path='/api/book/'+encodeURIComponent(session.slug)+'/times?day='+encodeURIComponent(data.newDay)+'&staff='+appointment.staff+'&service='+appointment.service
+    const times=await publicRequest(path)
+    if(!Array.isArray(times)||!times.length){await sendClient(account,peer,'На эту дату нет свободного времени. Выберите другую дату.');await showMoveDays(account,peer,session,data);return}
+    const options=times.slice(0,40).map((t:number)=>({id:t,label:String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')}))
+    putClientSession(peer,account,session.slug,'history_move_time',data,options)
+    await sendClient(account,peer,'Выберите новое время:',options)
+  }
+  async function confirmClientCancellation(account:number,peer:string,session:ClientSession,data:any){
+    const appointment=data.selectedAppointment
+    await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/client/appointments/'+appointment.id+'/cancel','POST',{},undefined,data.sessionToken)
+    dropClientSession(peer)
+    await sendClient(account,peer,'Запись №'+appointment.id+' отменена.')
+  }
+  async function confirmClientReschedule(account:number,peer:string,session:ClientSession,data:any){
+    const appointment=data.selectedAppointment
+    await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/client/appointments/'+appointment.id+'/reschedule','POST',{day:data.newDay,start:Number(data.newStart)},undefined,data.sessionToken)
+    dropClientSession(peer)
+    await sendClient(account,peer,'Запись №'+appointment.id+' перенесена на '+data.newDay+' в '+String(Math.floor(data.newStart/60)).padStart(2,'0')+':'+String(data.newStart%60).padStart(2,'0')+'.')
+  }
+
   async function handleClientMessage(account:number,peer:string,message:any){
     const text=String(message?.text||'').trim()
+    const profile=clientProfile(account,peer)
+    if(/^(?:мои записи|записи|\/appointments|\/history)$/i.test(text)){
+      if(!profile){await sendClient(account,peer,'Сначала откройте страницу организации командой: запись ВАШ_SLUG');return}
+      await beginClientHistory(account,peer,profile.slug);return
+    }
     const command=text.match(/^(?:\/book|запись)\s+([a-z0-9-]{3,40})$/i)
     if(command){await startBooking(account,peer,command[1].toLowerCase());return}
     const session=getClientSession(peer)
@@ -262,6 +340,48 @@ export function createVkService(
       return
     }
     const data=JSON.parse(session.data),options=JSON.parse(session.options)
+    if(session.step==='history_phone'){await requestClientHistory(account,peer,session,text);return}
+    if(session.step==='history_otp'){await verifyClientHistory(account,peer,session,data,text);return}
+    if(session.step==='history_select'){
+      const index=choiceIndex(message,options)
+      if(index<0){await sendClient(account,peer,'Выберите запись кнопкой или отправьте её номер.');return}
+      await showHistoryActions(account,peer,session,data,data.appointments[index]);return
+    }
+    if(session.step==='history_action'){
+      const index=choiceIndex(message,options)
+      if(index<0){await sendClient(account,peer,'Выберите действие кнопкой или отправьте его номер.');return}
+      if(options[index].id==='cancel'){
+        const confirm=[{id:'yes',label:'Подтвердить отмену'},{id:'no',label:'Не отменять'}]
+        putClientSession(peer,account,session.slug,'history_cancel_confirm',data,confirm)
+        await sendClient(account,peer,'Подтвердите отмену записи №'+data.selectedAppointment.id+'.',confirm);return
+      }
+      await showMoveDays(account,peer,session,data);return
+    }
+    if(session.step==='history_cancel_confirm'){
+      const index=choiceIndex(message,options)
+      if(index<0){await sendClient(account,peer,'Подтвердите отмену кнопкой или отправьте её номер.');return}
+      if(options[index].id==='no'){dropClientSession(peer);await sendClient(account,peer,'Отмена не выполнена.');return}
+      await confirmClientCancellation(account,peer,session,data);return
+    }
+    if(session.step==='history_move_day'){
+      const index=choiceIndex(message,options)
+      if(index<0){await sendClient(account,peer,'Выберите дату кнопкой или отправьте её номер.');return}
+      data.newDay=options[index].id;await showMoveTimes(account,peer,session,data);return
+    }
+    if(session.step==='history_move_time'){
+      const index=choiceIndex(message,options)
+      if(index<0){await sendClient(account,peer,'Выберите время кнопкой или отправьте его номер.');return}
+      data.newStart=options[index].id
+      const confirm=[{id:'yes',label:'Подтвердить перенос'},{id:'no',label:'Не переносить'}]
+      putClientSession(peer,account,session.slug,'history_move_confirm',data,confirm)
+      await sendClient(account,peer,'Перенести запись №'+data.selectedAppointment.id+' на '+data.newDay+' в '+String(Math.floor(data.newStart/60)).padStart(2,'0')+':'+String(data.newStart%60).padStart(2,'0')+'?',confirm);return
+    }
+    if(session.step==='history_move_confirm'){
+      const index=choiceIndex(message,options)
+      if(index<0){await sendClient(account,peer,'Подтвердите перенос кнопкой или отправьте её номер.');return}
+      if(options[index].id==='no'){dropClientSession(peer);await sendClient(account,peer,'Перенос не выполнен.');return}
+      await confirmClientReschedule(account,peer,session,data);return
+    }
     if(['branch','service','staff','day','time'].includes(session.step)){
       const index=choiceIndex(message,options)
       if(index<0){await sendClient(account,peer,'Выберите вариант кнопкой или отправьте его номер.');return}
