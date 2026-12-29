@@ -8,7 +8,12 @@ import type {Plan} from '../shared/plans'
 sql.exec(`CREATE TABLE IF NOT EXISTS billing_wallets(
  account INTEGER PRIMARY KEY REFERENCES owners(id), balance_kop INTEGER NOT NULL DEFAULT 0,
  debt_kop INTEGER NOT NULL DEFAULT 0, next_charge_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
- trial_ends_at INTEGER
+ trial_ends_at INTEGER, pending_plan TEXT, pending_plan_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS billing_plan_history(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, from_plan TEXT NOT NULL, to_plan TEXT NOT NULL,
+ action TEXT NOT NULL CHECK(action IN ('scheduled_downgrade','cancelled','applied','upgraded')),
+ effective_at INTEGER NOT NULL, created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS billing_ledger(
  id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, amount_kop INTEGER NOT NULL,
@@ -18,6 +23,8 @@ CREATE TABLE IF NOT EXISTS billing_ledger(
 );`)
 const walletColumns=sql.prepare('PRAGMA table_info(billing_wallets)').all() as {name:string}[]
 if(!walletColumns.some(column=>column.name==='trial_ends_at'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN trial_ends_at INTEGER')
+if(!walletColumns.some(column=>column.name==='pending_plan'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN pending_plan TEXT')
+if(!walletColumns.some(column=>column.name==='pending_plan_at'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN pending_plan_at INTEGER')
 
 const addMonth=(stamp:number)=>{const d=new Date(stamp);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+1);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return d.getTime()}
 export function ensureWallet(account:number,now=Date.now()){
@@ -38,12 +45,16 @@ export function startProfessionalTrial(account:number,now=Date.now()){
 }
 export function billingSummary(account:number,now=Date.now()){
  ensureWallet(account,now)
- const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,trial_ends_at FROM billing_wallets WHERE account=?').get(account) as any
- return {balanceKop:wallet.balance_kop,debtKop:wallet.debt_kop,nextChargeAt:wallet.next_charge_at,trialEndsAt:wallet.trial_ends_at??null,trialActive:!!wallet.trial_ends_at&&wallet.trial_ends_at>now,overdue:wallet.debt_kop>0,currency:'RUB'}
+ const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,trial_ends_at,pending_plan,pending_plan_at FROM billing_wallets WHERE account=?').get(account) as any
+ const pendingPlan=wallet.pending_plan?pricing().plans.find(plan=>plan.id===wallet.pending_plan)||null:null
+ return {balanceKop:wallet.balance_kop,debtKop:wallet.debt_kop,nextChargeAt:wallet.next_charge_at,trialEndsAt:wallet.trial_ends_at??null,trialActive:!!wallet.trial_ends_at&&wallet.trial_ends_at>now,pendingPlan:pendingPlan?{id:pendingPlan.id,name:pendingPlan.name,price:pendingPlan.price}:null,pendingPlanAt:wallet.pending_plan_at??null,overdue:wallet.debt_kop>0,currency:'RUB'}
 }
 export function ledger(account:number){
  ensureWallet(account)
  return sql.prepare('SELECT id,amount_kop AS amountKop,kind,description,period,actor,created_at AS createdAt FROM billing_ledger WHERE account=? ORDER BY id DESC LIMIT 100').all(account)
+}
+export function planHistory(account:number){
+ return sql.prepare('SELECT id,from_plan AS fromPlan,to_plan AS toPlan,action,effective_at AS effectiveAt,created_at AS createdAt FROM billing_plan_history WHERE account=? ORDER BY id DESC LIMIT 100').all(account)
 }
 export function processDueSubscriptions(now=Date.now()){
  const existing=sql.prepare('SELECT id FROM owners WHERE id NOT IN (SELECT account FROM billing_wallets)').all() as {id:number}[]
@@ -52,13 +63,24 @@ export function processDueSubscriptions(now=Date.now()){
  let charged=0,debts=0,downgraded=0
  for(const {account} of accounts){
   sql.transaction(()=>{
-   const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,trial_ends_at FROM billing_wallets WHERE account=?').get(account) as any
+   const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,trial_ends_at,pending_plan,pending_plan_at FROM billing_wallets WHERE account=?').get(account) as any
    if(!wallet||wallet.next_charge_at>now)return
    let due=wallet.next_charge_at,balance=wallet.balance_kop,debt=wallet.debt_kop
    while(due<=now){
+    let periodPlan:Plan|undefined
+    if(wallet.pending_plan&&wallet.pending_plan_at!==null&&wallet.pending_plan_at<=due){
+     const pending=pricing().plans.find(plan=>plan.id===wallet.pending_plan&&plan.status==='active')
+     if(pending){
+      const previous=sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}|undefined
+      assign(account,pending.id);periodPlan=pending;downgraded++
+      sql.prepare("INSERT INTO billing_plan_history(account,from_plan,to_plan,action,effective_at,created_at) VALUES(?,?,?,'applied',?,?)").run(account,previous?.plan||'unknown',pending.id,due,now)
+     }
+     sql.prepare('UPDATE billing_wallets SET pending_plan=NULL,pending_plan_at=NULL WHERE account=?').run(account)
+     wallet.pending_plan=null;wallet.pending_plan_at=null
+    }
     const period=new Date(due).toISOString().slice(0,7)
     if(wallet.trial_ends_at===null){
-     const current=assignedPlan(account),price=current.price*100
+     const current=periodPlan??assignedPlan(account),price=current.price*100
      if(price>0){
       const paid=Math.min(balance,price),missing=price-paid
       if(paid>0){
@@ -71,7 +93,7 @@ export function processDueSubscriptions(now=Date.now()){
       }
      }
     }else{
-     const current=assignedPlan(account),rates=pricing()
+     const current=periodPlan??assignedPlan(account),rates=pricing()
      const start=rates.plans.find(plan=>plan.id==='start')
      const business=rates.plans.find(plan=>plan.id==='business'&&plan.status==='active')
      const affordable=(plan:Plan|undefined)=>!!plan&&plan.status==='active'&&(!plan.limit||activeEmployeeCount(account)<=plan.limit)&&(!plan.options.includes('branches')||!plan.optionLimits?.branches||activeBranchCount(account)<=plan.optionLimits.branches)&&debt===0&&balance>=plan.price*100
@@ -119,20 +141,32 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   const owner=sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)
   if(!owner)return {ok:false as const,reason:'not_found'}
   const current=assignedPlan(account)
-  if(current.id===target.id)return {ok:false as const,reason:'same_plan'}
+  const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,pending_plan FROM billing_wallets WHERE account=?').get(account) as {balance_kop:number,debt_kop:number,next_charge_at:number,pending_plan:string|null}
+  if(current.id===target.id){
+   if(!wallet.pending_plan)return {ok:false as const,reason:'same_plan'}
+   sql.prepare('UPDATE billing_wallets SET pending_plan=NULL,pending_plan_at=NULL,updated_at=? WHERE account=?').run(now,account)
+   sql.prepare("INSERT INTO billing_plan_history(account,from_plan,to_plan,action,effective_at,created_at) VALUES(?,?,?,'cancelled',?,?)").run(account,wallet.pending_plan,current.id,wallet.next_charge_at,now)
+   return {ok:true as const,cancelled:true,plan:current,billing:billingSummary(account,now)}
+  }
+  // Downgrades never charge immediately and never shorten the paid period.
+  if(target.price<current.price){
+   sql.prepare('UPDATE billing_wallets SET pending_plan=?,pending_plan_at=next_charge_at,updated_at=? WHERE account=?').run(target.id,now,account)
+   sql.prepare("INSERT INTO billing_plan_history(account,from_plan,to_plan,action,effective_at,created_at) VALUES(?,?,?,'scheduled_downgrade',?,?)").run(account,current.id,target.id,wallet.next_charge_at,now)
+   return {ok:true as const,scheduled:true,plan:current,pendingPlan:target,billing:billingSummary(account,now)}
+  }
   const activeEmployees=activeEmployeeCount(account)
   if(target.limit&&activeEmployees>target.limit)return {ok:false as const,reason:'employee_limit',activeEmployees,limit:target.limit}
   const branchLimit=target.options.includes('branches')?Math.max(0,Number(target.optionLimits?.branches)||0):0
   const activeBranches=activeBranchCount(account)
   if(branchLimit&&activeBranches>branchLimit)return {ok:false as const,reason:'branch_limit',activeBranches,branchLimit}
-  const wallet=sql.prepare('SELECT balance_kop,debt_kop FROM billing_wallets WHERE account=?').get(account) as {balance_kop:number,debt_kop:number}
   const charge=target.price*100
   if(wallet.debt_kop>0||wallet.balance_kop<charge)return {ok:false as const,reason:'insufficient_funds',requiredKop:charge,balanceKop:wallet.balance_kop}
-  sql.prepare('UPDATE billing_wallets SET balance_kop=balance_kop-?,next_charge_at=?,trial_ends_at=CASE WHEN trial_ends_at>? THEN ? ELSE trial_ends_at END,updated_at=? WHERE account=?').run(charge,addMonth(now),now,now,now,account)
+  sql.prepare('UPDATE billing_wallets SET balance_kop=balance_kop-?,next_charge_at=?,trial_ends_at=CASE WHEN trial_ends_at>? THEN ? ELSE trial_ends_at END,pending_plan=NULL,pending_plan_at=NULL,updated_at=? WHERE account=?').run(charge,addMonth(now),now,now,now,account)
   assign(account,target.id)
+  sql.prepare("INSERT INTO billing_plan_history(account,from_plan,to_plan,action,effective_at,created_at) VALUES(?,?,?,'upgraded',?,?)").run(account,current.id,target.id,now,now)
   if(charge>0)sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'charge',?,?,?)")
    .run(account,-charge,'Смена тарифа · '+target.name,'plan-change:'+now,now)
-  return {ok:true as const,plan:target,billing:billingSummary(account)}
+  return {ok:true as const,plan:target,billing:billingSummary(account,now)}
  }).immediate()
 }
 const topupSchema=z.object({account:z.number().int().positive(),amount:z.number().finite().min(0.01).max(10000000)})
@@ -140,7 +174,7 @@ export function billingRoutes(app:Express,audit:(event:string,detail:string)=>vo
  app.get('/api/admin/billing/:account',(req,res)=>{
   const account=Number(req.params.account)
   if(!Number.isSafeInteger(account)||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)){sendApiError(res,404,'Не найдено.');return}
-  res.json({wallet:billingSummary(account),ledger:ledger(account)})
+  res.json({wallet:billingSummary(account),ledger:ledger(account),planHistory:planHistory(account)})
  })
  app.post('/api/admin/billing/topup',(req,res)=>{
   // This route must be mounted behind the superadmin session middleware in admin.ts.

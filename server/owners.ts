@@ -438,7 +438,13 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    if(result.reason==='not_found'){sendApiError(res,404,'Не найдено.');return}
    sendApiError(res,400,'Выбранный тариф недоступен.');return
   }
-  audit('Владелец изменил тариф','№ '+res.locals.id+' · '+result.plan.name+' · списано '+result.plan.price+' ₽')
+  if('scheduled' in result&&result.scheduled){
+   audit('Запланировано понижение тарифа','№ '+res.locals.id+' · '+result.plan.name+' → '+result.pendingPlan.name+' · с '+new Date(result.billing.nextChargeAt).toISOString())
+  }else if('cancelled' in result&&result.cancelled){
+   audit('Отменено понижение тарифа','№ '+res.locals.id+' · сохранён тариф '+result.plan.name)
+  }else{
+   audit('Владелец повысил тариф','№ '+res.locals.id+' · '+result.plan.name+' · списано '+result.plan.price+' ₽')
+  }
   res.json({plan:assignedPlan(res.locals.id),billing:result.billing})
  })
  app.get('/api/private/me',(_,res)=>{
