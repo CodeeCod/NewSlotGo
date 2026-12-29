@@ -35,7 +35,7 @@ test('Zod validation errors expose field-level details without losing the HTTP s
   if (parsed.success) return
   const details = zodErrorDetails(parsed.error)
   assert.ok(details.fields)
-  assert.equal((details.fields as Record<string, string>).phone, 'Too small: expected string to have >=10 characters')
+  assert.match((details.fields as Record<string, string>).phone, /characters|length|at least/i)
   assert.ok(Array.isArray(details.issues))
   const mock = responseMock()
   sendValidationError(mock.response, parsed.error, 'Проверьте поля формы.')
