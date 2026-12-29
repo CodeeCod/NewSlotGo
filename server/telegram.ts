@@ -1430,7 +1430,7 @@ export function telegramRoutes(
   app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
     // Telegram is globally unavailable while its system tariff option is disabled.
     // Acknowledge updates without processing them so Telegram does not retry indefinitely.
-    if (!isOptionGloballyEnabled('telegram')) { sendApiError(res,200,Некорректный запрос.); return }
+    if (!isOptionGloballyEnabled('telegram')) { sendApiError(res,200,'Некорректный запрос.'); return }
     if (!config.enabled || !config.token || !config.webhookSecret) {
       service.logEvent('webhook', 'not_configured', 'error', 'Telegram bot is not configured')
       sendApiErrorResponse(res,503,{ error: 'Telegram bot is not configured.' })
@@ -1439,24 +1439,24 @@ export function telegramRoutes(
     const supplied = req.get('X-Telegram-Bot-Api-Secret-Token') || ''
     if (!safeEqual(supplied, config.webhookSecret)) {
       service.logEvent('webhook', 'secret_rejected', 'error', 'Webhook secret validation failed')
-      sendApiError(res,401,Требуется авторизация.)
+      sendApiError(res,401,'Требуется авторизация.')
       return
     }
     try {
       const update = req.body as TelegramUpdate
       if (!update || typeof update !== 'object' || !Number.isSafeInteger(update.update_id) || update.update_id! < 0) {
         service.logEvent('webhook', 'invalid_update', 'error', 'Telegram update_id is missing or invalid')
-        sendApiError(res,400,Некорректный запрос.)
+        sendApiError(res,400,'Некорректный запрос.')
         return
       }
       // Persist before acknowledging Telegram. The worker processes the durable queue separately.
       service.enqueueIncoming(update)
-      sendApiError(res,200,Некорректный запрос.)
+      sendApiError(res,200,'Некорректный запрос.')
       setImmediate(() => { void service.drainIncoming() })
     } catch {
       audit('Ошибка сохранения Telegram webhook')
       service.logEvent('webhook', 'update_enqueue', 'error', 'Webhook update could not be persisted')
-      sendApiError(res,503,Некорректный запрос.)
+      sendApiError(res,503,'Некорректный запрос.')
     }
   })
 
