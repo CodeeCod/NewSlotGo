@@ -1,4 +1,5 @@
 import type {Express} from 'express'
+import { sendApiError, sendApiErrorResponse } from './api-error'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
@@ -63,30 +64,30 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  app.get('/api/private/directory',(_,res)=>res.json(directory(res.locals.id)))
  app.post('/api/private/team/:staff/avatar',async(req,res)=>{
   const staff=Number(req.params.staff),id=res.locals.id
-  if(!Number.isSafeInteger(staff)||!team(id).some(e=>e.id===staff)){res.sendStatus(404);return}
+  if(!Number.isSafeInteger(staff)||!team(id).some(e=>e.id===staff)){sendApiError(res,404,Не найдено.);return}
   res.json({avatar:await saveAvatar(id,staff,req.body?.image)})
  })
  app.post('/api/private/branches',(req,res)=>{
   const {id}=res.locals
-  if(!hasOption(id,'branches')){res.status(403).send('Управление несколькими филиалами не входит в тариф.');return}
+  if(!hasOption(id,'branches')){sendApiError(res,403,'Управление несколькими филиалами не входит в тариф.');return}
   const p=z.object({id:z.number().int().min(-1),name:z.string().trim().min(1).max(60),address:z.string().trim().max(150),active:z.boolean()}).safeParse(req.body)
-  if(!p.success){res.status(400).send('Проверьте название и адрес.');return}
+  if(!p.success){sendApiError(res,400,'Проверьте название и адрес.');return}
   const b=p.data,list=branches(id)
-  if(b.id!==-1&&!list.some(x=>x.id===b.id)||list.some(x=>x.id!==b.id&&x.name.toLowerCase()===b.name.toLowerCase())){res.status(409).send('Проверьте филиал и уникальность названия.');return}
-  if(!b.active&&(b.id<=0||team(id).some(e=>e.active&&(e.branch??0)===b.id))){res.status(409).send('Сначала переведите активных сотрудников и посты. Основной филиал нельзя архивировать.');return}
+  if(b.id!==-1&&!list.some(x=>x.id===b.id)||list.some(x=>x.id!==b.id&&x.name.toLowerCase()===b.name.toLowerCase())){sendApiError(res,409,'Проверьте филиал и уникальность названия.');return}
+  if(!b.active&&(b.id<=0||team(id).some(e=>e.active&&(e.branch??0)===b.id))){sendApiError(res,409,'Сначала переведите активных сотрудников и посты. Основной филиал нельзя архивировать.');return}
   const wasActive=list.some(item=>item.id===b.id&&item.active)
   const branchLimit=optionLimit(id,'branches'),activeBranches=list.filter(item=>item.active).length
-  if(b.active&&!wasActive&&branchLimit>0&&activeBranches>=branchLimit){res.status(409).send('Достигнут лимит филиалов по тарифу: '+activeBranches+' из '+branchLimit+'. Архивируйте другой филиал или измените тариф.');return}
+  if(b.active&&!wasActive&&branchLimit>0&&activeBranches>=branchLimit){sendApiError(res,409,'Достигнут лимит филиалов по тарифу: '+activeBranches+' из '+branchLimit+'. Архивируйте другой филиал или измените тариф.');return}
   const key=b.id===-1?list[list.length-1].id+1:b.id
   sql.prepare('INSERT OR REPLACE INTO branches VALUES(?,?,?,?,?)').run(id,key,b.name,b.address,+b.active)
   res.json(branches(id))
  })
  app.get('/api/private/load',(req,res)=>{
-  if(!hasOption(res.locals.id,'reports')){res.status(403).send('Отчёты по загрузке команды не входят в тариф.');return}
+  if(!hasOption(res.locals.id,'reports')){sendApiError(res,403,'Отчёты по загрузке команды не входят в тариф.');return}
   const dates=z.object({from:z.string().date(),to:z.string().date()}).safeParse(req.query)
-  if(!dates.success){res.status(400).send('Проверьте даты.');return}
+  if(!dates.success){sendApiError(res,400,'Проверьте даты.');return}
   const {from,to}=dates.data,{id,biz}=res.locals
-  if(to<from||Date.parse(to)-Date.parse(from)>365*86400000){res.status(400).send('Выберите период от 1 до 366 дней.');return}
+  if(to<from||Date.parse(to)-Date.parse(from)>365*86400000){sendApiError(res,400,'Выберите период от 1 до 366 дней.');return}
   const rows:LoadRow[]=[],people=team(id),items=catalog(id,biz)
   const days=Array(7).fill(0)
   for(let d=from;d<=to;d=shift(d,1)){days[(new Date(d).getUTCDay()+6)%7]++;if(d===to)break}
@@ -108,16 +109,16 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  })
  app.get('/api/private/report',(req,res)=>{
   const id=res.locals.id
-  if(!hasOption(id,'reports')){res.status(403).send('Подробные отчёты не входят в тариф.');return}
+  if(!hasOption(id,'reports')){sendApiError(res,403,'Подробные отчёты не входят в тариф.');return}
   const parsed=z.object({
    from:z.string().date(),to:z.string().date(),
    branch:z.coerce.number().int().min(-1).optional().default(-1),
    staff:z.coerce.number().int().positive().optional(),
    service:z.coerce.number().int().nonnegative().optional()
   }).safeParse(req.query)
-  if(!parsed.success){res.status(400).send('Проверьте параметры отчёта.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте параметры отчёта.');return}
   const {from,to,branch,staff,service}=parsed.data
-  if(to<from||Date.parse(to)-Date.parse(from)>365*86400000){res.status(400).send('Выберите период от 1 до 366 дней.');return}
+  if(to<from||Date.parse(to)-Date.parse(from)>365*86400000){sendApiError(res,400,'Выберите период от 1 до 366 дней.');return}
   const biz=res.locals.biz,items=catalog(id,biz),people=team(id),locations=branches(id)
   const source=visits(id).filter(v=>v.day>=from&&v.day<=to&&
    (branch<0||(v.branch??0)===branch)&&
@@ -158,15 +159,15 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  })
  app.get('/api/private/qr-analytics',(req,res)=>{
   const id=res.locals.id
-  if(!hasOption(id,'reports')){res.status(403).send('Аналитика источников не входит в тариф.');return}
+  if(!hasOption(id,'reports')){sendApiError(res,403,'Аналитика источников не входит в тариф.');return}
   const parsed=z.object({
    from:z.string().date(),to:z.string().date(),
    branch:z.coerce.number().int().min(-1).optional().default(-1),
    staff:z.coerce.number().int().positive().optional()
   }).safeParse(req.query)
-  if(!parsed.success){res.status(400).send('Проверьте параметры QR-аналитики.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте параметры QR-аналитики.');return}
   const {from,to,branch,staff}=parsed.data
-  if(to<from||Date.parse(to)-Date.parse(from)>365*86400000){res.status(400).send('Выберите период от 1 до 366 дней.');return}
+  if(to<from||Date.parse(to)-Date.parse(from)>365*86400000){sendApiError(res,400,'Выберите период от 1 до 366 дней.');return}
   // All booking-page reporting dates use the application's Moscow (UTC+3) calendar.
   const fromAt=Date.parse(from+'T00:00:00+03:00'),toAt=Date.parse(to+'T23:59:59.999+03:00')
   const rows=sql.prepare('SELECT event_type,source_type,source_id,branch,staff,occurred FROM qr_analytics_events WHERE account=? AND occurred BETWEEN ? AND ? ORDER BY occurred')
@@ -210,42 +211,42 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
 
  app.get('/api/private/marketing-campaigns',(_req,res)=>{
   const account=res.locals.id
-  if(!hasOption(account,'reports')||!hasOption(account,'crm')){res.status(403).send('Управление кампаниями доступно при включённых CRM и отчётах.');return}
+  if(!hasOption(account,'reports')||!hasOption(account,'crm')){sendApiError(res,403,'Управление кампаниями доступно при включённых CRM и отчётах.');return}
   const page=sql.prepare('SELECT slug FROM booking_pages WHERE account=? AND enabled=1').get(account) as {slug:string}|undefined
   const items=sql.prepare('SELECT id,name,active,created_at AS createdAt FROM marketing_campaigns WHERE account=? ORDER BY created_at DESC,id DESC').all(account)
   res.json({items,bookingSlug:page?.slug||null})
  })
  app.post('/api/private/marketing-campaigns', (req,res)=>{
   const account=res.locals.id
-  if(!hasOption(account,'reports')||!hasOption(account,'crm')){res.status(403).send('Управление кампаниями доступно при включённых CRM и отчётах.');return}
+  if(!hasOption(account,'reports')||!hasOption(account,'crm')){sendApiError(res,403,'Управление кампаниями доступно при включённых CRM и отчётах.');return}
   const parsed=z.object({name:z.string().trim().min(1).max(80)}).strict().safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Название кампании должно содержать от 1 до 80 символов.');return}
+  if(!parsed.success){sendApiError(res,400,'Название кампании должно содержать от 1 до 80 символов.');return}
   try{
    const created=Date.now(),result=sql.prepare('INSERT INTO marketing_campaigns(account,name,active,created_at) VALUES(?,?,1,?)').run(account,parsed.data.name,created)
-   res.status(201).json({id:Number(result.lastInsertRowid),name:parsed.data.name,active:1,createdAt:created})
-  }catch{res.status(409).send('Кампания с таким названием уже существует.')}
+   sendApiErrorResponse(res,201,{id:Number(result.lastInsertRowid),name:parsed.data.name,active:1,createdAt:created})
+  }catch{sendApiError(res,409,'Кампания с таким названием уже существует.')}
  })
  app.post('/api/private/marketing-campaigns/:id/active',(req,res)=>{
   const account=res.locals.id,id=Number(req.params.id),active=req.body?.active
-  if(!hasOption(account,'reports')||!hasOption(account,'crm')){res.status(403).send('Управление кампаниями доступно при включённых CRM и отчётах.');return}
-  if(!Number.isSafeInteger(id)||id<=0||typeof active!=='boolean'){res.status(400).send('Проверьте кампанию и её статус.');return}
+  if(!hasOption(account,'reports')||!hasOption(account,'crm')){sendApiError(res,403,'Управление кампаниями доступно при включённых CRM и отчётах.');return}
+  if(!Number.isSafeInteger(id)||id<=0||typeof active!=='boolean'){sendApiError(res,400,'Проверьте кампанию и её статус.');return}
   const result=sql.prepare('UPDATE marketing_campaigns SET active=? WHERE account=? AND id=?').run(Number(active),account,id)
-  if(!result.changes){res.sendStatus(404);return}
+  if(!result.changes){sendApiError(res,404,Не найдено.);return}
   res.json({ok:true,id,active})
  })
 
  app.get('/api/private/client-analytics',(req,res)=>{
   const account=res.locals.id
-  if(!hasOption(account,'reports')||!hasOption(account,'crm')){res.status(403).send('Аналитика клиентов доступна при включённых CRM и отчётах.');return}
+  if(!hasOption(account,'reports')||!hasOption(account,'crm')){sendApiError(res,403,'Аналитика клиентов доступна при включённых CRM и отчётах.');return}
   const parsed=z.object({
    from:z.string().date(),to:z.string().date(),
    branch:z.coerce.number().int().min(-1).optional().default(-1),
    staff:z.coerce.number().int().positive().optional(),
    lostAfterDays:z.coerce.number().int().min(30).max(365).optional().default(90)
   }).safeParse(req.query)
-  if(!parsed.success){res.status(400).send('Проверьте параметры аналитики.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте параметры аналитики.');return}
   const {from,to,branch,staff,lostAfterDays}=parsed.data
-  if(to<from||Date.parse(to)-Date.parse(from)>365*86400000){res.status(400).send('Выберите период от 1 до 366 дней.');return}
+  if(to<from||Date.parse(to)-Date.parse(from)>365*86400000){sendApiError(res,400,'Выберите период от 1 до 366 дней.');return}
   const biz=res.locals.biz,items=catalog(account,biz),people=team(account),locations=branches(account)
   const clientRows=sql.prepare('SELECT id,name,phone,created_at AS createdAt FROM clients WHERE account=? ORDER BY id').all(account) as Array<{id:number,name:string,phone:string,createdAt:number}>
   const clientById=new Map(clientRows.map(client=>[client.id,client]))
@@ -343,10 +344,10 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  app.post('/api/private/access',async(req,res)=>{
   const {id}=res.locals
   const p=z.discriminatedUnion('action',[z.object({action:z.literal('invite'),staff:staffId,email}),z.object({action:z.literal('revoke'),staff:staffId})]).safeParse(req.body)
-  if(!p.success||!team(id).some(e=>e.active&&e.id===p.data.staff)){res.status(400).send('Проверьте сотрудника и почту.');return}
+  if(!p.success||!team(id).some(e=>e.active&&e.id===p.data.staff)){sendApiError(res,400,'Проверьте сотрудника и почту.');return}
   const u=p.data
   if(u.action==='revoke'){revoke(u.staff);res.json({list:directory(id)});return}
-  if(sql.prepare('SELECT 1 FROM staff_login WHERE email=? AND staff<>?').get(u.email,u.staff)){res.status(409).send('Этот адрес уже используется сотрудником.');return}
+  if(sql.prepare('SELECT 1 FROM staff_login WHERE email=? AND staff<>?').get(u.email,u.staff)){sendApiError(res,409,'Этот адрес уже используется сотрудником.');return}
   const code=randomBytes(16).toString('hex')
   sql.transaction(()=>{
    revoke(u.staff)
@@ -363,7 +364,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  })
  app.post('/api/staff/password/request',async(req,res)=>{
   const p=z.object({email}).safeParse(req.body)
-  if(!p.success){res.status(400).send('Укажите корректный адрес электронной почты.');return}
+  if(!p.success){sendApiError(res,400,'Укажите корректный адрес электронной почты.');return}
   const row=sql.prepare('SELECT account,staff,email FROM staff_login WHERE email=?').get(p.data.email) as {account:number,staff:number,email:string}|undefined
   if(row&&!blocked(row.account)&&team(row.account).some(e=>e.active&&e.id===row.staff))
    await requestRecovery(req,row.email,'staff',row.account,row.staff)
@@ -372,7 +373,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  app.post('/api/staff/password/reset',(req,res)=>resetPassword(req,res,'staff'))
  app.post('/api/staff/login',async(req,res)=>{
   const p=z.object({email,password:z.string().min(8).max(128),code:z.string().trim().max(64).optional()}).safeParse(req.body)
-  if(!p.success){res.status(400).send('Проверьте почту и пароль.');return}
+  if(!p.success){sendApiError(res,400,'Проверьте почту и пароль.');return}
   const u=p.data
   const read=()=>sql.prepare('SELECT * FROM staff_login WHERE email=?').get(u.email) as StaffLogin|undefined
   const before=read(),salt=before?.salt||randomBytes(16).toString('hex')
@@ -380,7 +381,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   const row=read()
   if(!row||!before||row.staff!==before.staff||blocked(row.account)||!team(row.account).some(e=>e.active&&e.id===row.staff)||
     (u.code?row.invite!==hash(u.code)||row.until<=Date.now():!row.pass||!row.email_verified||!timingSafeEqual(row.pass,pass))){
-   audit('Неудачный вход сотрудника',hash(u.email).slice(0,16));res.status(401).send('Неверные данные или доступ закрыт. Проверьте приглашение.');return
+   audit('Неудачный вход сотрудника',hash(u.email).slice(0,16));sendApiError(res,401,'Неверные данные или доступ закрыт. Проверьте приглашение.');return
   }
   if(u.code)sql.prepare('UPDATE staff_login SET pass=?,salt=?,invite=NULL,until=NULL,email_verified=1 WHERE staff=?').run(pass,salt,row.staff)
   const token=randomBytes(32).toString('hex')
@@ -391,38 +392,38 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
  app.post('/api/staff/logout',(req,res)=>{sql.prepare('DELETE FROM staff_session WHERE key=?').run(hash(req.get('X-Slot')||''));res.json(true)})
  app.get('/api/staff/telegram',(req,res)=>{
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
-  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
-   if(!hasOption(user.account,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}
+  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){sendApiError(res,401,'Доступ закрыт. Войдите заново.');return}
+   if(!hasOption(user.account,'telegram')){sendApiError(res,403,'Telegram-бот не входит в ваш тариф.');return}
   res.json(telegram.getTeamSettings(user.account,'staff',user.staff))
  })
  app.post('/api/staff/telegram',(req,res)=>{
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
   const parsed=z.object({enabled:z.boolean()}).safeParse(req.body)
-  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
-   if(!hasOption(user.account,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}
-  if(!parsed.success){res.status(400).send('Проверьте настройки уведомлений.');return}
+  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){sendApiError(res,401,'Доступ закрыт. Войдите заново.');return}
+   if(!hasOption(user.account,'telegram')){sendApiError(res,403,'Telegram-бот не входит в ваш тариф.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте настройки уведомлений.');return}
   res.json(telegram.saveTeamSettings(user.account,'staff',user.staff,parsed.data.enabled))
  })
  app.post('/api/staff/telegram/link',(req,res)=>{
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
-  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
-   if(!hasOption(user.account,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}
+  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){sendApiError(res,401,'Доступ закрыт. Войдите заново.');return}
+   if(!hasOption(user.account,'telegram')){sendApiError(res,403,'Telegram-бот не входит в ваш тариф.');return}
   const link=telegram.issueTeamLink(user.account,'staff',user.staff)
-  if(!link){res.status(503).send('Telegram-бот не настроен или отключён. Обратитесь к владельцу организации.');return}
+  if(!link){sendApiError(res,503,'Telegram-бот не настроен или отключён. Обратитесь к владельцу организации.');return}
   res.json(link)
  })
   app.post('/api/staff/avatar',async(req,res)=>{
   const user=sql.prepare('SELECT account,staff FROM staff_session WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number}|undefined
-  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){res.sendStatus(401);return}
+  if(!user||blocked(user.account)||!team(user.account).some(e=>e.id===user.staff&&e.active)){sendApiError(res,401,Требуется авторизация.);return}
   res.json({avatar:await saveAvatar(user.account,user.staff,req.body?.image)})
  })
 app.get('/api/staff/agenda',(req,res)=>{
   const user=sql.prepare('SELECT account,staff,company,biz FROM staff_session JOIN owners ON owners.id=account WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number,staff:number,company:string,biz:number}|undefined
   const e=user&&team(user.account).find(x=>x.active&&x.id===user.staff)
-  if(!user||!e||blocked(user.account)){res.status(401).send('Доступ закрыт. Войдите заново.');return}
-  if(!hasOption(user.account,'calendar')){res.status(403).send('Календарь и расписания не входят в тариф.');return}
+  if(!user||!e||blocked(user.account)){sendApiError(res,401,'Доступ закрыт. Войдите заново.');return}
+  if(!hasOption(user.account,'calendar')){sendApiError(res,403,'Календарь и расписания не входят в тариф.');return}
   const day=z.string().date().safeParse(req.query.day)
-  if(!day.success){res.status(400).send('Проверьте дату.');return}
+  if(!day.success){sendApiError(res,400,'Проверьте дату.');return}
   const items=catalog(user.account,user.biz),locations=branches(user.account)
   const rows=visits(user.account).filter(v=>v.staff===e.id&&v.day===day.data).sort((a,b)=>a.start-b.start).map(v=>({
    id:v.id,start:v.start,name:v.name,price:items[v.service].price,detail:v.detail,service:items[v.service].name,minutes:items[v.service].minutes,branch:locations.find(x=>x.id===(v.branch??0))?.name
@@ -440,10 +441,10 @@ app.get('/api/staff/agenda',(req,res)=>{
   const role=req.query.role
   const clientId=process.env.YANDEX_CLIENT_ID||''
   const redirectUri=process.env.YANDEX_REDIRECT_URI||((process.env.SITE_URL||'').replace(/\/$/,'')+'/api/auth/yandex/callback')
-  if(!clientId||!process.env.YANDEX_CLIENT_SECRET||!/^https:\/\//.test(redirectUri)){res.status(503).send('Вход через Yandex ID ещё не настроен.');return}
+  if(!clientId||!process.env.YANDEX_CLIENT_SECRET||!/^https:\/\//.test(redirectUri)){sendApiError(res,503,'Вход через Yandex ID ещё не настроен.');return}
   const intent=req.query.intent==='register'?'register':'login'
-  if((role!=='owner'&&role!=='staff')||(intent==='register'&&role!=='owner')){res.sendStatus(400);return}
-  if(intent==='register'&&!publicSite.registration){res.status(403).send('Регистрация новых организаций отключена.');return}
+  if((role!=='owner'&&role!=='staff')||(intent==='register'&&role!=='owner')){sendApiError(res,400,Некорректный запрос.);return}
+  if(intent==='register'&&!publicSite.registration){sendApiError(res,403,'Регистрация новых организаций отключена.');return}
   const state=randomBytes(32).toString('hex')
   sql.prepare('DELETE FROM yandex_auth_states WHERE expires<=?').run(Date.now())
   sql.prepare('INSERT INTO yandex_auth_states(state,role,expires) VALUES(?,?,?)').run(state,intent==='register'?'owner:register':role,Date.now()+10*60_000)
@@ -455,12 +456,12 @@ app.get('/api/staff/agenda',(req,res)=>{
  })
  app.post('/api/auth/yandex/delete/start',(req,res)=>{
    const session=sql.prepare('SELECT account FROM sessions WHERE key=? AND expires>?').get(hash(req.get('X-Slot')||''),Date.now()) as {account:number}|undefined
-   if(!session){res.status(401).send('Войдите в аккаунт заново.');return}
+   if(!session){sendApiError(res,401,'Войдите в аккаунт заново.');return}
    const linked=sql.prepare("SELECT 1 FROM yandex_accounts WHERE role='owner' AND account=?").get(session.account)
-   if(!linked){res.status(400).send('Для этой организации не привязан Yandex ID.');return}
+   if(!linked){sendApiError(res,400,'Для этой организации не привязан Yandex ID.');return}
    const clientId=process.env.YANDEX_CLIENT_ID||'',clientSecret=process.env.YANDEX_CLIENT_SECRET||''
    const redirectUri=process.env.YANDEX_REDIRECT_URI||((process.env.SITE_URL||'').replace(/\/$/,'')+'/api/auth/yandex/callback')
-   if(!clientId||!clientSecret||!/^https:\/\//.test(redirectUri)){res.status(503).send('Вход через Yandex ID ещё не настроен.');return}
+   if(!clientId||!clientSecret||!/^https:\/\//.test(redirectUri)){sendApiError(res,503,'Вход через Yandex ID ещё не настроен.');return}
    const state=randomBytes(32).toString('hex')
    sql.prepare('DELETE FROM yandex_auth_states WHERE expires<=?').run(Date.now())
    sql.prepare('INSERT INTO yandex_auth_states(state,role,expires) VALUES(?,?,?)').run(state,'owner:delete:'+session.account,Date.now()+10*60_000)
