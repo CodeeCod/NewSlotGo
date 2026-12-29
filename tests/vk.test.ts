@@ -22,11 +22,16 @@ db.exec(`
  INSERT INTO catalogs VALUES(7,'[{"name":"Консультация"}]');
  INSERT INTO members VALUES(3,7,'{"name":"Иван"}');
 `)
-const sent:Array<{url:string,body:string}>=[]
+const sent:Array<{url:string,body:string,headers:Record<string,string>}>=[]
 const fetcher=(async(input:any,init?:RequestInit)=>{
  const url=String(input),body=String(init?.body||'')
- sent.push({url,body})
+ sent.push({url,body,headers:Object.fromEntries(new Headers(init?.headers).entries())})
  if(url.includes('groups.getById'))return new Response(JSON.stringify({response:{groups:[{id:123,name:'Тестовое сообщество'}]}}),{status:200})
+ if(url.endsWith('/api/book/salon/otp/request'))return new Response(JSON.stringify({ok:true,challengeId:'123e4567-e89b-12d3-a456-426614174000'}),{status:200})
+ if(url.endsWith('/api/book/salon/otp/verify'))return new Response(JSON.stringify({ok:true,sessionToken:'client-history-session-token-012345678901234567890123456789'}),{status:200})
+ if(url.endsWith('/api/book/salon/client/history'))return new Response(JSON.stringify({client:{name:'Клиент'},appointments:[{id:99,day:new Date(Date.now()+3*86400000).toISOString().slice(0,10),start:600,service:0,staff:3,branch:0}]}),{status:200})
+ if(url.endsWith('/api/book/salon/client/appointments/99/cancel'))return new Response(JSON.stringify({ok:true,id:99}),{status:200})
+ if(url.endsWith('/api/book/salon/client/appointments/99/reschedule'))return new Response(JSON.stringify({ok:true,id:99}),{status:200})
  if(url.includes('/api/book/salon/times'))return new Response(JSON.stringify([600]),{status:200})
  if(url.endsWith('/api/book/salon')&&init?.method==='POST')return new Response(JSON.stringify({ok:true,id:99}),{status:201})
  if(url.endsWith('/api/book/salon'))return new Response(JSON.stringify({company:'Тестовый салон',biz:0,smsVerificationEnabled:false,branches:[{id:0,name:'Основной'}],services:[{id:0,name:'Консультация',price:1000,people:[{id:3,name:'Иван',branch:0}]}]}),{status:200})
@@ -88,4 +93,36 @@ test('VK client can complete a public booking through the community conversation
  assert.match(bookingRequest.body,/Консультация|\"service\":0/)
  assert.ok(sent.some(item=>item.url.includes('/api/book/salon/times')),'available times must be loaded from SlotGo')
  assert.ok(sent.some(item=>item.url.includes('messages.send')&&new URLSearchParams(item.body).get('message')?.includes('Запись успешно создана')),'client should receive booking confirmation')
+})
+
+
+test('VK client can verify phone, view upcoming bookings, reschedule and cancel only through its verified history session',async()=>{
+ const saved=service.saveSettings(7,{groupId:'123',accessToken:'test-token',enabled:true,notifyCreated:true,notifyChanged:true,notifyCancelled:true})
+ const send=async(text:string,index?:number,eventId?:string)=>{
+  const payload=index===undefined?undefined:{slotgo:'choose',index}
+  service.handleCallback(7,{type:'message_new',group_id:123,secret:saved.callbackSecret,event_id:eventId||'management-'+Math.random(),object:{message:{from_id:7100,peer_id:7100,text,payload:payload?JSON.stringify(payload):undefined}}})
+  await new Promise(resolve=>setTimeout(resolve,35))
+ }
+ await send('запись salon',undefined,'management-start')
+ await send('мои записи')
+ await send('+79000000000')
+ await send('123456')
+ await send('1',0)
+ await send('2',1)
+ await send('1',0)
+ await send('1',0)
+ await send('1',0)
+ const move=sent.find(item=>item.url.endsWith('/api/book/salon/client/appointments/99/reschedule'))
+ assert.ok(move,'VK should request rescheduling through the authenticated SlotGo endpoint')
+ assert.equal(move.headers.Authorization,'Bearer client-history-session-token-012345678901234567890123456789')
+ assert.match(move.body,/"day":/)
+ await send('мои записи')
+ await send('+79000000000')
+ await send('123456')
+ await send('1',0)
+ await send('1',0)
+ await send('1',0)
+ const cancel=sent.find(item=>item.url.endsWith('/api/book/salon/client/appointments/99/cancel'))
+ assert.ok(cancel,'VK should request cancellation through the authenticated SlotGo endpoint')
+ assert.equal(cancel.headers.Authorization,'Bearer client-history-session-token-012345678901234567890123456789')
 })
