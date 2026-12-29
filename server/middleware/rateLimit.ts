@@ -1,3 +1,4 @@
+import { sendApiError } from '../api-error'
 import type { Request, Response, NextFunction } from 'express'
 
 interface Entry { count: number; resetAt: number }
@@ -28,7 +29,7 @@ export function rateLimit(options: {
 
     if (entry.count >= max) {
       res.setHeader('Retry-After', String(Math.max(1, Math.ceil((entry.resetAt - now) / 1000))))
-      res.status(429).json({ message: 'Слишком много запросов. Повторите попытку позже.' })
+      sendApiError(res, 429, 'Слишком много запросов. Повторите попытку позже.')
       return
     }
 
