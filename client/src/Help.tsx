@@ -30,7 +30,7 @@ export function Help(){
  const [role,setRole]=useState<'owner'|'employee'>('owner')
  return <PublicLayout className="helpPage" mainClassName="helpPageMain"
   header={<PublicHeader className="helpHeader" links={[{label:'На главную',href:'/'},{label:'Войти в кабинет',href:'/#signup'}]}/>}
-  footer={<PublicFooter className="helpFooter" links={[{label:'Пользовательское соглашение',href:'/terms'},{label:'Политика конфиденциальности',href:'/privacy'},{label:'Версия для чтения и печати',href:'/docs/USER-GUIDE.md'}]} trailing={<span>Справка доступна без авторизации.</span>}/>}>
+  footer={<PublicFooter className="helpFooter" links={[{label:'Пользовательское соглашение',href:'/terms'},{label:'Версия для чтения и печати',href:'/docs/USER-GUIDE.md'}]} trailing={<span>Справка доступна без авторизации.</span>}/>}>
   <PublicPageIntro className="helpHero" eyebrow="ЦЕНТР ПОМОЩИ SLOTGO" title="Руководство пользователя" description="Инструкции для владельцев организаций и сотрудников. Доступ без авторизации."/>
   <div className="helpContent"><div className="helpRole" role="tablist" aria-label="Выберите руководство"><button role="tab" aria-selected={role==='owner'} className={role==='owner'?'active':''} onClick={()=>setRole('owner')}>Кабинет владельца</button><button role="tab" aria-selected={role==='employee'} className={role==='employee'?'active':''} onClick={()=>setRole('employee')}>Кабинет сотрудника</button></div>{role==='owner'?<Guide title="Руководство владельца" items={owner} image="/docs/images/owner-workspace.svg" alt="Схема рабочего пространства владельца"/>:<Guide title="Руководство сотрудника" items={employee} image="/docs/images/employee-workspace.svg" alt="Схема личного кабинета сотрудника"/>}</div>
  </PublicLayout>
