@@ -6,7 +6,7 @@ test('404 document replaces the SPA root with the branded not-found page',()=>{
   const html=renderNotFoundDocument('<!doctype html><html><head></head><body><div id="root"></div></body></html>')
   assert.ok(html.includes('<main class="slotgo-not-found" role="main">'))
   assert.ok(html.includes('class="slotgo-not-found__brand-word">Slot<span>Go</span>'))
-  assert.ok(html.includes('.slotgo-not-found__brand-word{color:#24233a}'))
+  assert.ok(html.includes('.slotgo-not-found__brand-word{color:#17172d}'))
   assert.ok(html.includes('.slotgo-not-found__brand-word span{color:var(--sg-public-violet)}'))
   assert.ok(html.includes('<nav aria-label="Навигация"><a href="/help">Руководство</a>'))
   assert.ok(html.includes('@media(max-width:600px)'))
