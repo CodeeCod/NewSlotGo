@@ -402,6 +402,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const telegram=telegramRoutes(app,sql,audit)
  app.get('/api/private/telegram-notifications',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getSettings(res.locals.id))})
  app.post('/api/private/telegram-notifications',(req,res)=>{
+  if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
   const parsed=z.object({enabled:z.boolean(),confirmations:z.boolean(),reminders24h:z.boolean(),reminders2h:z.boolean()}).safeParse(req.body)
   if(!parsed.success){res.status(400).send('Проверьте настройки Telegram-уведомлений.');return}
   const settings=telegram.saveSettings(res.locals.id,parsed.data)
@@ -410,6 +411,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  })
  app.get('/api/private/telegram-team',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getTeamSettings(res.locals.id,'owner'))})
  app.post('/api/private/telegram-team',(req,res)=>{
+  if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
   const parsed=z.object({enabled:z.boolean()}).safeParse(req.body)
   if(!parsed.success){res.status(400).send('Проверьте настройки уведомлений владельца.');return}
   const settings=telegram.saveTeamSettings(res.locals.id,'owner',undefined,parsed.data.enabled)
@@ -417,6 +419,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   res.json(settings)
  })
  app.post('/api/private/telegram-team/link',(_,res)=>{
+  if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
   const link=telegram.issueTeamLink(res.locals.id,'owner')
   if(!link){res.status(503).send('Telegram-бот не настроен или отключён. Обратитесь к администратору SlotGo.');return}
   res.json(link)
