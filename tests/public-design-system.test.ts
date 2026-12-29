@@ -30,6 +30,7 @@ test('all public entry pages and customer booking use the shared shell',()=>{
   const source=read(path)
   assert.ok(source.includes("from './PublicLayout'"),path)
   assert.ok(source.includes('<PublicLayout'),path)
+  assert.ok(!source.includes("href:'/privacy'"),path)
  }
 })
 
