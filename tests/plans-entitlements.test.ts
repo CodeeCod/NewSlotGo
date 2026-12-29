@@ -72,6 +72,8 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal(disabled.status, 200, await disabled.text())
     assert.equal((await api('/api/private/telegram-notifications', { headers })).status, 403)
     assert.equal((await api('/api/private/telegram-team', { headers })).status, 403)
+    assert.equal((await api('/api/private/telegram-notifications', { ...json({enabled:true,confirmations:true,reminders24h:true,reminders2h:true}), headers })).status, 403)
+    assert.equal((await api('/api/private/telegram-team', { ...json({enabled:true}), headers })).status, 403)
     const publicPlans = await api('/api/plans')
     const publicDocument = await publicPlans.json() as {options:Array<{id:string}>;plans:Array<{options:string[]}>}
     assert.equal(publicDocument.options.some(option => option.id === 'telegram'), false)
