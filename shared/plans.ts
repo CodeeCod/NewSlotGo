@@ -7,10 +7,11 @@ export const initialPricing:Pricing={revision:1,options:[
  {id:'reports',name:'Отчёты по загрузке команды'},
  {id:'push',name:'Push-уведомления'},
  {id:'telegram',name:'Telegram-бот SlotGo'},
+ {id:'vk',name:'Уведомления через VK'},
  {id:'sms',name:'SMS через GreenSMS'},
  {id:'crm',name:'CRM и история клиентов',enabled:true}
 ],plans:[
  {id:'start',name:'Старт',price:0,description:'Для салонов, барбершопов и автосервисов.',status:'active',limit:0,online:true,options:['calendar','services']},
  {id:'business',name:'Бизнес',price:990,description:'Для растущей команды и нескольких филиалов.',status:'active',limit:0,online:true,options:['calendar','services','branches','reports']},
- {id:'professional',name:'Профессиональный',price:1990,description:'Полный набор возможностей SlotGo для профессиональной работы.',status:'active',limit:0,online:true,options:['calendar','services','branches','reports','push','telegram','crm']}
+ {id:'professional',name:'Профессиональный',price:1990,description:'Полный набор возможностей SlotGo для профессиональной работы.',status:'active',limit:0,online:true,options:['calendar','services','branches','reports','push','telegram','vk','crm']}
 ]}
