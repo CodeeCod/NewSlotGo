@@ -29,6 +29,9 @@ if(missingOptions.length)storedDocument.options.push(...missingOptions)
 // CRM is globally available after migration; the superadministrator can disable it later.
 const crmOption=storedDocument.options.find(item=>item.id==='crm')
 if(crmOption&&crmOption.enabled===undefined){crmOption.enabled=true;optionsMigrated=true}
+// Telegram is a platform-wide switch as well as a plan entitlement.
+const telegramOption=storedDocument.options.find(item=>item.id==='telegram')
+if(telegramOption&&telegramOption.enabled===undefined){telegramOption.enabled=true;optionsMigrated=true}
 if(optionsMigrated){
  storedDocument.revision++
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))
