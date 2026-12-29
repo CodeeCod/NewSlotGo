@@ -220,6 +220,95 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    .flatMap(row=>{try{const d=JSON.parse(row.details);return d.clientId===client.id?[{id:row.id,day:d.day,start:d.start,service:d.service,staff:d.staff,branch:d.branch}]:[]}catch{return []}})
   res.json({client,events:history,appointments})
  })
+
+ app.post('/api/book/:slug/client/appointments/:appointmentId/cancel',(req,res)=>{
+  const {id,biz}=res.locals.org
+  if(!hasOption(id,'crm')){sendApiError(res,403,'CRM не входит в тариф организации.');return}
+  const authorization=req.get('Authorization')||''
+  const phone=getClientHistorySession(id,authorization.startsWith('Bearer ')?authorization.slice(7):'')
+  if(!phone){sendApiError(res,401,'Сессия клиента истекла. Подтвердите телефон ещё раз.');return}
+  const appointmentId=Number(req.params.appointmentId)
+  if(!Number.isSafeInteger(appointmentId)||appointmentId<=0){sendApiError(res,400,'Некорректный номер записи.');return}
+  const result=sql.transaction(()=>{
+   const row=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(id,appointmentId) as {details:string}|undefined
+   if(!row)return {status:404 as const,message:'Запись не найдена.'}
+   let appointment:any
+   try{appointment={...JSON.parse(row.details),id:appointmentId}}catch{return {status:409 as const,message:'Не удалось прочитать запись.'}}
+   const normalized=normalizePhone(appointment.phone)
+   const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number}|undefined
+   if(!client||normalized!==phone||Number(appointment.clientId)!==client.id)return {status:404 as const,message:'Запись не найдена.'}
+   const starts=Date.parse(appointment.day+'T'+String(Math.floor(appointment.start/60)).padStart(2,'0')+':'+String(appointment.start%60).padStart(2,'0')+':00+03:00')
+   if(!Number.isFinite(starts)||starts<=Date.now())return {status:409 as const,message:'Запись уже началась или завершилась. Отмена через VK недоступна.'}
+   upsertClient(id,appointment.name,phone,appointmentId,'booking_cancelled',{day:appointment.day,start:appointment.start,service:appointment.service,staff:appointment.staff,branch:appointment.branch??0})
+   const deleted=sql.prepare('DELETE FROM appointments WHERE account=? AND id=?').run(id,appointmentId)
+   if(!deleted.changes)return {status:404 as const,message:'Запись не найдена.'}
+   enqueueNotification('cancelled',id,appointment.day+' '+time(appointment.start)+' МСК')
+   return {status:200 as const,appointment}
+  }).immediate()
+  if(result.status!==200){sendApiError(res,result.status,result.message);return}
+  const appointment=result.appointment
+  vk.notifyAppointment(id,appointment,'cancelled')
+  queueMaxAppointment(id,appointment,'cancelled')
+  cancelPendingGreenSmsReminders(id,appointment.id)
+  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
+  const serviceName=catalog(id,biz)[appointment.service]?.name||'услуга'
+  queueGreenSms(id,'cancelled','client-vk-'+appointment.id+'-cancelled-'+Date.now(),phone,company+': запись отменена на '+appointment.day+' в '+time(appointment.start)+'. Услуга: '+serviceName+'.',{
+   client_name:appointment.name,service_name:serviceName,employee_name:team(id).find(e=>e.id===appointment.staff)?.name||'',
+   booking_date:appointment.day,booking_time:time(appointment.start),company_name:company,
+   branch_name:branches(id).find(b=>b.id===appointment.branch)?.name||'',
+  })
+  telegram.notifyAppointment(id,appointment,'cancelled')
+  telegram.notifyTeamAppointment(id,appointment,'cancelled')
+  void telegram.drain()
+  audit('Клиент отменил запись через VK','Организация № '+id+' · Запись № '+appointment.id)
+  res.json({ok:true,id:appointment.id})
+ })
+ app.post('/api/book/:slug/client/appointments/:appointmentId/reschedule',(req,res)=>{
+  const {id,biz}=res.locals.org
+  if(!hasOption(id,'crm')||!hasOption(id,'calendar')){sendApiError(res,403,'Управление записью доступно при включённых CRM и календаре.');return}
+  const authorization=req.get('Authorization')||''
+  const phone=getClientHistorySession(id,authorization.startsWith('Bearer ')?authorization.slice(7):'')
+  if(!phone){sendApiError(res,401,'Сессия клиента истекла. Подтвердите телефон ещё раз.');return}
+  const appointmentId=Number(req.params.appointmentId)
+  const parsed=z.object({day:z.string().date(),start:z.number().int().min(540).max(1170).refine(value=>value%15===0)}).strict().safeParse(req.body)
+  if(!Number.isSafeInteger(appointmentId)||appointmentId<=0||!parsed.success){sendApiError(res,400,'Проверьте дату и время новой записи.');return}
+  const result=sql.transaction(()=>{
+   const row=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(id,appointmentId) as {details:string}|undefined
+   if(!row)return {status:404 as const,message:'Запись не найдена.'}
+   let appointment:any
+   try{appointment={...JSON.parse(row.details),id:appointmentId}}catch{return {status:409 as const,message:'Не удалось прочитать запись.'}}
+   const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number}|undefined
+   if(!client||normalizePhone(appointment.phone)!==phone||Number(appointment.clientId)!==client.id)return {status:404 as const,message:'Запись не найдена.'}
+   const starts=Date.parse(appointment.day+'T'+String(Math.floor(appointment.start/60)).padStart(2,'0')+':'+String(appointment.start%60).padStart(2,'0')+':00+03:00')
+   if(!Number.isFinite(starts)||starts<=Date.now())return {status:409 as const,message:'Запись уже началась или завершилась. Перенос через VK недоступен.'}
+   if(!available(id,biz,parsed.data.day,appointment.staff,appointment.service).includes(parsed.data.start))return {status:409 as const,message:'Это время уже недоступно. Выберите другой интервал.'}
+   const updated={...appointment,day:parsed.data.day,start:parsed.data.start}
+   const clientId=upsertClient(id,updated.name,phone,appointmentId,'booking_updated',{day:updated.day,start:updated.start,service:updated.service,staff:updated.staff,branch:updated.branch??0})
+   if(clientId)updated.clientId=clientId
+   const changed=sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify(updated),id,appointmentId)
+   if(!changed.changes)return {status:404 as const,message:'Запись не найдена.'}
+   enqueueNotification('changed',id,updated.day+' '+time(updated.start)+' МСК')
+   return {status:200 as const,appointment:updated}
+  }).immediate()
+  if(result.status!==200){sendApiError(res,result.status,result.message);return}
+  const appointment=result.appointment
+  vk.notifyAppointment(id,appointment,'changed')
+  queueMaxAppointment(id,appointment,'changed')
+  cancelPendingGreenSmsReminders(id,appointment.id)
+  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
+  const serviceName=catalog(id,biz)[appointment.service]?.name||'услуга'
+  queueGreenSms(id,'changed','client-vk-'+appointment.id+'-changed-'+appointment.day+'-'+appointment.start,phone,company+': запись перенесена на '+appointment.day+' в '+time(appointment.start)+'. Услуга: '+serviceName+'.',{
+   client_name:appointment.name,service_name:serviceName,employee_name:team(id).find(e=>e.id===appointment.staff)?.name||'',
+   booking_date:appointment.day,booking_time:time(appointment.start),company_name:company,
+   branch_name:branches(id).find(b=>b.id===appointment.branch)?.name||'',
+  })
+  telegram.notifyAppointment(id,appointment,'changed')
+  telegram.notifyTeamAppointment(id,appointment,'changed')
+  void telegram.drain()
+  audit('Клиент перенёс запись через VK','Организация № '+id+' · Запись № '+appointment.id)
+  res.json({ok:true,id:appointment.id,day:appointment.day,start:appointment.start})
+ })
+
  app.post('/api/book/:slug/analytics',(req,res)=>{
   const parsed=z.object({event:z.literal('booking_start'),sessionId:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/),attribution:z.unknown().optional()}).safeParse(req.body)
   if(!parsed.success){sendApiError(res,400,'Некорректное событие аналитики.');return}
