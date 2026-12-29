@@ -216,7 +216,10 @@ test('selecting the current plan cancels a previously scheduled downgrade',()=>{
 test('an immediate upgrade cancels a pending downgrade and charges the upgraded plan',()=>{
  const due=resetPlanChangeFixture()
  const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
- current.plans.push({...current.plans[0],id:'premium-after-pending',name:'Премиум+',price:2000,status:'active'})
+ current.plans.push(
+  {...current.plans[0],id:'free-downgrade',name:'Бесплатный',price:0,status:'active'},
+  {...current.plans[0],id:'premium-after-pending',name:'Премиум+',price:2000,status:'active'}
+ )
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
  const scheduled=changeOwnerPlan(1,'free-downgrade',due-1000)
  assert.equal(scheduled.ok,true)
