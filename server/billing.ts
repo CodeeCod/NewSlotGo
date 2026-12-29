@@ -70,9 +70,9 @@ export function processDueSubscriptions(now=Date.now()){
     if(wallet.pending_plan&&wallet.pending_plan_at!==null&&wallet.pending_plan_at<=due){
      const pending=pricing().plans.find(plan=>plan.id===wallet.pending_plan&&plan.status==='active')
      if(pending){
-      const previous=assignedPlan(account)
+      const previous=sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}|undefined
       assign(account,pending.id);downgraded++
-      sql.prepare("INSERT INTO billing_plan_history(account,from_plan,to_plan,action,effective_at,created_at) VALUES(?,?,?,'applied',?,?)").run(account,previous.id,pending.id,due,now)
+      sql.prepare("INSERT INTO billing_plan_history(account,from_plan,to_plan,action,effective_at,created_at) VALUES(?,?,?,'applied',?,?)").run(account,previous?.plan||'unknown',pending.id,due,now)
      }
      sql.prepare('UPDATE billing_wallets SET pending_plan=NULL,pending_plan_at=NULL WHERE account=?').run(account)
      wallet.pending_plan=null;wallet.pending_plan_at=null
