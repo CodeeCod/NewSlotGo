@@ -189,6 +189,12 @@ test('owner registration requires email confirmation and offers a resend action'
     await current.getByLabel('Название организации').fill('Frontend Test Studio');
     await current.getByLabel('Электронная почта').fill('frontend.owner@example.test');
     await current.getByLabel('Пароль').fill('Frontend-test-password-2026');
+    const agreement = current.locator('input[name="acceptedUserAgreement"]');
+    await agreement.waitFor({ state: 'visible' });
+    assert.equal(await agreement.isChecked(), false, 'user agreement must not be accepted by default');
+    assert.equal(await agreement.evaluate((input: HTMLInputElement) => input.required && !input.form?.checkValidity()), true,
+      'registration must be blocked until the user accepts the agreement');
+    await agreement.check();
     await current.getByRole('button', { name: 'Создать кабинет' }).click();
     await current.getByRole('alert').filter({ hasText: /организация создана/i }).waitFor();
     await current.getByRole('button', { name: 'Отправить письмо повторно' }).waitFor();
