@@ -70,11 +70,14 @@ test('VK callback rejects an incorrect secret and feature-disabled accounts cann
 
 test('VK client can complete a public booking through the community conversation',async()=>{
  const saved=service.saveSettings(7,{groupId:'123',accessToken:'test-token',enabled:true,notifyCreated:true,notifyChanged:true,notifyCancelled:true})
- const send=async(text:string,payload?:any)=>{
-  service.handleCallback(7,{type:'message_new',group_id:123,secret:saved.callbackSecret,object:{message:{from_id:7001,peer_id:7001,text,payload:payload?JSON.stringify(payload):undefined}}})
+ const send=async(text:string,payload?:any,eventId?:string)=>{
+  service.handleCallback(7,{type:'message_new',group_id:123,secret:saved.callbackSecret,event_id:eventId,object:{message:{from_id:7001,peer_id:7001,text,payload:payload?JSON.stringify(payload):undefined}}})
   await new Promise(resolve=>setTimeout(resolve,30))
  }
- await send('запись salon')
+ await send('запись salon',undefined,'duplicate-event-1')
+ const afterFirstPrompt=sent.filter(item=>item.url.includes('messages.send')).length
+ await send('запись salon',undefined,'duplicate-event-1')
+ assert.equal(sent.filter(item=>item.url.includes('messages.send')).length,afterFirstPrompt,'duplicate Callback API event must not be processed twice')
  await send('1',{slotgo:'choose',index:0})
  await send('1',{slotgo:'choose',index:0})
  await send('1',{slotgo:'choose',index:0})
