@@ -26,27 +26,37 @@ export function renderSeoHtml(distPath:string,pathname:string,base=false,nonce='
 }
 export function renderNotFoundDocument(html:string):string {
   const page = `<main class="slotgo-not-found" role="main">
-    <a class="slotgo-not-found__brand" href="/" aria-label="SlotGo — главная"><img src="/favicon.svg" alt=""><span class="slotgo-not-found__brand-word">Slot<span>Go</span></span></a>
+    <header class="slotgo-not-found__header">
+      <a class="slotgo-not-found__brand" href="/" aria-label="SlotGo — главная"><img src="/favicon.svg" alt=""><span class="slotgo-not-found__brand-word">Slot<span>Go</span></span></a>
+      <nav aria-label="Навигация"><a href="/help">Руководство</a><a href="/terms">Пользовательское соглашение</a></nav>
+    </header>
     <section class="slotgo-not-found__content">
       <p class="slotgo-not-found__code">404</p>
       <h1>Страница не найдена</h1>
       <p>Возможно, адрес указан неверно или страница была перемещена.</p>
       <a class="slotgo-not-found__home" href="/">На главную</a>
     </section>
-    <footer>© SlotGo</footer>
+    <footer><span>© SlotGo</span><a href="/help">Помощь</a><a href="/terms">Пользовательское соглашение</a></footer>
   </main>
   <style>
-    .slotgo-not-found{min-height:100vh;box-sizing:border-box;display:flex;flex-direction:column;padding:28px max(24px,calc((100vw - 1120px)/2));font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#24233a;background:#fff}
-    .slotgo-not-found__brand{display:inline-flex;align-items:center;gap:9px;width:max-content;color:#24233a;text-decoration:none;font-size:24px;font-weight:750;letter-spacing:-1px}.slotgo-not-found__brand-word{display:inline;white-space:nowrap}
+    .slotgo-not-found{--sg-public-violet:#5948e9;min-height:100vh;min-height:100dvh;height:auto!important;box-sizing:border-box;display:flex;flex-direction:column;width:min(1160px,100%);margin:auto;padding:0 clamp(16px,3vw,30px);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17172d;background:#fff}
+    .slotgo-not-found__header{height:auto;min-height:76px;padding:12px 0;display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid #e6e8ef}
+    .slotgo-not-found__header nav{display:flex;align-items:center;gap:18px;height:auto}
+    .slotgo-not-found__header nav a,.slotgo-not-found footer a{color:#69728a;text-decoration:none;font-size:13px}
+    .slotgo-not-found__header nav a:hover,.slotgo-not-found footer a:hover{color:var(--sg-public-violet)}
+    .slotgo-not-found__brand{display:inline-flex;align-items:center;gap:9px;width:max-content;color:#17172d;text-decoration:none;font-size:24px;font-weight:750;letter-spacing:-1px}.slotgo-not-found__brand-word{display:inline;white-space:nowrap}
     .slotgo-not-found__brand img{width:30px;height:30px}
-    .slotgo-not-found__brand-word{color:#24233a}\n    .slotgo-not-found__brand-word span{color:#5948e9}
+    .slotgo-not-found__brand-word{color:#17172d}
+    .slotgo-not-found__brand-word span{color:var(--sg-public-violet)}
     .slotgo-not-found__content{width:min(100%,560px);margin:auto;text-align:center;padding:64px 0}
-    .slotgo-not-found__code{margin:0;color:#5948e9;font-size:clamp(76px,16vw,132px);font-weight:800;line-height:1;letter-spacing:-.07em}
+    .slotgo-not-found__code{margin:0;color:var(--sg-public-violet);font-size:clamp(76px,16vw,132px);font-weight:800;line-height:1;letter-spacing:-.07em}
     .slotgo-not-found h1{margin:22px 0 12px;font-size:clamp(28px,5vw,40px);letter-spacing:-.04em}
-    .slotgo-not-found__content>p:not(.slotgo-not-found__code){margin:0 auto;color:#77758a;font-size:16px;line-height:1.65}
-    .slotgo-not-found__home{display:inline-flex;align-items:center;justify-content:center;margin-top:28px;padding:13px 24px;border-radius:12px;background:#5948e9;color:#fff;text-decoration:none;font-weight:650;transition:background .15s}
+    .slotgo-not-found__content>p:not(.slotgo-not-found__code){margin:0 auto;color:#69728a;font-size:16px;line-height:1.65}
+    .slotgo-not-found__home{display:inline-flex;align-items:center;justify-content:center;margin-top:28px;padding:13px 24px;border-radius:12px;background:var(--sg-public-violet);color:#fff;text-decoration:none;font-weight:650;transition:background .15s}
     .slotgo-not-found__home:hover{background:#4938d4}
-    .slotgo-not-found footer{padding-top:24px;border-top:1px solid #eeedf3;text-align:center;color:#9694a5;font-size:13px}
+    .slotgo-not-found footer{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:16px;padding:22px 0;border-top:1px solid #e6e8ef;color:#9694a5;font-size:13px}
+    @media(max-width:600px){.slotgo-not-found__header{min-height:66px;padding:9px 0;align-items:center}.slotgo-not-found__header nav{display:none}.slotgo-not-found__header nav{gap:8px}.slotgo-not-found__header nav a{font-size:11px}.slotgo-not-found__brand{font-size:22px;gap:6px}.slotgo-not-found__brand img{width:26px;height:26px}.slotgo-not-found__content{padding:42px 0}.slotgo-not-found footer{justify-content:flex-start;gap:12px}}
+    @media(max-width:360px){.slotgo-not-found__header nav a{font-size:10px}.slotgo-not-found__header nav{gap:5px}}
   </style>`;
   return html.replace('<div id="root"></div>', page);
 }

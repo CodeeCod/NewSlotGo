@@ -1,4 +1,4 @@
-import {Brand} from './Site'
+import {PublicLayout,PublicHeader,PublicFooter} from './PublicLayout'
 import './landing.css'
 
 const sections: [string, string[]][]=[
@@ -58,9 +58,12 @@ const sections: [string, string[]][]=[
 ];
 
 export function Terms(){
- return <div className="sg sg-legal">
-  <div className="sg-top"><a className="sg-home" href="/"><Brand/></a><a href="/">На главную</a></div>
-  <main className="sg-legalMain">
+ return <PublicLayout className="sg sg-legal" mainClassName="sg-legalMain"
+  header={<PublicHeader className="sg-top sg-legalTop" links={[{label:'На главную',href:'/'}]}/>}
+  footer={<PublicFooter className="sg-bottom" links={[
+   {label:'Руководство пользователя',href:'/help'},
+   {label:'Главная страница',href:'/'}
+  ]}/>}>
    <div className="sg-legalEyebrow">SLOTGO · ДОКУМЕНТЫ</div>
    <h1>Пользовательское соглашение</h1>
    <p className="sg-legalLead">Условия использования сервиса онлайн-записи и управления бизнесом SlotGo.</p>
@@ -69,7 +72,5 @@ export function Terms(){
     <h2>{heading}</h2>{paragraphs.map(p=><p key={p}>{p}</p>)}
    </section>)}
    <div className="sg-legalOwner"><strong>Владелец сервиса SlotGo</strong><span>Ниязов Ришат Ахатович</span></div>
-  </main>
-  <footer className="sg-bottom"><Brand/><a href="/help">Руководство пользователя</a><a href="/">Главная страница</a></footer>
- </div>
+ </PublicLayout>
 }

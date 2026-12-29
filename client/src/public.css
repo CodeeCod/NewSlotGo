@@ -1,0 +1,168 @@
+/* SlotGo Public Design System — scoped primitives, isolated from dashboard CSS. */
+:root{
+ --sg-public-violet:#5948e9;
+ --sg-public-ink:#17172d;
+ --sg-public-muted:#69728a;
+ --sg-public-line:#e6e8ef;
+ --sg-public-surface:#fff;
+ --sg-public-soft:#f7f6ff;
+ --sg-public-container:1160px;
+}
+.sg-publicPage{
+ display:flex;
+ flex-direction:column;
+ width:100%;
+ min-height:100vh;
+ min-height:100dvh;
+ overflow-x:clip;
+ color:var(--sg-public-ink);
+ background:var(--sg-public-surface);
+}
+.sg-publicPage,.sg-publicPage *{box-sizing:border-box}
+.sg-publicPage>.sg-publicHeader{
+ position:relative;
+ height:auto!important;
+ z-index:20;
+ display:flex;
+ align-items:center;
+ flex:0 0 auto;
+ gap:clamp(12px,2vw,28px);
+ width:min(var(--sg-public-container),100%);
+ min-width:0;
+ min-height:76px;
+ margin-inline:auto;
+ padding:12px clamp(16px,3vw,30px);
+ border-bottom:1px solid var(--sg-public-line);
+ background:var(--sg-public-surface);
+}
+.sg-publicPage>.sg-publicHeader .sg-publicBrand{
+ display:inline-flex;
+ align-items:center;
+ flex:0 0 auto;
+ min-width:0;
+ color:inherit;
+ text-decoration:none;
+ white-space:nowrap;
+}
+.sg-publicPage>.sg-publicHeader .sg-publicBrand .brand{white-space:nowrap}
+.sg-publicPage>.sg-publicHeader .sg-publicNav{
+ display:flex;
+ height:auto!important;
+ align-items:center;
+ justify-content:center;
+ gap:clamp(10px,2vw,24px);
+ min-width:0;
+ margin-inline:auto;
+}
+.sg-publicPage>.sg-publicHeader .sg-publicNav a,
+.sg-publicPage>.sg-publicHeader .sg-publicNav button{
+ display:inline-flex;
+ align-items:center;
+ justify-content:center;
+ min-height:40px;
+ padding:8px 10px;
+ border:0;
+ border-radius:9px;
+ background:transparent;
+ color:var(--sg-public-muted);
+ font:inherit;
+ font-weight:550;
+ text-decoration:none;
+ white-space:nowrap;
+ cursor:pointer;
+}
+.sg-publicPage>.sg-publicHeader .sg-publicNav a:hover,
+.sg-publicPage>.sg-publicHeader .sg-publicNav button:hover{background:var(--sg-public-soft);color:var(--sg-public-violet)}
+.sg-publicPage>.sg-publicHeader .sg-publicActions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto;min-width:0}
+.sg-publicMenuToggle{
+ display:none;
+ align-items:center;
+ justify-content:center;
+ flex:0 0 42px;
+ width:42px;
+ height:42px;
+ padding:8px;
+ border:1px solid var(--sg-public-line);
+ border-radius:11px;
+ background:#fff;
+ color:var(--sg-public-ink);
+}
+.sg-publicMenuToggle svg{width:20px;height:20px}
+.sg-publicPage>.sg-publicMain{
+ display:block!important;
+ position:relative;
+ flex:1 0 auto;
+ width:100%;
+ height:auto!important;
+ min-height:0;
+ min-width:0;
+ overflow:visible;
+}
+.sg-publicContainer{width:min(var(--sg-public-container),100%);margin-inline:auto;padding-inline:clamp(16px,3vw,32px)}
+.sg-publicIntro{display:block!important;flex:none;width:min(100%,var(--sg-public-container));margin-inline:auto;padding:clamp(34px,6vw,68px) clamp(16px,3vw,32px) clamp(24px,4vw,42px);text-align:center}
+.sg-publicEyebrow{display:block;margin-bottom:12px;color:var(--sg-public-violet);font-size:12px;font-weight:750;letter-spacing:.14em;text-transform:uppercase}
+.sg-publicIntro h1{max-width:900px;margin:0 auto;color:var(--sg-public-ink);font-size:clamp(30px,5vw,48px);font-weight:750;line-height:1.12;letter-spacing:-.045em;overflow-wrap:anywhere}
+.sg-publicIntro p{max-width:680px;margin:14px auto 0;color:var(--sg-public-muted);font-size:clamp(14px,1.6vw,17px);line-height:1.65}
+.sg-publicPage>.sg-publicFooter{
+ display:flex;
+ height:auto!important;
+ align-items:center;
+ flex:0 0 auto;
+ flex-wrap:wrap;
+ gap:16px 24px;
+ width:min(var(--sg-public-container),100%);
+ min-width:0;
+ min-height:82px;
+ margin-inline:auto;
+ padding:18px clamp(16px,3vw,30px);
+ border-top:1px solid var(--sg-public-line);
+ background:var(--sg-public-surface);
+ color:var(--sg-public-muted);
+}
+.sg-publicPage>.sg-publicFooter .sg-publicFooterBrand{display:inline-flex;align-items:center;flex:0 0 auto;color:inherit;text-decoration:none}
+.sg-publicPage>.sg-publicFooter .sg-publicFooterLinks{display:flex;height:auto!important;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 18px;min-width:0;margin-inline:auto}
+.sg-publicPage>.sg-publicFooter .sg-publicFooterLinks a{color:inherit;font-size:13px;text-decoration:none}
+.sg-publicPage>.sg-publicFooter .sg-publicFooterLinks a:hover{color:var(--sg-public-violet);text-decoration:underline}
+.sg-publicPage>.sg-publicFooter .sg-publicFooterTrailing{display:flex;align-items:center;justify-content:flex-end;margin-left:auto}
+.sg-publicPage .brand{white-space:nowrap}
+.sg-publicPage a:focus-visible,.sg-publicPage button:focus-visible{outline:2px solid var(--sg-public-violet);outline-offset:3px}
+@media(max-width:760px){
+ .sg-publicPage>.sg-publicHeader{min-height:66px;gap:10px;padding:9px 14px}
+ .sg-publicPage>.sg-publicHeader .sg-publicMenuToggle{display:inline-flex;margin-left:auto}
+ .sg-publicPage>.sg-publicHeader .sg-publicNav{
+  display:none;
+  position:absolute;
+  top:calc(100% + 6px);
+  left:12px;
+  right:12px;
+  z-index:30;
+  align-items:stretch;
+  flex-direction:column;
+  gap:3px;
+  margin:0;
+  padding:9px;
+  border:1px solid var(--sg-public-line);
+  border-radius:14px;
+  background:#fff;
+  box-shadow:0 14px 36px #17172d1c;
+ }
+ .sg-publicPage>.sg-publicHeader .sg-publicNav.isOpen{display:flex}
+ .sg-publicPage>.sg-publicHeader .sg-publicNav a,
+ .sg-publicPage>.sg-publicHeader .sg-publicNav button{justify-content:flex-start;width:100%;min-height:44px;padding:10px 12px}
+ .sg-publicPage>.sg-publicHeader .sg-publicActions{gap:6px;margin-left:0}
+ .sg-publicPage>.sg-publicFooter{align-items:flex-start;gap:12px;padding:18px 14px}
+ .sg-publicPage>.sg-publicFooter .sg-publicFooterBrand{width:100%}
+ .sg-publicPage>.sg-publicFooter .sg-publicFooterLinks{justify-content:flex-start;margin:0}
+ .sg-publicPage>.sg-publicFooter .sg-publicFooterTrailing{margin-left:auto}
+ .sg-publicIntro{padding:30px 16px 24px}
+ .sg-publicIntro h1{font-size:clamp(27px,8vw,36px)}
+}
+@media(max-width:380px){
+ .sg-publicPage>.sg-publicHeader{gap:7px}
+ .sg-publicPage>.sg-publicHeader .brand{font-size:22px}
+ .sg-publicPage>.sg-publicHeader .sg-publicActions{gap:3px}
+ .sg-publicPage>.sg-publicHeader .sg-publicActions button{padding:8px 9px;font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){
+ .sg-publicPage *{scroll-behavior:auto!important;transition:none!important;animation:none!important}
+}

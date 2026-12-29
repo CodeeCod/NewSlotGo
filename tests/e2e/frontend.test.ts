@@ -364,6 +364,7 @@ test('public help is comfortable on a phone-sized viewport and uses the landing 
         viewport: document.documentElement.clientWidth,
         content: document.documentElement.scrollWidth,
         pageDisplay: pageStyle.display,
+        mainDisplay: getComputedStyle(document.querySelector('.helpPageMain') as HTMLElement).display,
         pageHeight: pageStyle.height,
         articleWidth: article.getBoundingClientRect().width,
         articleMaxHeight: articleStyle.maxHeight,
@@ -377,7 +378,8 @@ test('public help is comfortable on a phone-sized viewport and uses the landing 
       };
     });
     assert.ok(dimensions.content <= dimensions.viewport, 'mobile help must not scroll horizontally');
-    assert.equal(dimensions.pageDisplay, 'block', 'help must use a normal vertical document flow, not the dashboard flex layout');
+    assert.equal(dimensions.pageDisplay, 'flex', 'public page shell should use a flex column to keep the footer below the content');
+    assert.equal(dimensions.mainDisplay, 'block', 'help content must use a normal vertical document flow');
     assert.ok(Number.parseFloat(dimensions.pageHeight) >= 800, 'help page height must grow beyond the phone viewport to fit documentation');
     assert.equal(dimensions.articleMaxHeight, 'none', 'documentation must not be clipped to viewport height');
     assert.equal(dimensions.articleOverflow, 'visible', 'documentation must flow below the viewport');
@@ -743,6 +745,61 @@ test('superadmin GreenSMS panel renders and safely exercises the Viber/WhatsApp 
     await current.getByTestId('greensms-service-tabs').getByRole('button', { name: 'История' }).click();
     await incomingPanel.getByText('74951234567', { exact: true }).waitFor();
     assert.deepEqual(diagnostics, []);
+  } finally {
+    await context.close();
+  }
+});
+
+
+test('public pages remain horizontally contained across desktop, tablet and mobile viewports', async () => {
+  const context = await browser.newContext();
+  const current = await context.newPage();
+  try {
+    for (const width of [320, 375, 768, 1024]) {
+      await current.setViewportSize({ width, height: 900 });
+      for (const route of [
+        { path: '/', heading: /онлайн-запись/i, status: 200 },
+        { path: '/terms', heading: 'Пользовательское соглашение', status: 200 },
+        { path: '/help', heading: 'Руководство пользователя', status: 200 },
+        { path: '/__public-design-system-not-found__', heading: 'Страница не найдена', status: 404 },
+      ]) {
+        const response = await current.goto(baseUrl + route.path, { waitUntil: 'networkidle' });
+        assert.equal(response?.status(), route.status, route.path + ' HTTP status at ' + width + 'px');
+        await current.getByRole('heading', { name: route.heading }).waitFor();
+        const dimensions = await current.evaluate(() => ({
+          viewport: document.documentElement.clientWidth,
+          document: document.documentElement.scrollWidth,
+          body: document.body.scrollWidth,
+        }));
+        assert.ok(dimensions.document <= dimensions.viewport + 1,
+          route.path + ' overflows horizontally at ' + width + 'px: ' + JSON.stringify(dimensions));
+        assert.ok(dimensions.body <= dimensions.viewport + 1,
+          route.path + ' body overflows horizontally at ' + width + 'px: ' + JSON.stringify(dimensions));
+      }
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('public header navigation collapses into an accessible mobile menu', async () => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const current = await context.newPage();
+  try {
+    await current.goto(baseUrl, { waitUntil: 'networkidle' });
+    await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
+    const toggle = current.locator('.sg-publicMenuToggle');
+    await toggle.waitFor({ state: 'visible' });
+    assert.equal(await toggle.getAttribute('aria-label'), 'Открыть меню');
+    await toggle.click();
+    const nav = current.locator('.sg-publicNav');
+    assert.equal(await nav.isVisible(), true, 'mobile navigation should open');
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(await toggle.getAttribute('aria-label'), 'Закрыть меню');
+    await nav.getByRole('button', { name: 'Возможности' }).click();
+    assert.equal(await nav.isVisible(), false, 'mobile navigation should close after selecting an item');
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await toggle.getAttribute('aria-label'), 'Открыть меню');
   } finally {
     await context.close();
   }
