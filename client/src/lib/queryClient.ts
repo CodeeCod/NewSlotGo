@@ -32,11 +32,11 @@ export const getQueryFn: <T>(options: {
     const res = await fetch(`${API_BASE}${queryKey.join("/")}`);
 
     if (unauthorizedBehavior === "returnNull" && res.status === 401) {
-      return null;
+      return null as any;
     }
 
     await throwIfResNotOk(res);
-    if (res.status === 204) return null as T;
+    if (res.status === 204) return null as any;
     return await res.json();
   };
 
