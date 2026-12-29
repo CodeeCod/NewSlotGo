@@ -10,6 +10,8 @@ import { rateLimit } from './middleware/rateLimit'
 import { sql } from './storage'
 import { avatarDir } from './config'
 import fs from 'node:fs'
+import { sendApiError, sendValidationError } from './api-error'
+import { ZodError } from 'zod'
 
 const app = express()
 app.disable('x-powered-by')
@@ -74,14 +76,20 @@ app.use('/api/book', rateLimit({ windowMs: 60_000, max: 30 }))
 
 ;(async () => {
   await registerRoutes(httpServer, app)
+  app.use('/api', (_req, res) => sendApiError(res, 404, 'API-маршрут не найден.'))
+
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
-    const status = err.status || err.statusCode || 500
-    console.error('Internal Server Error:', err)
     if (res.headersSent) return next(err)
-    const message = process.env.NODE_ENV === 'production'
+    const rawStatus = Number(err?.status || err?.statusCode || 500)
+    const status = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500
+    if (status >= 500) console.error('Internal Server Error:', err)
+    if (err instanceof ZodError) return sendValidationError(res, err)
+    if (err?.type === 'entity.parse.failed') return sendApiError(res, 400, 'Некорректный JSON в теле запроса.', undefined, 'INVALID_JSON')
+    if (err?.type === 'entity.too.large') return sendApiError(res, 413, 'Размер тела запроса превышает допустимый предел.')
+    const message = status >= 500
       ? 'Внутренняя ошибка сервера.'
-      : err.message || 'Internal Server Error'
-    return res.status(status).json({ message })
+      : (typeof err?.message === 'string' && err.message.trim() ? err.message : 'Не удалось обработать запрос.')
+    return sendApiError(res, status, message)
   })
 
   if (process.env.NODE_ENV === 'production') {
