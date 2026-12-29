@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 const read = (path: string) => readFile(new URL(path, import.meta.url), 'utf8');
 
 test('public help route and navigation are wired into both workspaces and landing', async () => {
-  const [main, landing, owner, workspace, help, staticServer, site, helpCss] = await Promise.all([
+  const [main, landing, owner, workspace, help, staticServer, site, helpCss, publicLayout] = await Promise.all([
     read('../client/src/main.tsx'),
     read('../client/src/Landing.tsx'),
     read('../client/src/Owner.tsx'),
@@ -14,16 +14,19 @@ test('public help route and navigation are wired into both workspaces and landin
     read('../server/static.ts'),
     read('../client/src/Site.tsx'),
     read('../client/src/help.css'),
+    read('../client/src/PublicLayout.tsx'),
   ]);
   assert.match(main, /path===['"]\/help['"]/);
-  assert.match(landing, /href=["']\/help["']/);
+  assert.match(landing, /href:\s*['"]\/help['"]/);
   assert.match(owner, /ownerHelpLink/);
   assert.match(workspace, /staffHelpLink/);
   assert.match(help, /Кабинет владельца/);
   assert.match(help, /Кабинет сотрудника/);
   assert.ok(staticServer.includes("requestPath!=='/help'"));
-  assert.match(help, /import \{Brand\} from '\.\/Site'/);
-  assert.match(help, /<Brand\/>/);
+  assert.match(help, /import \{PublicLayout,PublicHeader,PublicFooter,PublicPageIntro\} from '\.\/PublicLayout'/);
+  assert.match(help, /<PublicLayout\b/);
+  assert.match(publicLayout, /import \{Brand\} from '\.\/Site'/);
+  assert.match(publicLayout, /<Brand\/>/);
   assert.match(site, /src=\"\/favicon\.svg\"/);
   assert.match(helpCss, /@media\(max-width:650px\)/);
   assert.match(helpCss, /grid-template-columns:1fr/);
