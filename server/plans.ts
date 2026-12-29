@@ -29,6 +29,9 @@ if(missingOptions.length)storedDocument.options.push(...missingOptions)
 // CRM is globally available after migration; the superadministrator can disable it later.
 const crmOption=storedDocument.options.find(item=>item.id==='crm')
 if(crmOption&&crmOption.enabled===undefined){crmOption.enabled=true;optionsMigrated=true}
+// Telegram is a platform-wide switch as well as a plan entitlement.
+const telegramOption=storedDocument.options.find(item=>item.id==='telegram')
+if(telegramOption&&telegramOption.enabled===undefined){telegramOption.enabled=true;optionsMigrated=true}
 if(optionsMigrated){
  storedDocument.revision++
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))
@@ -72,6 +75,9 @@ export function assign(account:number,id:string){
 export function hasOption(account:number,option:string,c=pricing()):boolean{
  const plan=assignedPlan(account,c)
  return Array.isArray(plan?.options)&&plan.options.includes(option)
+}
+export function isOptionGloballyEnabled(option:string,c=pricing()):boolean{
+ return c.options.some(item=>item.id===option&&item.enabled!==false)
 }
 export function activeEmployeeCount(account:number):number{
  const table=sql.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='members'").get()
