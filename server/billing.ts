@@ -174,10 +174,8 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   const activeBranches=activeBranchCount(account)
   // Lower limits never delete existing staff, branches, bookings or customer data.
   // They only restrict new operations through the regular entitlement checks.
-  if(target.price>current.price){
-   if(target.limit&&activeEmployees>target.limit)return {ok:false as const,reason:'employee_limit',activeEmployees,limit:target.limit}
-   if(branchLimit&&activeBranches>branchLimit)return {ok:false as const,reason:'branch_limit',activeBranches,branchLimit}
-  }
+  if(target.limit&&activeEmployees>target.limit)return {ok:false as const,reason:'employee_limit',activeEmployees,limit:target.limit}
+  if(branchLimit&&activeBranches>branchLimit)return {ok:false as const,reason:'branch_limit',activeBranches,branchLimit}
   if(wallet.next_charge_at<=now)return {ok:false as const,reason:'period_expired'}
   const periodStart=wallet.period_started_at??subtractMonth(wallet.next_charge_at)
   const periodEnd=wallet.next_charge_at
