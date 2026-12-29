@@ -155,10 +155,10 @@ export function registerYooKassaWebhookRoutes(app:Express) {
   const eventKey=event+':'+objectId
   try {
    const prior=sql.prepare('SELECT 1 FROM yookassa_events WHERE event_key=?').get(eventKey)
-   if(prior){sendApiError(res,200,Некорректный запрос.);return}
+   if(prior){res.sendStatus(200);return}
    const result=await verifyAndApply(objectId,event)
    sql.prepare('INSERT OR IGNORE INTO yookassa_events(event_key,payment_id,event,received_at,result) VALUES(?,?,?,?,?)').run(eventKey,result.localId,event,Date.now(),result.status)
-   sendApiError(res,200,Некорректный запрос.)
+   res.sendStatus(200)
   } catch(error:any) {
    console.error('YooKassa webhook verification failed:',String(error?.message||error).slice(0,240))
    sendApiError(res,503,Некорректный запрос.)
