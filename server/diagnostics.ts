@@ -105,13 +105,13 @@ export function diagnosticsRoutes(app:Express){
  })
  app.post('/api/admin/diagnostics/targets/remove',(req,res)=>{
   const id=Number(req.body?.id)
-  if(!Number.isSafeInteger(id)||id<1){sendApiError(res,400,Некорректный запрос.);return}
+  if(!Number.isSafeInteger(id)||id<1){sendApiError(res,400,'Некорректный запрос.');return}
   sql.prepare('DELETE FROM diagnostics_targets WHERE id=?').run(id)
   res.json({ok:true})
  })
  app.post('/api/admin/diagnostics/run',async(req,res)=>{
   const p=z.object({id:z.number().int().positive().optional()}).strict().safeParse(req.body||{})
-  if(!p.success){sendApiError(res,400,Некорректный запрос.);return}
+  if(!p.success){sendApiError(res,400,'Некорректный запрос.');return}
   const targets=(p.data.id?sql.prepare('SELECT id,name,url FROM diagnostics_targets WHERE id=?').all(p.data.id):sql.prepare('SELECT id,name,url FROM diagnostics_targets ORDER BY id').all()) as {id:number,name:string,url:string}[]
   if(!targets.length){sendApiErrorResponse(res,404,{message:'Адрес не найден.'});return}
   const results=[]
