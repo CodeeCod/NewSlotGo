@@ -29,6 +29,7 @@ import {requestClientOtp,verifyClientOtp,consumeClientPhoneVerification,getClien
 import {notifyNewAppointment} from './push'
 import {queueGreenSms,cancelPendingGreenSmsReminders} from './greensms'
 import {requestRecovery,resetPassword} from './recovery'
+import {sendApiError} from './api-error'
 const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
 type AnalyticsSource={sourceType:'direct'|'organization'|'branch'|'staff'|'campaign',sourceId:number,branch:number|null,staff:number|null}
@@ -164,7 +165,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }
  app.use('/api/book/:slug',(req,res,next)=>{
  const org=sql.prepare('SELECT id,company,biz FROM owners JOIN booking_pages ON account=id WHERE (slug=? OR EXISTS (SELECT 1 FROM booking_page_aliases a WHERE a.account=owners.id AND a.slug=?)) AND enabled=1').get(req.params.slug,req.params.slug)
- if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online||!hasOption((org as any).id,'calendar')||billingSummary((org as any).id).overdue){res.status(404).send('Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
+ if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online||!hasOption((org as any).id,'calendar')||billingSummary((org as any).id).overdue){sendApiError(res,404,'Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
  res.locals.org=org;next()
  })
  app.get('/api/book/:slug',(req,res)=>{
@@ -179,9 +180,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  app.post('/api/book/:slug/otp/request',async(req,res)=>{
   const {id}=res.locals.org
   const parsed=z.object({phone:z.string().min(1).max(30),purpose:z.enum(['booking','client_history'])}).strict().safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Проверьте номер телефона и назначение кода.');return}
-  if(!hasOption(id,'crm')){res.status(403).send('CRM не входит в тариф организации.');return}
-  if(parsed.data.purpose==='booking'&&!getClientCrmSettings(id).smsVerificationEnabled){res.status(409).send('Подтверждение телефона для записи отключено.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте номер телефона и назначение кода.');return}
+  if(!hasOption(id,'crm')){sendApiError(res,403,'CRM не входит в тариф организации.');return}
+  if(parsed.data.purpose==='booking'&&!getClientCrmSettings(id).smsVerificationEnabled){sendApiError(res,409,'Подтверждение телефона для записи отключено.');return}
   if(parsed.data.purpose==='client_history'){
    const phone=normalizePhone(parsed.data.phone)
    const exists=phone&&sql.prepare('SELECT 1 FROM clients WHERE account=? AND phone=?').get(id,phone)
@@ -192,26 +193,26 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    res.json({ok:true,...result})
   }catch(error){
    const details=error as Error&{httpStatus?:number}
-   res.status(details.httpStatus||502).send(error instanceof Error?error.message:'Не удалось отправить SMS-код.')
+   sendApiError(res,details.httpStatus||502,error instanceof Error?error.message:'Не удалось отправить SMS-код.')
   }
  })
  app.post('/api/book/:slug/otp/verify',(req,res)=>{
   const {id}=res.locals.org
   const parsed=z.object({phone:z.string().min(1).max(30),purpose:z.enum(['booking','client_history']),challengeId:z.string().uuid(),code:z.string().regex(/^\\d{6}$/)}).strict().safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Проверьте номер, код и идентификатор подтверждения.');return}
-  if(!hasOption(id,'crm')){res.status(403).send('CRM не входит в тариф организации.');return}
-  if(parsed.data.purpose==='booking'&&!getClientCrmSettings(id).smsVerificationEnabled){res.status(409).send('Подтверждение телефона для записи отключено.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте номер, код и идентификатор подтверждения.');return}
+  if(!hasOption(id,'crm')){sendApiError(res,403,'CRM не входит в тариф организации.');return}
+  if(parsed.data.purpose==='booking'&&!getClientCrmSettings(id).smsVerificationEnabled){sendApiError(res,409,'Подтверждение телефона для записи отключено.');return}
   try{res.json(verifyClientOtp(id,parsed.data.phone,parsed.data.purpose,parsed.data.challengeId,parsed.data.code))}
-  catch(error){const details=error as Error&{httpStatus?:number};res.status(details.httpStatus||400).send(error instanceof Error?error.message:'Не удалось проверить SMS-код.')}
+  catch(error){const details=error as Error&{httpStatus?:number};sendApiError(res,details.httpStatus||400,error instanceof Error?error.message:'Не удалось проверить SMS-код.')}
  })
  app.get('/api/book/:slug/client/history',(req,res)=>{
   const {id}=res.locals.org
-  if(!hasOption(id,'crm')){res.status(403).send('CRM не входит в тариф организации.');return}
+  if(!hasOption(id,'crm')){sendApiError(res,403,'CRM не входит в тариф организации.');return}
   const authorization=req.get('Authorization')||''
   const phone=getClientHistorySession(id,authorization.startsWith('Bearer ')?authorization.slice(7):'')
-  if(!phone){res.status(401).send('Сессия клиента истекла. Подтвердите телефон ещё раз.');return}
+  if(!phone){sendApiError(res,401,'Сессия клиента истекла. Подтвердите телефон ещё раз.');return}
   const client=sql.prepare('SELECT id,name,phone,created_at AS createdAt,updated_at AS updatedAt FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number,name:string,phone:string,createdAt:number,updatedAt:number}|undefined
-  if(!client){res.status(404).send('История клиента не найдена.');return}
+  if(!client){sendApiError(res,404,'История клиента не найдена.');return}
   const events=sql.prepare('SELECT id,appointment_id AS appointmentId,type,payload,created_at AS createdAt FROM client_events WHERE account=? AND client_id=? ORDER BY created_at DESC,id DESC LIMIT 300').all(id,client.id) as Array<{payload:string,[key:string]:unknown}>
   const history=events.map(({payload,...event})=>({...event,payload:JSON.parse(payload||'{}')}))
   const appointments=(sql.prepare('SELECT id,details FROM appointments WHERE account=? ORDER BY id DESC').all(id) as Array<{id:number,details:string}>)
@@ -220,7 +221,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  })
  app.post('/api/book/:slug/analytics',(req,res)=>{
   const parsed=z.object({event:z.literal('booking_start'),sessionId:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/),attribution:z.unknown().optional()}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Некорректное событие аналитики.');return}
+  if(!parsed.success){sendApiError(res,400,'Некорректное событие аналитики.');return}
   const account=(res.locals.org as {id:number}).id
   recordAnalyticsEvent(account,'booking_start',analyticsSource(account,parsed.data.attribution),analyticsSessionHash(parsed.data.sessionId))
   res.json({ok:true})
@@ -228,16 +229,16 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const selection=z.object({day:z.string().date(),staff:z.coerce.number().int().positive(),service:z.coerce.number().int().nonnegative()})
  app.get('/api/book/:slug/times',(req,res)=>{
  const p=selection.safeParse(req.query)
- if(!p.success){res.sendStatus(400);return}
+ if(!p.success){sendApiError(res,400,'Некорректный запрос.');return}
  const {day,staff,service}=p.data,{id,biz}=res.locals.org
  res.json(available(id,biz,day,staff,service))
  })
  app.post('/api/book/:slug',(req,res)=>{
  const {id,biz}=res.locals.org
  const key=req.get('Idempotency-Key')||''
- if(!/^[A-Za-z0-9._:-]{16,128}$/.test(key)){res.status(400).send('Для бронирования требуется корректный ключ идемпотентности.');return}
+ if(!/^[A-Za-z0-9._:-]{16,128}$/.test(key)){sendApiError(res,400,'Для бронирования требуется корректный ключ идемпотентности.');return}
  const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(30),email:z.union([z.string().trim().toLowerCase().email().max(200),z.literal('')]).optional(),emailConsent:z.preprocess(value=>value===true||value==='on'||value==='true',z.boolean()).optional().default(false),verificationToken:z.string().min(32).max(128).optional(),promoCode:z.string().trim().max(32).optional(),start:z.number().int(),analyticsSession:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/).optional(),attribution:z.unknown().optional()}).refine(value=>!value.emailConsent||!!value.email).safeParse(req.body)
- if(!p.success){res.status(400).send('Проверьте имя и телефон.');return}
+ if(!p.success){sendApiError(res,400,'Проверьте имя и телефон.');return}
  const u=p.data,{analyticsSession,attribution,verificationToken,promoCode,...bookingData}=u,source=analyticsSource(id,attribution),sessionHash=analyticsSessionHash(analyticsSession),requestHash=digest(JSON.stringify({...bookingData,promoCode:promoCode||''}))
  const result=sql.transaction(()=>{
   const previous=sql.prepare('SELECT request_hash,response FROM booking_idempotency WHERE account=? AND key=?').get(id,key) as {request_hash:string,response:string}|undefined
@@ -266,7 +267,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   enqueueNotification('created',id,u.day+' '+time(u.start)+' МСК')
   return {status:201 as const,response,replayed:false}
  }).immediate()
- if('message'in result){res.status(result.status).send(result.message);return}
+ if('message'in result){sendApiError(res,result.status,result.message||'Не удалось выполнить запись.');return}
  if(result.status===201){
   queueMaxAppointment(id,{...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0,phone:normalizePhone(u.phone)||u.phone},'created')
   notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
@@ -296,26 +297,26 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  })
  app.post('/api/account/email/resend',async(req,res)=>{
   const parsed=z.object({email:z.string().trim().toLowerCase().email().max(200)}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Укажите корректный адрес электронной почты.');return}
+  if(!parsed.success){sendApiError(res,400,'Укажите корректный адрес электронной почты.');return}
   const row=sql.prepare('SELECT id,email,email_verified FROM owners WHERE email=?').get(parsed.data.email) as {id:number,email:string,email_verified:number}|undefined
-  if(row&&!row.email_verified){try{await issueOwnerEmailVerification(row.id,row.email,60_000)}catch{res.status(503).send('Не удалось отправить письмо. Повторите попытку позже.');return}}
+  if(row&&!row.email_verified){try{await issueOwnerEmailVerification(row.id,row.email,60_000)}catch{sendApiError(res,503,'Не удалось отправить письмо. Повторите попытку позже.');return}}
   res.json({ok:true,message:'Если для этого адреса ожидается подтверждение, письмо будет отправлено.'})
  })
  app.post('/api/account/password/request',async(req,res)=>{
   const parsed=z.object({email:z.string().trim().toLowerCase().email().max(200)}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Укажите корректный адрес электронной почты.');return}
+  if(!parsed.success){sendApiError(res,400,'Укажите корректный адрес электронной почты.');return}
   const row=sql.prepare('SELECT id,email FROM owners WHERE email=?').get(parsed.data.email) as {id:number,email:string}|undefined
   if(row)await requestRecovery(req,row.email,'owner',row.id,null)
   res.json({ok:true})
  })
  app.post('/api/account/password/reset',(req,res)=>resetPassword(req,res,'owner'))
  app.post('/api/account/yandex-register',async(req,res)=>{
-  if(!publicSite.registration){res.status(403).send('Регистрация новых организаций отключена.');return}
+  if(!publicSite.registration){sendApiError(res,403,'Регистрация новых организаций отключена.');return}
   const parsed=z.object({grantToken:z.string().min(32).max(128),owner:name,company:name,biz:z.number().int().min(0).max(profiles.length-1)}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Заполните имя, название организации и тип бизнеса.');return}
+  if(!parsed.success){sendApiError(res,400,'Заполните имя, название организации и тип бизнеса.');return}
   const {grantToken,owner,company,biz}=parsed.data
   const grant=sql.prepare('SELECT provider_id,email,profile_json FROM yandex_registration_grants WHERE token=? AND expires>?').get(digest(grantToken),Date.now()) as {provider_id:string,email:string,profile_json:string}|undefined
-  if(!grant){res.status(400).send('Ссылка регистрации устарела. Начните регистрацию через Yandex ID заново.');return}
+  if(!grant){sendApiError(res,400,'Ссылка регистрации устарела. Начните регистрацию через Yandex ID заново.');return}
   const salt=randomBytes(16).toString('hex')
   const randomPassword=randomBytes(48).toString('hex')
   const pass=await derive(randomPassword,salt,64) as Buffer
@@ -337,8 +338,8 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
     return id
    }).immediate()
   }catch(error){
-   if(error instanceof Error&&error.message==='email-exists'){res.status(409).send('Эта почта уже зарегистрирована. Войдите через Yandex ID.');return}
-   if(error instanceof Error&&error.message==='grant-expired'){res.status(400).send('Ссылка регистрации устарела. Начните регистрацию заново.');return}
+   if(error instanceof Error&&error.message==='email-exists'){sendApiError(res,409,'Эта почта уже зарегистрирована. Войдите через Yandex ID.');return}
+   if(error instanceof Error&&error.message==='grant-expired'){sendApiError(res,400,'Ссылка регистрации устарела. Начните регистрацию заново.');return}
    throw error
   }
   const row=sql.prepare('SELECT email,owner,company,biz FROM owners WHERE id=?').get(account) as {email:string,owner:string,company:string,biz:number}
@@ -348,9 +349,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  })
  app.post('/api/account/:action',async(req,res)=>{
  const reg=req.params.action==='register'
- if(reg&&!publicSite.registration){res.status(403).send('Регистрация новых организаций отключена.');return}
+ if(reg&&!publicSite.registration){sendApiError(res,403,'Регистрация новых организаций отключена.');return}
  const p=(reg?registration:credentials).safeParse(req.body)
- if(!p.success){res.status(400).send('Проверьте адрес почты и заполните все поля.');return}
+ if(!p.success){sendApiError(res,400,'Проверьте адрес почты и заполните все поля.');return}
  const {email,password}=p.data
  const get=()=>sql.prepare('SELECT * FROM owners WHERE email=?').get(email) as any
  let row=get()
@@ -363,11 +364,11 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(result.changes)startProfessionalTrial(Number(result.lastInsertRowid))
  return result.changes
  })()
- if(!created){res.status(409).send('Эта почта уже зарегистрирована. Войдите в кабинет.');return}
+ if(!created){sendApiError(res,409,'Эта почта уже зарегистрирована. Войдите в кабинет.');return}
  row=get()
- }else if(!row||!timingSafeEqual(pass,row.pass)){audit('Неудачный вход владельца',digest(email).slice(0,16));res.status(401).send('Неверная почта или пароль.');return}
- if(!reg&&!row.email_verified){res.status(403).json({code:'EMAIL_NOT_VERIFIED',message:'Подтвердите электронную почту по ссылке из письма. Если письмо не пришло, запросите его повторно.'});return}
- if(access(row.id).blocked){audit('Заблокированная попытка входа владельца','№ '+row.id);res.status(403).send('Доступ приостановлен администратором.');return}
+ }else if(!row||!timingSafeEqual(pass,row.pass)){audit('Неудачный вход владельца',digest(email).slice(0,16));sendApiError(res,401,'Неверная почта или пароль.');return}
+ if(!reg&&!row.email_verified){sendApiError(res,403,'Подтвердите электронную почту по ссылке из письма. Если письмо не пришло, запросите его повторно.',undefined,'EMAIL_NOT_VERIFIED');return}
+ if(access(row.id).blocked){audit('Заблокированная попытка входа владельца','№ '+row.id);sendApiError(res,403,'Доступ приостановлен администратором.');return}
  if(reg){
   let mailSent=true
   try{await issueOwnerEmailVerification(row.id,row.email)}catch{mailSent=false;audit('Не удалось отправить письмо подтверждения email','№ '+row.id)}
@@ -387,7 +388,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  LEFT JOIN admin_impersonations i ON i.session_key=s.key AND i.ended IS NULL
  LEFT JOIN admin_sessions a ON a.key=i.admin_key AND a.expires>?
  WHERE s.key=? AND s.expires>? AND (i.session_key IS NULL OR (a.key IS NOT NULL AND i.expires>?))`).get(now,key,now,now) as any
- if(!row||(access(row.id).blocked&&!row.impersonation_admin_key)){res.status(401).send('Войдите в кабинет заново.');return}
+ if(!row||(access(row.id).blocked&&!row.impersonation_admin_key)){sendApiError(res,401,'Войдите в кабинет заново.');return}
  const impersonation=row.impersonation_admin_key?{adminKey:row.impersonation_admin_key,role:row.impersonation_role,staff:row.impersonation_staff}:null
  res.locals={id:row.id,biz:row.biz,key,impersonation}
  if(impersonation&&['POST','PUT','PATCH','DELETE'].includes(req.method))res.on('finish',()=>{if(res.statusCode<400)audit('Действие в режиме имперсонации',`Организация № ${row.id} · ${impersonation.role==='staff'?'Сотрудник № '+impersonation.staff:'Владелец'} · ${req.method} ${req.originalUrl} · HTTP ${res.statusCode}`)})
@@ -400,42 +401,42 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  registerMaxOwnerRoutes(app,audit)
  ownerMessageTemplateRoutes(app,audit)
  const telegram=telegramRoutes(app,sql,audit)
- app.get('/api/private/telegram-notifications',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getSettings(res.locals.id))})
+ app.get('/api/private/telegram-notifications',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){sendApiError(res,403,'Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getSettings(res.locals.id))})
  app.post('/api/private/telegram-notifications',(req,res)=>{
-  if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
+  if(!hasOption(res.locals.id,'telegram')){sendApiError(res,403,'Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
   const parsed=z.object({enabled:z.boolean(),confirmations:z.boolean(),reminders24h:z.boolean(),reminders2h:z.boolean()}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Проверьте настройки Telegram-уведомлений.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте настройки Telegram-уведомлений.');return}
   const settings=telegram.saveSettings(res.locals.id,parsed.data)
   audit('Изменены настройки Telegram-уведомлений','Организация № '+res.locals.id)
   res.json(settings)
  })
- app.get('/api/private/telegram-team',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getTeamSettings(res.locals.id,'owner'))})
+ app.get('/api/private/telegram-team',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){sendApiError(res,403,'Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getTeamSettings(res.locals.id,'owner'))})
  app.post('/api/private/telegram-team',(req,res)=>{
-  if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
+  if(!hasOption(res.locals.id,'telegram')){sendApiError(res,403,'Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
   const parsed=z.object({enabled:z.boolean()}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Проверьте настройки уведомлений владельца.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте настройки уведомлений владельца.');return}
   const settings=telegram.saveTeamSettings(res.locals.id,'owner',undefined,parsed.data.enabled)
   audit('Изменены Telegram-уведомления владельца','Организация № '+res.locals.id)
   res.json(settings)
  })
  app.post('/api/private/telegram-team/link',(_,res)=>{
-  if(!hasOption(res.locals.id,'telegram')){res.status(403).send('Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
+  if(!hasOption(res.locals.id,'telegram')){sendApiError(res,403,'Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
   const link=telegram.issueTeamLink(res.locals.id,'owner')
-  if(!link){res.status(503).send('Telegram-бот не настроен или отключён. Обратитесь к администратору SlotGo.');return}
+  if(!link){sendApiError(res,503,'Telegram-бот не настроен или отключён. Обратитесь к администратору SlotGo.');return}
   res.json(link)
  })
  app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id)})})
  app.post('/api/private/plan',(req,res)=>{
   const parsed=z.object({plan:z.string().regex(/^[a-z0-9-]{1,50}$/)}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Выберите доступный тариф.');return}
+  if(!parsed.success){sendApiError(res,400,'Выберите доступный тариф.');return}
   const result=changeOwnerPlan(res.locals.id,parsed.data.plan)
   if(!result.ok){
-   if(result.reason==='insufficient_funds'&&'requiredKop' in result){res.status(409).json({error:'Недостаточно средств на балансе для оплаты тарифа.',requiredKop:result.requiredKop,balanceKop:result.balanceKop});return}
-   if(result.reason==='same_plan'){res.status(409).send('Этот тариф уже подключён.');return}
-   if(result.reason==='employee_limit'&&'activeEmployees' in result){res.status(409).send('Нельзя перейти на этот тариф: активно сотрудников '+result.activeEmployees+', лимит нового тарифа — '+result.limit+'. Сначала отправьте лишних сотрудников в архив.');return}
-   if(result.reason==='branch_limit'&&'activeBranches' in result){res.status(409).send('Нельзя перейти на этот тариф: активно филиалов '+result.activeBranches+', лимит нового тарифа — '+result.branchLimit+'. Сначала отправьте лишние филиалы в архив.');return}
-   if(result.reason==='not_found'){res.sendStatus(404);return}
-   res.status(400).send('Выбранный тариф недоступен.');return
+   if(result.reason==='insufficient_funds'&&'requiredKop' in result){sendApiError(res,409,'Недостаточно средств на балансе для оплаты тарифа.',{requiredKop:result.requiredKop,balanceKop:result.balanceKop},'INSUFFICIENT_BALANCE');return}
+   if(result.reason==='same_plan'){sendApiError(res,409,'Этот тариф уже подключён.');return}
+   if(result.reason==='employee_limit'&&'activeEmployees' in result){sendApiError(res,409,'Нельзя перейти на этот тариф: активно сотрудников '+result.activeEmployees+', лимит нового тарифа — '+result.limit+'. Сначала отправьте лишних сотрудников в архив.');return}
+   if(result.reason==='branch_limit'&&'activeBranches' in result){sendApiError(res,409,'Нельзя перейти на этот тариф: активно филиалов '+result.activeBranches+', лимит нового тарифа — '+result.branchLimit+'. Сначала отправьте лишние филиалы в архив.');return}
+   if(result.reason==='not_found'){sendApiError(res,404,'Не найдено.');return}
+   sendApiError(res,400,'Выбранный тариф недоступен.');return
   }
   audit('Владелец изменил тариф','№ '+res.locals.id+' · '+result.plan.name+' · списано '+result.plan.price+' ₽')
   res.json({plan:assignedPlan(res.locals.id),billing:result.billing})
@@ -443,7 +444,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  app.get('/api/private/me',(_,res)=>{
  const id=res.locals.id
  const owner=sql.prepare('SELECT email,owner,company,biz,yandex_login,yandex_first_name,yandex_last_name,yandex_sex,yandex_phone,yandex_avatar,yandex_email FROM owners WHERE id=?').get(id) as any
- if(!owner){res.sendStatus(401);return}
+ if(!owner){sendApiError(res,401,'Требуется авторизация.');return}
  res.json({...owner,plan:assignedPlan(id),billing:billingSummary(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
  })
  app.get('/api/private/legal-details',(_,res)=>{
@@ -452,7 +453,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
 })
 app.post('/api/private/legal-details',(req,res)=>{
  const parsed=legalDetailsSchema.safeParse(req.body)
- if(!parsed.success){res.status(400).send(parsed.error.issues[0]?.message||'Проверьте юридические реквизиты.');return}
+ if(!parsed.success){sendApiError(res,400,parsed.error.issues[0]?.message||'Проверьте юридические реквизиты.');return}
  const id=res.locals.id,details=parsed.data
  sql.prepare('INSERT INTO organization_legal_details(account,details,updated) VALUES(?,?,?) ON CONFLICT(account) DO UPDATE SET details=excluded.details,updated=excluded.updated').run(id,JSON.stringify(details),Date.now())
  audit('Обновлены юридические реквизиты организации','Организация № '+id+' · '+({ooo:'ООО',ip:'ИП',self_employed:'Самозанятый'}[details.legalType]))
@@ -460,12 +461,12 @@ app.post('/api/private/legal-details',(req,res)=>{
 })
 app.post('/api/private/password',async(req,res)=>{
  const parsed=z.object({currentPassword:z.string().min(1).max(128),password:z.string().min(8).max(128)}).safeParse(req.body)
- if(!parsed.success){res.status(400).send('Новый пароль должен содержать от 8 до 128 символов.');return}
+ if(!parsed.success){sendApiError(res,400,'Новый пароль должен содержать от 8 до 128 символов.');return}
  const id=res.locals.id
  const row=sql.prepare('SELECT salt,pass FROM owners WHERE id=?').get(id) as {salt:string,pass:Buffer}|undefined
- if(!row){res.sendStatus(401);return}
+ if(!row){sendApiError(res,401,'Требуется авторизация.');return}
  const current=await derive(parsed.data.currentPassword,row.salt,64) as Buffer
- if(current.length!==row.pass.length||!timingSafeEqual(current,row.pass)){res.status(400).send('Текущий пароль указан неверно.');return}
+ if(current.length!==row.pass.length||!timingSafeEqual(current,row.pass)){sendApiError(res,400,'Текущий пароль указан неверно.');return}
  const salt=randomBytes(16).toString('hex')
  const pass=await derive(parsed.data.password,salt,64) as Buffer
  sql.transaction(()=>{
@@ -477,10 +478,10 @@ app.post('/api/private/password',async(req,res)=>{
  })
  app.post('/api/private/team/:staff/password',async(req,res)=>{
  const staff=Number(req.params.staff),parsed=z.object({password:z.string().min(8).max(128)}).safeParse(req.body)
- if(!Number.isSafeInteger(staff)||staff<=0||!parsed.success){res.status(400).send('Пароль должен содержать от 8 до 128 символов.');return}
- if(!team(res.locals.id).some(e=>e.id===staff&&e.active)){res.status(404).send('Активный сотрудник не найден.');return}
+ if(!Number.isSafeInteger(staff)||staff<=0||!parsed.success){sendApiError(res,400,'Пароль должен содержать от 8 до 128 символов.');return}
+ if(!team(res.locals.id).some(e=>e.id===staff&&e.active)){sendApiError(res,404,'Активный сотрудник не найден.');return}
  const row=sql.prepare('SELECT salt FROM staff_login WHERE account=? AND staff=?').get(res.locals.id,staff) as {salt:string|null}|undefined
- if(!row){res.status(409).send('Сначала настройте сотруднику доступ в разделе «Доступ».');return}
+ if(!row){sendApiError(res,409,'Сначала настройте сотруднику доступ в разделе «Доступ».');return}
  const salt=randomBytes(16).toString('hex')
  const pass=await derive(parsed.data.password,salt,64) as Buffer
  sql.prepare('UPDATE staff_login SET salt=?,pass=?,invite=NULL,until=NULL WHERE account=? AND staff=?').run(salt,pass,res.locals.id,staff)
@@ -490,7 +491,7 @@ app.post('/api/private/password',async(req,res)=>{
  })
  app.post('/api/private/profile',(req,res)=>{
  const parsed=z.object({owner:name,company:name}).safeParse(req.body)
- if(!parsed.success){res.status(400).send('Укажите имя владельца и название организации.');return}
+ if(!parsed.success){sendApiError(res,400,'Укажите имя владельца и название организации.');return}
  const {owner,company}=parsed.data,id=res.locals.id
  sql.prepare('UPDATE owners SET owner=?,company=? WHERE id=?').run(owner,company,id)
  audit('Изменены данные организации','№ '+id)
@@ -498,20 +499,20 @@ app.post('/api/private/password',async(req,res)=>{
  })
 
  app.post('/api/private/delete-account',async(req,res)=>{
-  if(res.locals.impersonation){res.status(403).send('Удаление аккаунта недоступно в режиме имперсонации.');return}
+  if(res.locals.impersonation){sendApiError(res,403,'Удаление аккаунта недоступно в режиме имперсонации.');return}
   const parsed=z.object({password:z.string().min(1).max(128).optional(),proof:z.string().min(32).max(128).optional(),company:z.string().trim().min(1).max(60)}).refine(v=>!!v.password!==!!v.proof).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Укажите точное название организации и подтвердите личность.');return}
+  if(!parsed.success){sendApiError(res,400,'Укажите точное название организации и подтвердите личность.');return}
   const id=res.locals.id
   const owner=sql.prepare('SELECT email,company,salt,pass FROM owners WHERE id=?').get(id) as {email:string,company:string,salt:string,pass:Buffer}|undefined
-  if(!owner){res.sendStatus(401);return}
-  if(parsed.data.company!==owner.company){res.status(400).send('Название организации не совпадает.');return}
+  if(!owner){sendApiError(res,401,'Требуется авторизация.');return}
+  if(parsed.data.company!==owner.company){sendApiError(res,400,'Название организации не совпадает.');return}
   let yandexProof:{provider_id:string,account:number}|undefined
   if(parsed.data.proof){
    yandexProof=sql.prepare('SELECT provider_id,account FROM yandex_delete_grants WHERE token=? AND account=? AND expires>?').get(digest(parsed.data.proof),id,Date.now()) as {provider_id:string,account:number}|undefined
-   if(!yandexProof||!sql.prepare("SELECT 1 FROM yandex_accounts WHERE provider_id=? AND role='owner' AND account=?").get(yandexProof.provider_id,id)){res.status(403).send('Подтверждение Yandex ID недействительно или истекло. Повторите авторизацию.');return}
+   if(!yandexProof||!sql.prepare("SELECT 1 FROM yandex_accounts WHERE provider_id=? AND role='owner' AND account=?").get(yandexProof.provider_id,id)){sendApiError(res,403,'Подтверждение Yandex ID недействительно или истекло. Повторите авторизацию.');return}
   }else{
    const candidate=await derive(parsed.data.password!,owner.salt,64) as Buffer
-   if(candidate.length!==owner.pass.length||!timingSafeEqual(candidate,owner.pass)){res.status(400).send('Пароль указан неверно.');return}
+   if(candidate.length!==owner.pass.length||!timingSafeEqual(candidate,owner.pass)){sendApiError(res,400,'Пароль указан неверно.');return}
   }
   const avatarRows=sql.prepare('SELECT filename FROM staff_avatars WHERE account=?').all(id) as {filename:string}[]
   const tables=sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as {name:string}[]
@@ -553,13 +554,13 @@ app.post('/api/private/password',async(req,res)=>{
  })
  app.put('/api/private/page',(req,res)=>{
  const id=res.locals.id
- if(!assignedPlan(id).online||!hasOption(id,'calendar')){res.status(403).send('Онлайн-запись и календарь не входят в тариф.');return}
+ if(!assignedPlan(id).online||!hasOption(id,'calendar')){sendApiError(res,403,'Онлайн-запись и календарь не входят в тариф.');return}
  const slug=req.body?.slug
- if(typeof slug!=='string'||!/^[a-z0-9-]{3,40}$/.test(slug)){res.status(400).send('Ссылка должна содержать 3–40 символов: a-z, 0-9, дефис.');return}
+ if(typeof slug!=='string'||!/^[a-z0-9-]{3,40}$/.test(slug)){sendApiError(res,400,'Ссылка должна содержать 3–40 символов: a-z, 0-9, дефис.');return}
  try{
   const current=sql.prepare('SELECT slug FROM booking_pages WHERE account=?').get(id) as {slug:string}|undefined
   const collision=sql.prepare('SELECT 1 FROM booking_pages WHERE slug=? AND account<>? UNION ALL SELECT 1 FROM booking_page_aliases WHERE slug=? AND account<>? LIMIT 1').get(slug,id,slug,id)
-  if(collision){res.status(409).send('Этот адрес уже занят. Выберите другой.');return}
+  if(collision){sendApiError(res,409,'Этот адрес уже занят. Выберите другой.');return}
   sql.transaction(()=>{
    if(current&&current.slug!==slug)sql.prepare('INSERT OR IGNORE INTO booking_page_aliases(slug,account) VALUES(?,?)').run(current.slug,id)
    sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(slug,id)
@@ -568,27 +569,27 @@ app.post('/api/private/password',async(req,res)=>{
   audit('Изменён адрес онлайн-записи','№ '+id)
   res.json(page(id))
  }catch(e:any){
-  if(e.message?.includes('UNIQUE')){res.status(409).send('Этот адрес уже занят. Выберите другой.');return}
+  if(e.message?.includes('UNIQUE')){sendApiError(res,409,'Этот адрес уже занят. Выберите другой.');return}
   throw e
  }
  })
  app.post('/api/private/page',(req,res)=>{
- if(typeof req.body?.enabled!=='boolean'){res.sendStatus(400);return}
+ if(typeof req.body?.enabled!=='boolean'){sendApiError(res,400,'Некорректный запрос.');return}
  const id=res.locals.id
- if(!assignedPlan(id).online||!hasOption(id,'calendar')){res.status(403).send('Онлайн-запись и календарь не входят в тариф.');return}
- if(access(id).paused){res.status(403).send('Запись приостановлена администратором.');return}
+ if(!assignedPlan(id).online||!hasOption(id,'calendar')){sendApiError(res,403,'Онлайн-запись и календарь не входят в тариф.');return}
+ if(access(id).paused){sendApiError(res,403,'Запись приостановлена администратором.');return}
  page(id)
  sql.prepare('UPDATE booking_pages SET enabled=? WHERE account=?').run(+req.body.enabled,id)
  res.json(page(id))
  })
- app.get('/api/private/visits',(_,res)=>{if(!hasOption(res.locals.id,'calendar')){res.status(403).send('Календарь и расписания не входят в тариф.');return}res.json(visits(res.locals.id))})
- app.get('/api/private/calendar',(_,res)=>{if(!hasOption(res.locals.id,'calendar')){res.status(403).send('Календарь и расписания не входят в тариф.');return}res.json({rows:visits(res.locals.id),items:catalog(res.locals.id,res.locals.biz)})})
+ app.get('/api/private/visits',(_,res)=>{if(!hasOption(res.locals.id,'calendar')){sendApiError(res,403,'Календарь и расписания не входят в тариф.');return}res.json(visits(res.locals.id))})
+ app.get('/api/private/calendar',(_,res)=>{if(!hasOption(res.locals.id,'calendar')){sendApiError(res,403,'Календарь и расписания не входят в тариф.');return}res.json({rows:visits(res.locals.id),items:catalog(res.locals.id,res.locals.biz)})})
  app.post(['/api/private/services','/api/admin/org/:account/services'],(req,res)=>{
  const {id,biz}=res.locals
- if(!res.locals.adminKey&&!hasOption(id,'services')){res.status(403).send('Каталог услуг не входит в тариф.');return}
+ if(!res.locals.adminKey&&!hasOption(id,'services')){sendApiError(res,403,'Каталог услуг не входит в тариф.');return}
  if(req.body?.prices!==undefined){
   const batch=priceBatch.safeParse(req.body)
-  if(!batch.success){res.status(400).send('Проверьте цены и длительность услуг.');return}
+  if(!batch.success){sendApiError(res,400,'Проверьте цены и длительность услуг.');return}
   const changes=batch.data.prices
   const result=sql.transaction(()=>{
    const items=catalog(id,biz)
@@ -603,23 +604,23 @@ app.post('/api/private/password',async(req,res)=>{
    if(res.locals.adminKey)audit('Обновлён прайс организации','№ '+id+' · Пакетное изменение цен и длительности ('+changes.length+' услуг)')
    return items
   }).immediate()
-  if(!result){res.status(409).send('Прайс изменился. Ничего не сохранено. Обновите список и повторите правки.');return}
+  if(!result){sendApiError(res,409,'Прайс изменился. Ничего не сохранено. Обновите список и повторите правки.');return}
   res.json(result);return
  }
  const items=catalog(id,biz),parsed=serviceSchema.safeParse(req.body)
- if(!parsed.success){res.status(400).send('Проверьте название, цену и длительность.');return}
+ if(!parsed.success){sendApiError(res,400,'Проверьте название, цену и длительность.');return}
  const u=parsed.data,old=items[u.id]
- if(!hasOption(id,'branches')&&u.branchIds?.some(key=>key!==0)){res.status(403).send('Назначение услуг нескольким филиалам не входит в тариф.');return}
+ if(!hasOption(id,'branches')&&u.branchIds?.some(key=>key!==0)){sendApiError(res,403,'Назначение услуг нескольким филиалам не входит в тариф.');return}
  const locations=branches(id)
  if(u.branchIds?.some(key=>!locations.some(b=>b.id===key&&(b.active||old?.branchIds?.includes(key))))){
-  res.status(400).send('Выберите филиалы своей организации.');return
+  sendApiError(res,400,'Выберите филиалы своей организации.');return
  }
  const employees=team(id)
- if(u.staffIds?.some(staff=>!employees.some(e=>e.id===staff&&(e.active||old?.staffIds?.includes(staff))))){res.status(400).send('Выберите сотрудников из своей команды.');return}
- if(u.id!==-1&&(!old||old.retired)){res.status(409).send('Услуга уже изменена. Войдите заново для обновления списка.');return}
+ if(u.staffIds?.some(staff=>!employees.some(e=>e.id===staff&&(e.active||old?.staffIds?.includes(staff))))){sendApiError(res,400,'Выберите сотрудников из своей команды.');return}
+ if(u.id!==-1&&(!old||old.retired)){sendApiError(res,409,'Услуга уже изменена. Войдите заново для обновления списка.');return}
  if(u.active&&items.some(s=>s.active&&s.id!==u.id&&s.name.toLowerCase()===u.name.toLowerCase()&&
   (!s.branchIds||!u.branchIds||s.branchIds.some(key=>u.branchIds!.includes(key))))){
-  res.status(409).send('В одном из выбранных филиалов уже есть услуга с таким названием.');return
+  sendApiError(res,409,'В одном из выбранных филиалов уже есть услуга с таким названием.');return
  }
  const family=old?.family??old?.id??items.length
  for(const item of items)if((item.family??item.id)===family){item.staffIds=u.staffIds;item.branchIds=u.branchIds}
@@ -635,7 +636,7 @@ app.post('/api/private/password',async(req,res)=>{
  })
  app.post(['/api/private/team','/api/admin/org/:account/team'],(req,res)=>{
  const id=res.locals.id,p=member.safeParse(req.body)
- if(!p.success){res.status(400).send('Проверьте имя, должность и график.');return}
+ if(!p.success){sendApiError(res,400,'Проверьте имя, должность и график.');return}
  const result=sql.transaction(()=>{
   const previous=team(id).find(e=>e.id===p.data.id)
   const branch=req.body.branch??previous?.branch??0
@@ -663,12 +664,12 @@ app.post('/api/private/password',async(req,res)=>{
  })
  app.post('/api/private/visits',(req,res)=>{
  const {id,biz}=res.locals
- if(!hasOption(id,'calendar')){res.status(403).send('Календарь и расписания не входят в тариф.');return}
+ if(!hasOption(id,'calendar')){sendApiError(res,403,'Календарь и расписания не входят в тариф.');return}
  const p=booking.safeParse(req.body)
- if(!p.success){res.sendStatus(400);return}
+ if(!p.success){sendApiError(res,400,'Некорректный запрос.');return}
  const {cancel,...details}=p.data
   const phone=normalizePhone(details.phone)
-  if(!cancel&&!phone){res.status(400).send('Укажите корректный номер телефона.');return}
+  if(!cancel&&!phone){sendApiError(res,400,'Укажите корректный номер телефона.');return}
   if(phone)details.phone=phone
  const result=sql.transaction(()=>{
   const rows=visits(id)
@@ -713,9 +714,9 @@ app.post('/api/private/password',async(req,res)=>{
  })
  app.put('/api/private/visits/:id/status',(req,res)=>{
   const account=res.locals.id,appointmentId=Number(req.params.id)
-  if(!hasOption(account,'calendar')||!hasOption(account,'crm')){res.status(403).send('Управление посещениями доступно при включённой CRM и календаре.');return}
+  if(!hasOption(account,'calendar')||!hasOption(account,'crm')){sendApiError(res,403,'Управление посещениями доступно при включённой CRM и календаре.');return}
   const parsed=z.object({status:z.enum(['arrived','no_show','completed'])}).safeParse(req.body)
-  if(!Number.isSafeInteger(appointmentId)||appointmentId<=0||!parsed.success){res.status(400).send('Проверьте запись и статус посещения.');return}
+  if(!Number.isSafeInteger(appointmentId)||appointmentId<=0||!parsed.success){sendApiError(res,400,'Проверьте запись и статус посещения.');return}
   const target=parsed.data.status
   const result=sql.transaction(()=>{
    const row=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(account,appointmentId) as {details:string}|undefined

@@ -1,4 +1,5 @@
 import type { Express } from 'express'
+import { sendApiError, sendApiErrorResponse } from './api-error'
 import { randomUUID } from 'node:crypto'
 import ipaddr from 'ipaddr.js'
 import { z } from 'zod'
@@ -107,11 +108,11 @@ export function registerYooKassaOwnerRoutes(app:Express) {
  })
  app.post('/api/private/yookassa/payments/:id/check',async(req,res)=>{
   const local=sql.prepare('SELECT * FROM yookassa_payments WHERE id=? AND account=?').get(req.params.id,res.locals.id) as (Payment&{created_at:number})|undefined
-  if(!local){res.sendStatus(404);return}
+  if(!local){sendApiError(res,404,'Не найдено.');return}
   try{
    let remoteId=local.yookassa_id
    if(!remoteId){
-    if(Date.now()-local.created_at>24*60*60*1000){res.status(409).send('Период безопасного повтора Idempotence-Key истёк. Требуется ручная сверка в кабинете YooKassa.');return}
+    if(Date.now()-local.created_at>24*60*60*1000){sendApiError(res,409,'Период безопасного повтора Idempotence-Key истёк. Требуется ручная сверка в кабинете YooKassa.');return}
     const remote=await apiRequest('/payments',{method:'POST',headers:{'Idempotence-Key':local.idempotence_key},body:JSON.stringify({amount:{value:(local.amount_kop/100).toFixed(2),currency:local.currency},capture:true,confirmation:{type:'redirect',return_url:publicSite.url+'/?payment='+encodeURIComponent(local.id)},description:local.description,metadata:{slotgo_payment_id:local.id,slotgo_account_id:String(local.account)}})})
     remoteId=String(remote.id||'')
     if(!remoteId)throw new Error('YooKassa не вернула ID платежа.')
@@ -119,16 +120,16 @@ export function registerYooKassaOwnerRoutes(app:Express) {
    }
    const result=await verifyAndApply(remoteId,'manual_reconciliation')
    res.json(result)
-  }catch(error:any){res.status(502).json({error:String(error?.message||'Не удалось сверить платёж.')})}
+  }catch(error:any){sendApiErrorResponse(res,502,{error:String(error?.message||'Не удалось сверить платёж.')})}
  })
  app.post('/api/private/yookassa/payments',async(req,res)=>{
   const parsed=createSchema.safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Укажите сумму пополнения от 1 до 1 000 000 ₽.');return}
+  if(!parsed.success){sendApiError(res,400,'Укажите сумму пополнения от 1 до 1 000 000 ₽.');return}
   const s=settings()
-  if(!s.enabled||!s.shop_id||!s.secret_encrypted){res.status(503).send('Онлайн-пополнение через YooKassa сейчас недоступно.');return}
-  if(!publicSite.url.startsWith('https://')){res.status(503).send('Для оплаты необходимо настроить публичный HTTPS-адрес SlotGo (SITE_URL).');return}
+  if(!s.enabled||!s.shop_id||!s.secret_encrypted){sendApiError(res,503,'Онлайн-пополнение через YooKassa сейчас недоступно.');return}
+  if(!publicSite.url.startsWith('https://')){sendApiError(res,503,'Для оплаты необходимо настроить публичный HTTPS-адрес SlotGo (SITE_URL).');return}
   const account=Number(res.locals.id),scaledAmount=parsed.data.amount*100,amountKop=Math.round(scaledAmount)
-  if(!Number.isSafeInteger(amountKop)||amountKop<100||Math.abs(scaledAmount-amountKop)>1e-7){res.status(400).send('Некорректная сумма платежа.');return}
+  if(!Number.isSafeInteger(amountKop)||amountKop<100||Math.abs(scaledAmount-amountKop)>1e-7){sendApiError(res,400,'Некорректная сумма платежа.');return}
   const id=randomUUID(),key=randomUUID(),now=Date.now(),description='Пополнение баланса SlotGo · организация № '+account
   sql.prepare("INSERT INTO yookassa_payments(id,account,amount_kop,currency,idempotence_key,status,description,created_at,updated_at) VALUES(?,?,?,'RUB',?,'pending',?,?,?)").run(id,account,amountKop,key,description,now,now)
   try {
@@ -139,7 +140,7 @@ export function registerYooKassaOwnerRoutes(app:Express) {
    res.json({id,status,confirmationUrl:remote.confirmation.confirmation_url,amountKop})
   } catch(error:any) {
    saveStatus(id,error.status===400||error.status===401||error.status===403?'failed':'unknown',null,null,error.code||'request_uncertain')
-   res.status(502).json({error:'Не удалось однозначно получить ответ YooKassa. Платёж сохранён для сверки; не создавайте повторное пополнение.',paymentId:id})
+   sendApiErrorResponse(res,502,{error:'Не удалось однозначно получить ответ YooKassa. Платёж сохранён для сверки; не создавайте повторное пополнение.',paymentId:id})
   }
  })
 }
@@ -147,10 +148,10 @@ export function registerYooKassaOwnerRoutes(app:Express) {
 export function registerYooKassaWebhookRoutes(app:Express) {
  app.post('/api/webhooks/yookassa',async(req,res)=>{
   const source=req.ip||req.socket.remoteAddress||''
-  if(!isAllowedYooKassaIp(source)){res.sendStatus(403);return}
+  if(!isAllowedYooKassaIp(source)){sendApiError(res,403,'Недостаточно прав.');return}
   const event=typeof req.body?.event==='string'?req.body.event:''
   const objectId=typeof req.body?.object?.id==='string'?req.body.object.id:''
-  if(req.body?.type!=='notification'||!/^payment\.(succeeded|waiting_for_capture|canceled)$/.test(event)||!objectId){res.sendStatus(400);return}
+  if(req.body?.type!=='notification'||!/^payment\.(succeeded|waiting_for_capture|canceled)$/.test(event)||!objectId){sendApiError(res,400,'Некорректный запрос.');return}
   const eventKey=event+':'+objectId
   try {
    const prior=sql.prepare('SELECT 1 FROM yookassa_events WHERE event_key=?').get(eventKey)
@@ -160,7 +161,7 @@ export function registerYooKassaWebhookRoutes(app:Express) {
    res.sendStatus(200)
   } catch(error:any) {
    console.error('YooKassa webhook verification failed:',String(error?.message||error).slice(0,240))
-   res.sendStatus(503)
+   sendApiError(res,503,'Некорректный запрос.')
   }
  })
 }
@@ -169,14 +170,14 @@ export function registerYooKassaAdminRoutes(app:Express,audit:(event:string,deta
  app.get('/api/admin/yookassa',(_,res)=>res.json(publicSettings()))
  app.post('/api/admin/yookassa/save',(req,res)=>{
   const parsed=z.object({enabled:z.boolean(),shopId:z.string().trim().max(100),secretKey:z.string().max(500).optional(),mode:z.enum(['test','live'])}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Проверьте Shop ID, Secret Key и режим.');return}
+  if(!parsed.success){sendApiError(res,400,'Проверьте Shop ID, Secret Key и режим.');return}
   const old=settings(),shopId=parsed.data.shopId,secret=parsed.data.secretKey?.trim()
-  if(parsed.data.enabled&&(!shopId||(!secret&&!old.secret_encrypted))){res.status(400).send('Для включения YooKassa укажите Shop ID и Secret Key.');return}
+  if(parsed.data.enabled&&(!shopId||(!secret&&!old.secret_encrypted))){sendApiError(res,400,'Для включения YooKassa укажите Shop ID и Secret Key.');return}
   const encrypted=secret?encryptPlatformSecret(secret):old.secret_encrypted
   const credentialsChanged=shopId!==old.shop_id||(!!secret&&secret!==(old.secret_encrypted?decryptPlatformSecret(old.secret_encrypted):''))
   if(credentialsChanged){
    const unsettled=sql.prepare("SELECT count(*) AS count FROM yookassa_payments WHERE status IN ('pending','waiting_for_capture','unknown') AND credited_at IS NULL").get() as {count:number}
-   if(unsettled.count){res.status(409).send('Нельзя менять реквизиты магазина, пока есть незавершённые платежи. Сначала завершите или сверьте их.');return}
+   if(unsettled.count){sendApiError(res,409,'Нельзя менять реквизиты магазина, пока есть незавершённые платежи. Сначала завершите или сверьте их.');return}
   }
   sql.prepare('UPDATE yookassa_settings SET enabled=?,shop_id=?,secret_encrypted=?,mode=?,updated_at=? WHERE id=1').run(+parsed.data.enabled,shopId,encrypted,parsed.data.mode,Date.now())
   audit(parsed.data.enabled?'Включена YooKassa':'Отключена YooKassa','Режим: '+parsed.data.mode+' · Shop ID: '+(shopId||'не указан'))
@@ -184,7 +185,7 @@ export function registerYooKassaAdminRoutes(app:Express,audit:(event:string,deta
  })
  app.post('/api/admin/yookassa/verify',async(_,res)=>{
   try{await apiRequest('/payments?limit=1');res.json({ok:true,message:'Соединение с YooKassa подтверждено.'})}
-  catch(error:any){res.status(400).json({error:String(error?.message||'Не удалось проверить соединение.')})}
+  catch(error:any){sendApiErrorResponse(res,400,{error:String(error?.message||'Не удалось проверить соединение.')})}
  })
  app.get('/api/admin/yookassa/payments',(req,res)=>{
   const limit=Math.min(100,Math.max(1,Number(req.query.limit)||50))

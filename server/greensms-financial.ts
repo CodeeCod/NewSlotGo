@@ -1,4 +1,5 @@
 import type { Express } from 'express'
+import { sendApiError, sendApiErrorResponse } from './api-error'
 import { sql } from './storage'
 
 type Service = 'sms' | 'viber' | 'whatsapp' | 'call_password' | 'incoming_call' | 'hlr'
@@ -162,12 +163,12 @@ export function registerGreenSmsFinancialRoutes(app: Express) {
   }
   app.get('/api/admin/greensms/financial-analytics', (req, res) => {
     const days = parseDays(req.query.days)
-    if (!days) { res.status(400).json({ error: 'Период финансовой аналитики должен быть 7, 30, 90 или 365 дней.' }); return }
+    if (!days) { sendApiErrorResponse(res,400,{ error: 'Период финансовой аналитики должен быть 7, 30, 90 или 365 дней.' }); return }
     res.json(getGreenSmsFinancialAnalytics(days))
   })
   app.get('/api/admin/greensms/financial-analytics/export', (req, res) => {
     const days = parseDays(req.query.days)
-    if (!days) { res.status(400).json({ error: 'Период экспорта должен быть 7, 30, 90 или 365 дней.' }); return }
+    if (!days) { sendApiErrorResponse(res,400,{ error: 'Период экспорта должен быть 7, 30, 90 или 365 дней.' }); return }
     res.json(exportGreenSmsFinancialAnalytics(days))
   })
 }

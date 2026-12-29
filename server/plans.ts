@@ -1,4 +1,5 @@
 import type {Express} from 'express'
+import { sendApiError } from './api-error'
 import {z} from 'zod'
 import {sql} from './storage'
 import {initialPricing,type Pricing} from '../shared/plans'
@@ -104,22 +105,22 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
  })
  app.post('/api/admin/pricing',(req,res)=>{
   const result=schema.safeParse(req.body)
-  if(!result.success){res.status(400).send('Проверьте поля, количество тарифов и опций.');return}
+  if(!result.success){sendApiError(res,400,'Проверьте поля, количество тарифов и опций.');return}
   const c=result.data
   for(const list of [c.plans,c.options]){
-   if(!unique(list.map(p=>p.id))||!unique(list.map(p=>p.name.toLowerCase()))){res.status(400).send('Названия не должны повторяться.');return}
+   if(!unique(list.map(p=>p.id))||!unique(list.map(p=>p.name.toLowerCase()))){sendApiError(res,400,'Названия не должны повторяться.');return}
   }
   if(!c.plans.some(p=>p.status==='active')){
-   res.status(400).send('Оставьте хотя бы один доступный тариф. Ненужные тарифы можно скрыть.');return
+   sendApiError(res,400,'Оставьте хотя бы один доступный тариф. Ненужные тарифы можно скрыть.');return
   }
   if(!c.plans.some(p=>p.id==='professional'&&p.status==='active')){
-   res.status(400).send('Тариф «Профессиональный» должен оставаться активным для новых регистраций.');return
+   sendApiError(res,400,'Тариф «Профессиональный» должен оставаться активным для новых регистраций.');return
   }
   if(!c.plans.some(p=>p.id==='start'&&p.status==='active')){
-   res.status(400).send('Бесплатный тариф «Старт» должен оставаться активным.');return
+   sendApiError(res,400,'Бесплатный тариф «Старт» должен оставаться активным.');return
   }
   if(c.plans.some(p=>!unique(p.options)||p.options.some(k=>!c.options.some(o=>o.id===k)))){
-   res.status(400).send('Проверьте набор опций.');return
+   sendApiError(res,400,'Проверьте набор опций.');return
   }
   const saved=sql.transaction(()=>{
    const old=pricing()
@@ -152,7 +153,7 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
   const {account,plan}=req.body??{}
   const p=pricing().plans.find(x=>x.id===plan&&x.status==='active')
   if(!p||!Number.isSafeInteger(account)||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)){
-   res.status(400).send('Выберите доступный тариф и организацию.');return
+   sendApiError(res,400,'Выберите доступный тариф и организацию.');return
   }
   const result=sql.transaction(()=>{
    const active=activeEmployeeCount(account)
@@ -164,8 +165,8 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
    return {ok:true as const}
   }).immediate()
   if(!result.ok){
-   if('activeBranches' in result){res.status(409).send('Нельзя назначить тариф «'+p.name+'»: у организации активно филиалов '+result.activeBranches+', лимит тарифа — '+result.branchLimit+'. Сначала отправьте лишние филиалы в архив.');return}
-   res.status(409).send('Нельзя назначить тариф «'+p.name+'»: у организации активно сотрудников '+result.active+', лимит тарифа — '+p.limit+'. Сначала сократите активную команду.')
+   if('activeBranches' in result){sendApiError(res,409,'Нельзя назначить тариф «'+p.name+'»: у организации активно филиалов '+result.activeBranches+', лимит тарифа — '+result.branchLimit+'. Сначала отправьте лишние филиалы в архив.');return}
+   sendApiError(res,409,'Нельзя назначить тариф «'+p.name+'»: у организации активно сотрудников '+result.active+', лимит тарифа — '+p.limit+'. Сначала сократите активную команду.')
    return
   }
   audit('Изменён тариф','№ '+account+' · '+p.name)

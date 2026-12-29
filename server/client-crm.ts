@@ -1,4 +1,5 @@
 import type {Express} from 'express'
+import { sendApiError } from './api-error'
 import {normalizePhone} from '../shared/phone'
 import {sql} from './storage'
 import {hasOption} from './plans'
@@ -71,9 +72,9 @@ const dayStart=(value:unknown)=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.t
 const dayEnd=(value:unknown)=>{const n=dayStart(value);return n===null?null:n+86400000}
 export function registerClientCrmRoutes(app:Express){
  sql.exec("CREATE INDEX IF NOT EXISTS appointments_client_idx ON appointments(account,json_extract(details,'$.clientId'),id DESC)")
- app.use('/api/private/clients',(req,res,next)=>{if(!hasOption(res.locals.id,'crm')){res.status(403).send('CRM и история клиентов не входят в ваш тариф или отключены суперадминистратором.');return}next()})
+ app.use('/api/private/clients',(req,res,next)=>{if(!hasOption(res.locals.id,'crm')){sendApiError(res,403,'CRM и история клиентов не входят в ваш тариф или отключены суперадминистратором.');return}next()})
  app.get('/api/private/clients/settings',(_req,res)=>res.json(getClientCrmSettings(Number(res.locals.id))))
- app.put('/api/private/clients/settings',(req,res)=>{const enabled=req.body?.smsVerificationEnabled;if(typeof enabled!=='boolean'){res.status(400).send('Укажите, включено ли SMS-подтверждение.');return}res.json({ok:true,...setClientSmsVerification(Number(res.locals.id),enabled)})})
+ app.put('/api/private/clients/settings',(req,res)=>{const enabled=req.body?.smsVerificationEnabled;if(typeof enabled!=='boolean'){sendApiError(res,400,'Укажите, включено ли SMS-подтверждение.');return}res.json({ok:true,...setClientSmsVerification(Number(res.locals.id),enabled)})})
  app.get('/api/private/clients/filters',(_req,res)=>{
   const account=Number(res.locals.id)
   const rows=sql.prepare(`SELECT DISTINCT CAST(json_extract(details,'$.branch') AS INTEGER) AS branch,CAST(json_extract(details,'$.staff') AS INTEGER) AS staff FROM appointments WHERE account=? AND json_extract(details,'$.clientId') IS NOT NULL`).all(account) as Array<{branch:number|null,staff:number|null}>
@@ -99,49 +100,49 @@ export function registerClientCrmRoutes(app:Express){
  })
  app.get('/api/private/client-categories',(_req,res)=>{
   const account=Number(res.locals.id)
-  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
+  if(!hasOption(account,'crm')){sendApiError(res,403,'CRM не входит в ваш тариф или отключена суперадминистратором.');return}
   const items=sql.prepare(`SELECT c.id,c.name,COUNT(l.client_id) AS clients FROM client_categories c LEFT JOIN client_category_links l ON l.account=c.account AND l.category_id=c.id WHERE c.account=? GROUP BY c.id,c.name ORDER BY c.name COLLATE NOCASE`).all(account)
   res.json({items})
  })
  app.get('/api/private/client-segments',(_req,res)=>{
   const account=Number(res.locals.id)
-  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
+  if(!hasOption(account,'crm')){sendApiError(res,403,'CRM не входит в ваш тариф или отключена суперадминистратором.');return}
   const items=sql.prepare('SELECT id,name,filters,created_at AS createdAt,updated_at AS updatedAt FROM client_segments WHERE account=? ORDER BY name COLLATE NOCASE,id').all(account) as Array<{filters:string,[key:string]:unknown}>
   res.json({items:items.map(item=>({...item,filters:JSON.parse(item.filters)}))})
  })
  app.post('/api/private/client-segments',(req,res)=>{
   const account=Number(res.locals.id),name=typeof req.body?.name==='string'?req.body.name.trim():'' ,raw=req.body?.filters||{}
-  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
-  if(!name||name.length>50||name.split('').some((ch:string)=>ch.charCodeAt(0)<32)){res.status(400).send('Название сегмента должно содержать от 1 до 50 символов.');return}
-  if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).some(key=>!['q','branch','staff','category','tag'].includes(key))){res.status(400).send('Проверьте фильтры сегмента.');return}
+  if(!hasOption(account,'crm')){sendApiError(res,403,'CRM не входит в ваш тариф или отключена суперадминистратором.');return}
+  if(!name||name.length>50||name.split('').some((ch:string)=>ch.charCodeAt(0)<32)){sendApiError(res,400,'Название сегмента должно содержать от 1 до 50 символов.');return}
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).some(key=>!['q','branch','staff','category','tag'].includes(key))){sendApiError(res,400,'Проверьте фильтры сегмента.');return}
   const filters={q:typeof raw.q==='string'?raw.q.trim().slice(0,80):'',branch:raw.branch==null||raw.branch===''?null:intParam(raw.branch,-1,0,1000000),staff:raw.staff==null||raw.staff===''?null:intParam(raw.staff,-1,0,1000000),category:raw.category==null||raw.category===''?null:intParam(raw.category,-1,1,1000000),tag:typeof raw.tag==='string'?raw.tag.trim().slice(0,24):''}
-  if(filters.branch===-1||filters.staff===-1||filters.category===-1){res.status(400).send('Проверьте числовые фильтры сегмента.');return}
+  if(filters.branch===-1||filters.staff===-1||filters.category===-1){sendApiError(res,400,'Проверьте числовые фильтры сегмента.');return}
   const now=Date.now()
   try{
    const result=sql.prepare('INSERT INTO client_segments(account,name,filters,created_at,updated_at) VALUES(?,?,?,?,?)').run(account,name,JSON.stringify(filters),now,now)
    res.status(201).json({id:Number(result.lastInsertRowid),name,filters,createdAt:now,updatedAt:now})
-  }catch{res.status(409).send('Сегмент с таким названием уже существует.')}
+  }catch{sendApiError(res,409,'Сегмент с таким названием уже существует.')}
  })
  app.delete('/api/private/client-segments/:id',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
-  if(!Number.isSafeInteger(id)||id<=0){res.sendStatus(404);return}
+  if(!hasOption(account,'crm')){sendApiError(res,403,'CRM не входит в ваш тариф или отключена суперадминистратором.');return}
+  if(!Number.isSafeInteger(id)||id<=0){sendApiError(res,404,'Не найдено.');return}
   const result=sql.prepare('DELETE FROM client_segments WHERE account=? AND id=?').run(account,id)
-  if(!result.changes){res.sendStatus(404);return}
+  if(!result.changes){sendApiError(res,404,'Не найдено.');return}
   res.json({ok:true})
  })
  app.get('/api/private/clients/:id/category',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
   const category=sql.prepare(`SELECT c.id,c.name FROM client_category_links l JOIN client_categories c ON c.id=l.category_id AND c.account=l.account WHERE l.account=? AND l.client_id=?`).get(account,id)||null
   res.json({category})
  })
  app.put('/api/private/clients/:id/category',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.category
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
-  if(raw!==null&&raw!==undefined&&typeof raw!=='string'){res.status(400).send('Укажите название категории текстом.');return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
+  if(raw!==null&&raw!==undefined&&typeof raw!=='string'){sendApiError(res,400,'Укажите название категории текстом.');return}
   const name=typeof raw==='string'?raw.trim().replace(/\\s+/g,' '):''
-  if(name.length>32||Array.from(name).some(ch=>ch==='<'||ch==='>'||ch.charCodeAt(0)<32)){res.status(400).send('Категория должна содержать не более 32 допустимых символов.');return}
+  if(name.length>32||Array.from(name).some(ch=>ch==='<'||ch==='>'||ch.charCodeAt(0)<32)){sendApiError(res,400,'Категория должна содержать не более 32 допустимых символов.');return}
   const save=sql.transaction(()=>{
    sql.prepare('DELETE FROM client_category_links WHERE account=? AND client_id=?').run(account,id)
    if(name){
@@ -156,24 +157,24 @@ export function registerClientCrmRoutes(app:Express){
  })
  app.get('/api/private/clients/:id/preferences',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
   const row=sql.prepare('SELECT preferences FROM client_preferences WHERE account=? AND client_id=?').get(account,id) as {preferences:string}|undefined
   try{res.json({preferences:JSON.parse(row?.preferences||'{}')})}catch{res.json({preferences:{}})}
  })
  app.put('/api/private/clients/:id/preferences',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.preferences
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
-  if(!raw||typeof raw!=='object'||Array.isArray(raw)){res.status(400).send('Укажите объект предпочтений.');return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)){sendApiError(res,400,'Укажите объект предпочтений.');return}
   const allowed=['preferredTime','preferredDays','preferredServices','preferredStaff']
-  if(Object.keys(raw).some(key=>!allowed.includes(key))){res.status(400).send('Неизвестное поле предпочтений.');return}
+  if(Object.keys(raw).some(key=>!allowed.includes(key))){sendApiError(res,400,'Неизвестное поле предпочтений.');return}
   const time=raw.preferredTime??'any'
-  if(!['any','morning','afternoon','evening'].includes(time)){res.status(400).send('Проверьте предпочтительное время.');return}
+  if(!['any','morning','afternoon','evening'].includes(time)){sendApiError(res,400,'Проверьте предпочтительное время.');return}
   const days=raw.preferredDays??[]
-  if(!Array.isArray(days)||days.length>7||days.some((v:unknown)=>!Number.isInteger(v)||Number(v)<0||Number(v)>6)){res.status(400).send('Дни недели должны быть числами от 0 до 6.');return}
+  if(!Array.isArray(days)||days.length>7||days.some((v:unknown)=>!Number.isInteger(v)||Number(v)<0||Number(v)>6)){sendApiError(res,400,'Дни недели должны быть числами от 0 до 6.');return}
   const services=raw.preferredServices??[]
-  if(!Array.isArray(services)||services.length>10||services.some((v:unknown)=>typeof v!=='string'||!v.trim()||v.trim().length>80)){res.status(400).send('Укажите не более 10 услуг длиной до 80 символов.');return}
+  if(!Array.isArray(services)||services.length>10||services.some((v:unknown)=>typeof v!=='string'||!v.trim()||v.trim().length>80)){sendApiError(res,400,'Укажите не более 10 услуг длиной до 80 символов.');return}
   const staff=raw.preferredStaff??''
-  if(typeof staff!=='string'||staff.length>80){res.status(400).send('Предпочитаемый сотрудник: не более 80 символов.');return}
+  if(typeof staff!=='string'||staff.length>80){sendApiError(res,400,'Предпочитаемый сотрудник: не более 80 символов.');return}
   const preferences={preferredTime:time,preferredDays:Array.from(new Set(days as number[])).sort((a,b)=>a-b),preferredServices:Array.from(new Set((services as string[]).map(v=>v.trim()))),preferredStaff:staff.trim()}
   sql.prepare(`INSERT INTO client_preferences(account,client_id,preferences,updated_at) VALUES(?,?,?,?)
    ON CONFLICT(account,client_id) DO UPDATE SET preferences=excluded.preferences,updated_at=excluded.updated_at`).run(account,id,JSON.stringify(preferences),Date.now())
@@ -181,18 +182,18 @@ export function registerClientCrmRoutes(app:Express){
  })
  app.post('/api/private/clients/:id/interactions',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id),kind=req.body?.kind,channel=req.body?.channel,direction=req.body?.direction,summary=typeof req.body?.summary==='string'?req.body.summary.trim():''
-  if(!Number.isSafeInteger(id)||id<=0){res.sendStatus(404);return}
+  if(!Number.isSafeInteger(id)||id<=0){sendApiError(res,404,'Не найдено.');return}
   const client=sql.prepare('SELECT phone FROM clients WHERE account=? AND id=?').get(account,id) as {phone:string}|undefined
-  if(!client){res.sendStatus(404);return}
-  if(!['call','message','note','other'].includes(kind)||!['sms','email','max','telegram','push','system'].includes(channel)||!['inbound','outbound','internal'].includes(direction)||!summary||summary.length>240){res.status(400).send('Проверьте тип, канал, направление и краткий итог взаимодействия (до 240 символов).');return}
+  if(!client){sendApiError(res,404,'Не найдено.');return}
+  if(!['call','message','note','other'].includes(kind)||!['sms','email','max','telegram','push','system'].includes(channel)||!['inbound','outbound','internal'].includes(direction)||!summary||summary.length>240){sendApiError(res,400,'Проверьте тип, канал, направление и краткий итог взаимодействия (до 240 символов).');return}
   const eventType=kind==='call'?'manual_call':kind==='message'?'manual_message':kind==='note'?'manual_note':'manual_other'
   const idResult=recordClientInteraction({account,phone:client.phone,eventType,channel,direction,status:kind==='message'?'unknown':'completed',summary})
-  if(!idResult){res.status(409).send('Не удалось сохранить взаимодействие.');return}
+  if(!idResult){sendApiError(res,409,'Не удалось сохранить взаимодействие.');return}
   res.status(201).json({ok:true,id:idResult,status:kind==='message'?'unknown':'completed'})
  })
  app.get('/api/private/clients/:id/timeline',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
   const page=intParam(req.query.page,1,1,1000000),pageSize=intParam(req.query.pageSize,30,1,100)
   const channel=typeof req.query.channel==='string'?req.query.channel.slice(0,24):'',type=typeof req.query.type==='string'?req.query.type.slice(0,64):''
   const from=dayStart(req.query.from),to=dayEnd(req.query.to)
@@ -216,9 +217,9 @@ export function registerClientCrmRoutes(app:Express){
  })
  app.get('/api/private/clients/:id',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0){res.sendStatus(404);return}
+  if(!Number.isSafeInteger(id)||id<=0){sendApiError(res,404,'Не найдено.');return}
   const client=sql.prepare('SELECT id,name,phone,notes,created_at AS createdAt,updated_at AS updatedAt FROM clients WHERE account=? AND id=?').get(account,id)
-  if(!client){res.sendStatus(404);return}
+  if(!client){sendApiError(res,404,'Не найдено.');return}
   const events=sql.prepare('SELECT id,appointment_id AS appointmentId,type,payload,created_at AS createdAt FROM client_events WHERE account=? AND client_id=? ORDER BY created_at DESC,id DESC LIMIT 100').all(account,id) as Array<{payload:string,[key:string]:unknown}>
   const history=events.map(({payload,...event})=>({...event,payload:JSON.parse(payload||'{}')}))
   const appointments=(sql.prepare(`SELECT id,details FROM appointments WHERE account=? AND json_extract(details,'$.clientId')=? ORDER BY id DESC LIMIT 100`).all(account,id) as Array<{id:number,details:string}>).flatMap(row=>{try{const d=JSON.parse(row.details);return [{id:row.id,day:d.day,start:d.start,name:d.name,phone:d.phone,service:d.service,staff:d.staff,branch:d.branch,visitStatus:d.visitStatus??null}]}catch{return []}})
@@ -226,31 +227,31 @@ export function registerClientCrmRoutes(app:Express){
  })
  app.put('/api/private/clients/:id/notes',(req,res)=>{
   const account=res.locals.id,id=Number(req.params.id),notes=typeof req.body?.notes==='string'?req.body.notes.trim():''
-  if(!Number.isSafeInteger(id)||id<=0||notes.length>4000){res.status(400).send('Проверьте заметку (не более 4000 символов).');return}
+  if(!Number.isSafeInteger(id)||id<=0||notes.length>4000){sendApiError(res,400,'Проверьте заметку (не более 4000 символов).');return}
   const result=sql.prepare('UPDATE clients SET notes=?,updated_at=? WHERE account=? AND id=?').run(notes,Date.now(),account,id)
-  if(!result.changes){res.sendStatus(404);return}
+  if(!result.changes){sendApiError(res,404,'Не найдено.');return}
   sql.prepare('INSERT INTO client_events(account,client_id,type,payload,created_at) VALUES(?,?,\'note_updated\',?,?)').run(account,id,JSON.stringify({length:notes.length}),Date.now())
   res.json({ok:true,notes})
  })
 
  app.get('/api/private/client-tags',(_req,res)=>{
   const account=Number(res.locals.id)
-  if(!hasOption(account,'crm')){res.status(403).send('CRM не входит в ваш тариф или отключена суперадминистратором.');return}
+  if(!hasOption(account,'crm')){sendApiError(res,403,'CRM не входит в ваш тариф или отключена суперадминистратором.');return}
   const rows=sql.prepare(`SELECT t.id,t.name,COUNT(l.client_id) AS clients FROM client_tags t LEFT JOIN client_tag_links l ON l.account=t.account AND l.tag_id=t.id WHERE t.account=? GROUP BY t.id,t.name ORDER BY t.name COLLATE NOCASE`).all(account)
   res.json({items:rows})
  })
  app.get('/api/private/clients/:id/tags',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id)
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
   const items=sql.prepare(`SELECT t.id,t.name FROM client_tag_links l JOIN client_tags t ON t.id=l.tag_id AND t.account=l.account WHERE l.account=? AND l.client_id=? ORDER BY t.name COLLATE NOCASE`).all(account,id)
   res.json({items})
  })
  app.put('/api/private/clients/:id/tags',(req,res)=>{
   const account=Number(res.locals.id),id=Number(req.params.id),raw=req.body?.tags
-  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){res.sendStatus(404);return}
-  if(!Array.isArray(raw)||raw.length>10||raw.some((v:unknown)=>typeof v!=='string')){res.status(400).send('Укажите не более 10 меток.');return}
+  if(!Number.isSafeInteger(id)||id<=0||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,id)){sendApiError(res,404,'Не найдено.');return}
+  if(!Array.isArray(raw)||raw.length>10||raw.some((v:unknown)=>typeof v!=='string')){sendApiError(res,400,'Укажите не более 10 меток.');return}
   const names=Array.from(new Set(raw.map((v:string)=>v.trim().replace(/\s+/g,' ')).filter(Boolean).map((v:string)=>v.slice(0,24).toLocaleLowerCase('ru-RU'))))
-  if(names.some((v:string)=>v.length<1||/[<>\u0000-\u001f]/.test(v))){res.status(400).send('Метка содержит недопустимые символы.');return}
+  if(names.some((v:string)=>v.length<1||/[<>\u0000-\u001f]/.test(v))){sendApiError(res,400,'Метка содержит недопустимые символы.');return}
   const save=sql.transaction(()=>{
    sql.prepare('DELETE FROM client_tag_links WHERE account=? AND client_id=?').run(account,id)
    for(const name of names){

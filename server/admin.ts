@@ -1,4 +1,5 @@
 import type {Express} from 'express'
+import { sendApiError } from './api-error'
 import {promisify} from 'node:util'
 import {scrypt,createHash,timingSafeEqual,randomBytes} from 'node:crypto'
 import {z} from 'zod'
@@ -40,13 +41,13 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  sql.prepare('DELETE FROM admin_sessions').run()
  app.get('/api/site',(_,res)=>res.json(publicSite))
  app.post('/api/platform/status',(req,res)=>{
- if(!isAdminEntry(req.body?.entry)){res.sendStatus(404);return}
+ if(!isAdminEntry(req.body?.entry)){sendApiError(res,404,'Не найдено.');return}
  res.json({ready:!!admin()})
  })
  app.post('/api/platform/access',async(req,res)=>{
- if(!isAdminEntry(req.body?.entry)){res.sendStatus(404);return}
+ if(!isAdminEntry(req.body?.entry)){sendApiError(res,404,'Не найдено.');return}
  const create=req.body?.create===true,p=login.safeParse(req.body)
- if(!p.success||(create&&!z.string().email().safeParse(p.data.email).success)){res.status(400).send('Укажите логин и пароль длиной от 12 символов. Для заявки требуется почта.');return}
+ if(!p.success||(create&&!z.string().email().safeParse(p.data.email).success)){sendApiError(res,400,'Укажите логин и пароль длиной от 12 символов. Для заявки требуется почта.');return}
  const row=admin(),salt=row?.salt||randomBytes(16).toString('hex')
  const hash=await derive(p.data.password,salt,64) as Buffer
  if(create&&!admin()){
@@ -58,7 +59,7 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  }
  if(create||!row||row.email!==p.data.email||!timingSafeEqual(hash,row.pass)){
  audit('Неудачный вход суперадминистратора','Логин: '+digest(p.data.email).slice(0,16))
- res.status(401).send('Проверьте данные входа и статус активации.');return
+ sendApiError(res,401,'Проверьте данные входа и статус активации.');return
  }
  const token=randomBytes(32).toString('hex')
  sql.prepare('INSERT INTO admin_sessions VALUES(?,?)').run(digest(scope+token),Date.now()+sessionMs)
@@ -68,7 +69,7 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  app.use('/api/admin',(req,res,next)=>{
  const key=digest(scope+(req.get('X-Slot')||''))
  if(!sql.prepare('SELECT 1 FROM admin_sessions WHERE key=? AND expires>?').get(key,Date.now())){
- res.status(401).send('Войдите в панель заново.');return
+ sendApiError(res,401,'Войдите в панель заново.');return
  }
  res.locals.adminKey=key;next()
  })
@@ -82,11 +83,11 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  })
  app.post('/api/admin/impersonate',(req,res)=>{
  const p=z.object({account:z.number().int().positive()}).strict().safeParse(req.body)
- if(!p.success){res.status(400).send('Укажите владельца организации.');return}
+ if(!p.success){sendApiError(res,400,'Укажите владельца организации.');return}
  const owner=sql.prepare('SELECT id,owner,company FROM owners WHERE id=?').get(p.data.account) as {id:number,owner:string,company:string}|undefined
- if(!owner){res.sendStatus(404);return}
+ if(!owner){sendApiError(res,404,'Не найдено.');return}
  const adminSession=sql.prepare('SELECT expires FROM admin_sessions WHERE key=? AND expires>?').get(res.locals.adminKey,Date.now()) as {expires:number}|undefined
- if(!adminSession){res.sendStatus(401);return}
+ if(!adminSession){sendApiError(res,401,'Требуется авторизация.');return}
  const token=randomBytes(32).toString('hex'),sessionKey=digest(token),expires=Math.min(adminSession.expires,Date.now()+12*60*60*1000)
  sql.transaction(()=>{
   sql.prepare('INSERT INTO sessions(key,account,expires) VALUES(?,?,?)').run(sessionKey,owner.id,expires)
@@ -99,7 +100,7 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  const token=typeof req.body?.token==='string'?req.body.token:''
  const key=digest(token)
  const row=sql.prepare('SELECT account,staff,role FROM admin_impersonations WHERE session_key=? AND admin_key=? AND ended IS NULL').get(key,res.locals.adminKey) as {account:number,staff:number|null,role:string}|undefined
- if(!row){res.status(404).send('Активный режим имперсонации не найден.');return}
+ if(!row){sendApiError(res,404,'Активный режим имперсонации не найден.');return}
  sql.transaction(()=>{
   sql.prepare('DELETE FROM sessions WHERE key=?').run(key)
   sql.prepare('UPDATE admin_impersonations SET ended=? WHERE session_key=?').run(Date.now(),key)
@@ -122,20 +123,20 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  })
  app.post('/api/admin/manage',(req,res)=>{
  const p=z.object({id:z.number().int().positive(),action:z.enum(['profile','blocked','paused','revoke']),value:z.boolean().optional(),owner:z.string().trim().min(1).max(60).optional(),company:z.string().trim().min(1).max(60).optional()}).safeParse(req.body)
- if(!p.success){res.status(400).send('Проверьте данные.');return}
+ if(!p.success){sendApiError(res,400,'Проверьте данные.');return}
  const {id,action,value,owner,company}=p.data
  const previous=sql.prepare('SELECT owner,company FROM owners WHERE id=?').get(id) as {owner:string,company:string}|undefined
- if(!previous){res.sendStatus(404);return}
+ if(!previous){sendApiError(res,404,'Не найдено.');return}
  let event='',detail='Организация № '+id+' · '+previous.company
  if(action==='profile'){
- if(!owner||!company){res.status(400).send('Укажите имя и организацию.');return}
+ if(!owner||!company){sendApiError(res,400,'Укажите имя и организацию.');return}
  sql.prepare('UPDATE owners SET owner=?,company=? WHERE id=?').run(owner,company,id)
  event='Изменён профиль организации'
  detail+=' · Владелец: '+previous.owner+' → '+owner+' · Название: '+previous.company+' → '+company
  }else if(action==='revoke'){
  event='Завершены все сеансы владельца'
  }else{
- if(value===undefined){res.sendStatus(400);return}
+ if(value===undefined){sendApiError(res,400,'Некорректный запрос.');return}
  sql.prepare('INSERT OR IGNORE INTO controls(account) VALUES(?)').run(id)
  if(action==='paused'){
  sql.prepare('UPDATE controls SET paused=? WHERE account=?').run(+value,id)
@@ -156,7 +157,7 @@ export function adminRoutes(app:Express,catalog:(id:number,biz:number)=>Service[
  })
  app.use('/api/admin/org/:account',(req,res,next)=>{
  const row=sql.prepare('SELECT id,biz FROM owners WHERE id=?').get(Number(req.params.account)) as any
- if(!row){res.sendStatus(404);return}
+ if(!row){sendApiError(res,404,'Не найдено.');return}
  Object.assign(res.locals,row);next()
  })
  mailRoutes(app,audit)

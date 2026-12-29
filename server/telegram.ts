@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from 'express'
+import { sendApiError, sendApiErrorResponse } from './api-error'
 import type Database from 'better-sqlite3'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
@@ -1310,7 +1311,7 @@ export function telegramRoutes(
       webhookSecret: z.string().trim().max(256).optional().default(''),
     }).strict().safeParse(req.body)
     if (!parsed.success) {
-      res.status(400).send('Укажите корректное имя бота, токен и секрет webhook.')
+      sendApiError(res,400,'Укажите корректное имя бота, токен и секрет webhook.')
       return
     }
     const old = db.prepare('SELECT token_encrypted,webhook_secret_encrypted FROM telegram_platform_settings WHERE id=1')
@@ -1318,14 +1319,14 @@ export function telegramRoutes(
     const token = parsed.data.token || (old ? decryptPlatformSecret(old.token_encrypted) : '')
     const secret = parsed.data.webhookSecret || (old ? decryptPlatformSecret(old.webhook_secret_encrypted) : '')
     if (parsed.data.enabled && (!token || !secret || !/^[A-Za-z0-9_-]{1,256}$/.test(secret))) {
-      res.status(400).send('Для включения интеграции нужны токен бота и секрет webhook (латиница, цифры, _ или -).')
+      sendApiError(res,400,'Для включения интеграции нужны токен бота и секрет webhook (латиница, цифры, _ или -).')
       return
     }
     if (parsed.data.enabled) {
       try {
         await registerWebhook(token, parsed.data.username, secret)
       } catch (error) {
-        res.status(422).send(error instanceof Error ? error.message : 'Не удалось проверить Telegram-бота.')
+        sendApiError(res,422,error instanceof Error ? error.message : 'Не удалось проверить Telegram-бота.')
         return
       }
     } else if (token) {
@@ -1353,38 +1354,38 @@ export function telegramRoutes(
       token: z.string().trim().max(256).optional().default(''),
       webhookSecret: z.string().trim().max(256).optional().default(''),
     }).strict().safeParse(req.body)
-    if (!parsed.success) { res.status(400).send('Проверьте имя бота и секрет webhook.'); return }
+    if (!parsed.success) { sendApiError(res,400,'Проверьте имя бота и секрет webhook.'); return }
     const row = db.prepare('SELECT token_encrypted,webhook_secret_encrypted FROM telegram_platform_settings WHERE id=1')
       .get() as { token_encrypted: string; webhook_secret_encrypted: string } | undefined
     const token = parsed.data.token || (row ? decryptPlatformSecret(row.token_encrypted) : '')
     const secret = parsed.data.webhookSecret || (row ? decryptPlatformSecret(row.webhook_secret_encrypted) : '')
     if (!token || !secret || !/^[A-Za-z0-9_-]{1,256}$/.test(secret)) {
-      res.status(400).send('Сначала сохраните токен и секрет webhook.')
+      sendApiError(res,400,'Сначала сохраните токен и секрет webhook.')
       return
     }
     try {
       const me = await telegramApi(token, 'getMe')
       if (me.result?.username?.toLowerCase() !== parsed.data.username.toLowerCase()) {
-        res.status(422).send('Имя бота не совпадает с именем, которое вернул Telegram.')
+        sendApiError(res,422,'Имя бота не совпадает с именем, которое вернул Telegram.')
         return
       }
       res.json({ ok: true, username: me.result.username })
     } catch (error) {
-      res.status(422).send(error instanceof Error ? error.message : 'Не удалось подключиться к Telegram.')
+      sendApiError(res,422,error instanceof Error ? error.message : 'Не удалось подключиться к Telegram.')
     }
   })
   app.get('/api/admin/telegram/webhook-info', async (_, res) => {
     // Refresh encrypted settings from SQLite so diagnostics always use the persisted token.
     loadConfig()
     if (!config.token) {
-      res.status(409).json({ error: 'Сначала сохраните токен Telegram-бота.' })
+      sendApiErrorResponse(res,409,{ error: 'Сначала сохраните токен Telegram-бота.' })
       return
     }
     try {
       const result = await telegramApi(config.token, 'getWebhookInfo')
       res.json(sanitizeTelegramWebhookInfo(result.result || {}))
     } catch (error) {
-      res.status(502).json({ error: error instanceof Error ? error.message : 'Не удалось получить состояние webhook от Telegram.' })
+      sendApiErrorResponse(res,502,{ error: error instanceof Error ? error.message : 'Не удалось получить состояние webhook от Telegram.' })
     }
   })
 
@@ -1429,33 +1430,33 @@ export function telegramRoutes(
   app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
     // Telegram is globally unavailable while its system tariff option is disabled.
     // Acknowledge updates without processing them so Telegram does not retry indefinitely.
-    if (!isOptionGloballyEnabled('telegram')) { res.sendStatus(200); return }
+    if (!isOptionGloballyEnabled('telegram')) { sendApiError(res,200,'Некорректный запрос.'); return }
     if (!config.enabled || !config.token || !config.webhookSecret) {
       service.logEvent('webhook', 'not_configured', 'error', 'Telegram bot is not configured')
-      res.status(503).json({ error: 'Telegram bot is not configured.' })
+      sendApiErrorResponse(res,503,{ error: 'Telegram bot is not configured.' })
       return
     }
     const supplied = req.get('X-Telegram-Bot-Api-Secret-Token') || ''
     if (!safeEqual(supplied, config.webhookSecret)) {
       service.logEvent('webhook', 'secret_rejected', 'error', 'Webhook secret validation failed')
-      res.sendStatus(401)
+      sendApiError(res,401,'Требуется авторизация.')
       return
     }
     try {
       const update = req.body as TelegramUpdate
       if (!update || typeof update !== 'object' || !Number.isSafeInteger(update.update_id) || update.update_id! < 0) {
         service.logEvent('webhook', 'invalid_update', 'error', 'Telegram update_id is missing or invalid')
-        res.sendStatus(400)
+        sendApiError(res,400,'Некорректный запрос.')
         return
       }
       // Persist before acknowledging Telegram. The worker processes the durable queue separately.
       service.enqueueIncoming(update)
-      res.sendStatus(200)
+      sendApiError(res,200,'Некорректный запрос.')
       setImmediate(() => { void service.drainIncoming() })
     } catch {
       audit('Ошибка сохранения Telegram webhook')
       service.logEvent('webhook', 'update_enqueue', 'error', 'Webhook update could not be persisted')
-      res.sendStatus(503)
+      sendApiError(res,503,'Некорректный запрос.')
     }
   })
 

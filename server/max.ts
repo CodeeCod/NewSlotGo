@@ -1,4 +1,5 @@
 import type { Express } from 'express'
+import { sendApiError, sendApiErrorResponse } from './api-error'
 import type Database from 'better-sqlite3'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
@@ -171,7 +172,7 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     const parsed = webhookCheckInput.safeParse(req.body)
     if (!parsed.success || (parsed.data.scope === 'platform' && parsed.data.account !== 0) ||
       (parsed.data.scope === 'organization' && parsed.data.account <= 0)) {
-      res.status(400).json({ error: 'Укажите корректного MAX-бота для проверки Webhook.' }); return
+      sendApiErrorResponse(res,400,{ error: 'Укажите корректного MAX-бота для проверки Webhook.' }); return
     }
     const result = await checkMaxWebhookSubscription(parsed.data.scope, parsed.data.account)
     audit('Проверена Webhook-подписка MAX', parsed.data.scope === 'platform' ? 'Центральный бот SlotGo' : 'Организация № ' + parsed.data.account)
@@ -181,10 +182,10 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
     const parsed = webhookCheckInput.safeParse(req.body)
     if (!parsed.success || (parsed.data.scope === 'platform' && parsed.data.account !== 0) ||
       (parsed.data.scope === 'organization' && parsed.data.account <= 0)) {
-      res.status(400).json({ error: 'Укажите корректного MAX-бота для восстановления Webhook.' }); return
+      sendApiErrorResponse(res,400,{ error: 'Укажите корректного MAX-бота для восстановления Webhook.' }); return
     }
     const subscribed = await ensureMaxWebhook(parsed.data.scope, parsed.data.account)
-    if (!subscribed.ok) { res.status(502).json({ ok: false, webhook: subscribed, subscription: null }); return }
+    if (!subscribed.ok) { sendApiErrorResponse(res,502,{ ok: false, webhook: subscribed, subscription: null }); return }
     const subscription = await checkMaxWebhookSubscription(parsed.data.scope, parsed.data.account)
     audit('Восстановлена Webhook-подписка MAX', parsed.data.scope === 'platform' ? 'Центральный бот SlotGo' : 'Организация № ' + parsed.data.account)
     res.json({ ok: true, webhook: subscribed, subscription })
@@ -192,7 +193,7 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
 
   app.post('/api/admin/max/module', async (req, res) => {
     const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'Укажите состояние модуля MAX.' }); return }
+    if (!parsed.success) { sendApiErrorResponse(res,400,{ error: 'Укажите состояние модуля MAX.' }); return }
     const result = service.saveModule(parsed.data.enabled)
     const webhookResults = parsed.data.enabled ? await Promise.all([ensureMaxWebhook('platform',0), ...service.listOrganizationBots().filter(bot=>bot.enabled).map(bot=>ensureMaxWebhook('organization',bot.account))]) : await Promise.all([removeMaxWebhook('platform',0), ...service.listOrganizationBots().map(bot=>removeMaxWebhook('organization',bot.account))])
     audit(parsed.data.enabled ? 'Включён модуль MAX' : 'Полностью отключён модуль MAX',
@@ -202,14 +203,14 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
 
   app.post('/api/admin/max/platform-bot', async (req, res) => {
     const parsed = platformBotInput.safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'Проверьте параметры центрального бота MAX.' }); return }
+    if (!parsed.success) { sendApiErrorResponse(res,400,{ error: 'Проверьте параметры центрального бота MAX.' }); return }
     const existing = service.getBot('platform', 0)
     if (parsed.data.token) {
       const checked = await service.checkToken(parsed.data.token)
-      if (!checked.ok) { res.status(400).json({ error: checked.error }); return }
+      if (!checked.ok) { sendApiErrorResponse(res,400,{ error: checked.error }); return }
       service.saveBot('platform', 0, parsed.data.token, parsed.data.label)
       sql.prepare('UPDATE max_bots SET bot_id=?,username=?,updated_at=? WHERE scope=? AND account=?').run(checked.botId, checked.username, Date.now(), 'platform', 0)
-    } else if (parsed.data.enabled && !existing) { res.status(400).json({ error: 'Для первого подключения укажите токен бота.' }); return }
+    } else if (parsed.data.enabled && !existing) { sendApiErrorResponse(res,400,{ error: 'Для первого подключения укажите токен бота.' }); return }
     else if (existing) sql.prepare('UPDATE max_bots SET label=?,updated_at=? WHERE scope=? AND account=?').run(parsed.data.label, Date.now(), 'platform', 0)
     if (service.getBot('platform', 0)) service.setBotEnabled('platform', 0, parsed.data.enabled)
     const webhook = service.getBot('platform', 0) ? (parsed.data.enabled ? await ensureMaxWebhook('platform', 0) : await removeMaxWebhook('platform', 0)) : null
@@ -219,9 +220,9 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
 
   app.post('/api/admin/max/platform-bot/test', async (req, res) => {
     const parsed = z.object({ token: z.string().trim().max(512).optional() }).strict().safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'Некорректный токен MAX.' }); return }
+    if (!parsed.success) { sendApiErrorResponse(res,400,{ error: 'Некорректный токен MAX.' }); return }
     const result = await service.verifyBot('platform', 0, parsed.data.token)
-    if (!result.ok) { res.status(400).json({ ok: false, error: result.error }); return }
+    if (!result.ok) { sendApiErrorResponse(res,400,{ ok: false, error: result.error }); return }
     audit('Проверено подключение центрального бота MAX', 'MAX подтвердил доступность бота.')
     res.json({ ok: true, botId: result.botId, username: result.username, name: result.name })
   })
@@ -229,9 +230,9 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
   app.post('/api/admin/max/organization-bots', async (req, res) => {
     const parsed = z.object({ account: z.number().int().positive(), label: z.string().trim().max(100).optional().default(''),
       token: z.string().trim().min(1).max(512), enabled: z.boolean().optional().default(true) }).strict().safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'Укажите организацию и токен собственного бота MAX.' }); return }
+    if (!parsed.success) { sendApiErrorResponse(res,400,{ error: 'Укажите организацию и токен собственного бота MAX.' }); return }
     const checked = await service.checkToken(parsed.data.token)
-    if (!checked.ok) { res.status(400).json({ error: checked.error }); return }
+    if (!checked.ok) { sendApiErrorResponse(res,400,{ error: checked.error }); return }
     service.saveBot('organization', parsed.data.account, parsed.data.token, parsed.data.label)
     sql.prepare('UPDATE max_bots SET bot_id=?,username=?,updated_at=? WHERE scope=? AND account=?').run(checked.botId, checked.username, Date.now(), 'organization', parsed.data.account)
     service.setBotEnabled('organization', parsed.data.account, parsed.data.enabled)
@@ -242,7 +243,7 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
 
   app.post('/api/admin/max/organization-bots/status', async (req, res) => {
     const parsed = z.object({ account: z.number().int().positive(), enabled: z.boolean() }).strict().safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'Укажите организацию и состояние подключения.' }); return }
+    if (!parsed.success) { sendApiErrorResponse(res,400,{ error: 'Укажите организацию и состояние подключения.' }); return }
     const changed = service.setBotEnabled('organization', parsed.data.account, parsed.data.enabled)
     const webhook = changed ? (parsed.data.enabled ? await ensureMaxWebhook('organization', parsed.data.account) : await removeMaxWebhook('organization', parsed.data.account)) : null
     if (changed) audit(parsed.data.enabled ? 'Включён собственный бот MAX организации' : 'Отключён собственный бот MAX организации',
@@ -252,9 +253,9 @@ export function registerMaxRoutes(app: Express, audit: Audit) {
 
   app.post('/api/admin/max/organization-bots/remove', async (req, res) => {
     const parsed = z.object({ account: z.number().int().positive() }).strict().safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'Укажите организацию.' }); return }
+    if (!parsed.success) { sendApiErrorResponse(res,400,{ error: 'Укажите организацию.' }); return }
     const unsubscribed = await removeMaxWebhook('organization', parsed.data.account)
-    if (!unsubscribed.ok) { res.status(502).json({ error: unsubscribed.error }); return }
+    if (!unsubscribed.ok) { sendApiErrorResponse(res,502,{ error: unsubscribed.error }); return }
     const removed = service.removeBot('organization', parsed.data.account)
     if (removed) audit('Удалён собственный бот MAX организации', 'Организация № ' + parsed.data.account)
     res.json({ ok: true, removed })
@@ -283,25 +284,25 @@ export function registerMaxOwnerRoutes(app: Express, audit: Audit) {
 
   app.post('/api/private/max/test', async (req, res) => {
     const parsed = z.object({ token: z.string().trim().min(1).max(512) }).strict().safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'Укажите токен собственного MAX-бота.' }); return }
+    if (!parsed.success) { sendApiErrorResponse(res,400,{ error: 'Укажите токен собственного MAX-бота.' }); return }
     const result = await service.checkToken(parsed.data.token)
-    if (!result.ok) { res.status(400).json({ ok: false, error: result.error }); return }
+    if (!result.ok) { sendApiErrorResponse(res,400,{ ok: false, error: result.error }); return }
     res.json({ ok: true, botId: result.botId, username: result.username, name: result.name })
   })
 
   app.post('/api/private/max', async (req, res) => {
     const parsed = input.safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'Проверьте параметры подключения MAX.' }); return }
+    if (!parsed.success) { sendApiErrorResponse(res,400,{ error: 'Проверьте параметры подключения MAX.' }); return }
     const account = Number(res.locals.id)
     const existing = service.getBot('organization', account)
     if (parsed.data.token) {
       const checked = await service.checkToken(parsed.data.token)
-      if (!checked.ok) { res.status(400).json({ error: checked.error }); return }
+      if (!checked.ok) { sendApiErrorResponse(res,400,{ error: checked.error }); return }
       service.saveBot('organization', account, parsed.data.token, parsed.data.label)
       sql.prepare('UPDATE max_bots SET bot_id=?,username=?,updated_at=? WHERE scope=? AND account=?')
         .run(checked.botId, checked.username, Date.now(), 'organization', account)
     } else if (!existing) {
-      res.status(400).json({ error: 'Для первого подключения укажите токен MAX.' }); return
+      sendApiErrorResponse(res,400,{ error: 'Для первого подключения укажите токен MAX.' }); return
     } else {
       sql.prepare('UPDATE max_bots SET label=?,updated_at=? WHERE scope=? AND account=?').run(parsed.data.label, Date.now(), 'organization', account)
     }
@@ -315,7 +316,7 @@ export function registerMaxOwnerRoutes(app: Express, audit: Audit) {
   app.post('/api/private/max/remove', async (_req, res) => {
     const account = Number(res.locals.id)
     const unsubscribed = await removeMaxWebhook('organization', account)
-    if (!unsubscribed.ok) { res.status(502).json({ error: unsubscribed.error }); return }
+    if (!unsubscribed.ok) { sendApiErrorResponse(res,502,{ error: unsubscribed.error }); return }
     const removed = service.removeBot('organization', account)
     if (removed) audit('Удалён собственный MAX-бот', 'Организация № ' + account)
     res.json({ ok: true, removed })

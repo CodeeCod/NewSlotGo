@@ -1,4 +1,5 @@
 import type { Express } from 'express'
+import { sendApiError, sendApiErrorResponse } from './api-error'
 import { z } from 'zod'
 import { sql } from './storage'
 
@@ -140,16 +141,16 @@ export function adminMessageTemplateRoutes(app: Express, audit: (event:string,de
       const row = save('system',0,req.body,'superadmin')
       audit('Изменён системный шаблон сообщения',String((row as any).event)+' · '+String((row as any).channel))
       res.json({ok:true,row})
-    } catch (error) { res.status(400).json({error:error instanceof Error?error.message:'Некорректный шаблон.'}) }
+    } catch (error) { sendApiErrorResponse(res,400,{error:error instanceof Error?error.message:'Некорректный шаблон.'}) }
   })
   app.get('/api/admin/message-templates/:id/history', (req,res) => {
     const id=Number(req.params.id)
-    if(!Number.isSafeInteger(id)||id<=0){res.status(400).json({error:'Некорректный ID шаблона.'});return}
+    if(!Number.isSafeInteger(id)||id<=0){sendApiErrorResponse(res,400,{error:'Некорректный ID шаблона.'});return}
     res.json({rows:history('system',0,id)})
   })
   app.post('/api/admin/message-templates/:id/delete', (req,res) => {
     const id=Number(req.params.id)
-    if(!Number.isSafeInteger(id)||id<=0||!remove('system',0,id,'superadmin')){res.status(404).json({error:'Шаблон не найден.'});return}
+    if(!Number.isSafeInteger(id)||id<=0||!remove('system',0,id,'superadmin')){sendApiErrorResponse(res,404,{error:'Шаблон не найден.'});return}
     audit('Удалён системный шаблон сообщения','ID '+id);res.json({ok:true})
   })
 }
@@ -165,16 +166,16 @@ export function ownerMessageTemplateRoutes(app: Express, audit: (event:string,de
       const row=save('organization',account,req.body,'organization:'+account)
       audit('Изменён шаблон сообщения организации','Организация № '+account+' · '+String((row as any).event)+' · '+String((row as any).channel))
       res.json({ok:true,row})
-    } catch(error) {res.status(400).json({error:error instanceof Error?error.message:'Некорректный шаблон.'})}
+    } catch(error) {sendApiErrorResponse(res,400,{error:error instanceof Error?error.message:'Некорректный шаблон.'})}
   })
   app.get('/api/private/message-templates/:id/history', (req,res) => {
     const id=Number(req.params.id),account=Number(res.locals.id)
-    if(!Number.isSafeInteger(id)||id<=0){res.status(400).json({error:'Некорректный ID шаблона.'});return}
+    if(!Number.isSafeInteger(id)||id<=0){sendApiErrorResponse(res,400,{error:'Некорректный ID шаблона.'});return}
     res.json({rows:history('organization',account,id)})
   })
   app.post('/api/private/message-templates/:id/delete', (req,res) => {
     const id=Number(req.params.id),account=Number(res.locals.id)
-    if(!Number.isSafeInteger(id)||id<=0||!remove('organization',account,id,'organization:'+account)){res.status(404).json({error:'Шаблон не найден.'});return}
+    if(!Number.isSafeInteger(id)||id<=0||!remove('organization',account,id,'organization:'+account)){sendApiErrorResponse(res,404,{error:'Шаблон не найден.'});return}
     audit('Удалён шаблон сообщения организации','Организация № '+account+' · ID '+id);res.json({ok:true})
   })
 }

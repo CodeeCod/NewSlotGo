@@ -1,4 +1,5 @@
 import type {Express,Request} from 'express'
+import { sendApiError } from './api-error'
 import {randomBytes,createHash,scrypt} from 'node:crypto'
 import {promisify} from 'node:util'
 import {z} from 'zod'
@@ -31,9 +32,9 @@ export async function requestRecovery(req:Request,email:string,kind:'owner'|'sta
 }
 export async function resetPassword(req:Request,res:any,kind:'owner'|'staff'){
  const parsed=z.object({token:z.string().min(32).max(128),password:passwordSchema}).safeParse(req.body)
- if(!parsed.success){res.status(400).send('Ссылка недействительна или срок её действия истёк.');return}
+ if(!parsed.success){sendApiError(res,400,'Ссылка недействительна или срок её действия истёк.');return}
  const key=hash(parsed.data.token),row=sql.prepare('SELECT * FROM password_resets WHERE token=? AND kind=? AND expires>?').get(key,kind,Date.now()) as {account:number,staff:number|null}|undefined
- if(!row){res.status(400).send('Ссылка недействительна или срок её действия истёк.');return}
+ if(!row){sendApiError(res,400,'Ссылка недействительна или срок её действия истёк.');return}
  const salt=randomBytes(16).toString('hex')
  const pass=await derive(parsed.data.password,salt,64) as Buffer
  const changed=sql.transaction(()=>{
@@ -53,6 +54,6 @@ export async function resetPassword(req:Request,res:any,kind:'owner'|'staff'){
   }
   return true
  }).immediate()
- if(!changed){res.status(400).send('Ссылка недействительна или срок её действия истёк.');return}
+ if(!changed){sendApiError(res,400,'Ссылка недействительна или срок её действия истёк.');return}
  res.json({ok:true})
 }

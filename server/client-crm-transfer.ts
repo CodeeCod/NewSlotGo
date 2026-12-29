@@ -1,4 +1,5 @@
 import type {Express} from 'express'
+import { sendApiError } from './api-error'
 import {Buffer} from 'node:buffer'
 import {deflateRawSync,inflateRawSync} from 'node:zlib'
 import {normalizePhone} from '../shared/phone'
@@ -114,20 +115,20 @@ function saveClient(account:number,v:ImportRow){
 export function registerClientCrmTransferRoutes(app:Express){
  app.get('/api/private/clients/export',(req,res)=>{
   const account=Number(res.locals.id),format=req.query.format==='xlsx'?'xlsx':'csv'
-  if(!hasOption(account,'crm')){res.sendStatus(403);return}
+  if(!hasOption(account,'crm')){sendApiError(res,403,'Недостаточно прав.');return}
   const rows=exportRows(account),date=new Date().toISOString().slice(0,10)
   if(format==='xlsx'){res.setHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');res.setHeader('Content-Disposition','attachment; filename="slotgo-clients-'+date+'.xlsx"');res.send(xlsxWrite(rows));return}
   res.setHeader('Content-Type','text/csv; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename="slotgo-clients-'+date+'.csv"');res.send('\uFEFF'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n'))
  })
  app.post('/api/private/clients/import/preview',(req,res)=>{
-  const account=Number(res.locals.id);if(!hasOption(account,'crm')){res.sendStatus(403);return}
+  const account=Number(res.locals.id);if(!hasOption(account,'crm')){sendApiError(res,403,'Недостаточно прав.');return}
   try{const x=analyze(account,parseGrid(req.body?.format,req.body?.content));res.json({total:x.total,new:x.newCount,duplicates:x.duplicates,invalid:x.invalid,rows:x.rows.slice(0,50).map(r=>({row:r.row,name:r.value?.name||'',phone:r.value?.phone||'',status:r.status,reason:r.reason}))})}
-  catch(e){res.status(400).send(e instanceof Error?e.message:'Ошибка чтения файла')}
+  catch(e){sendApiError(res,400,e instanceof Error?e.message:'Ошибка чтения файла')}
  })
  app.post('/api/private/clients/import/commit',(req,res)=>{
   const account=Number(res.locals.id),policy=req.body?.duplicatePolicy
-  if(!hasOption(account,'crm')){res.sendStatus(403);return}
-  if(req.body?.confirm!==true||!['skip','update_name'].includes(policy)){res.status(400).send('Подтвердите импорт и выберите политику дубликатов');return}
+  if(!hasOption(account,'crm')){sendApiError(res,403,'Недостаточно прав.');return}
+  if(req.body?.confirm!==true||!['skip','update_name'].includes(policy)){sendApiError(res,400,'Подтвердите импорт и выберите политику дубликатов');return}
   try{const x=analyze(account,parseGrid(req.body?.format,req.body?.content));let imported=0,updated=0,skipped=0
    sql.transaction(()=>{for(const r of x.rows){if(r.status==='invalid'||!r.value)continue
     const old=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(account,r.value.phone) as {id:number}|undefined
@@ -135,6 +136,6 @@ export function registerClientCrmTransferRoutes(app:Express){
     saveClient(account,r.value);imported++
    }}).immediate()
    res.json({ok:true,imported,updated,skipped,invalid:x.invalid})
-  }catch(e){res.status(400).send(e instanceof Error?e.message:'Ошибка импорта')}
+  }catch(e){sendApiError(res,400,e instanceof Error?e.message:'Ошибка импорта')}
  })
 }

@@ -1,4 +1,5 @@
 import type { Express } from 'express'
+import { sendApiError, sendApiErrorResponse } from './api-error'
 import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
@@ -106,17 +107,17 @@ export function registerGreenSmsCallRoutes(
   })
 
   app.post('/api/admin/greensms/calls/password', async (req, res) => {
-    if (options.moduleEnabled?.() === false) { res.status(503).json({ error: 'Модуль GreenSMS полностью отключён суперадминистратором SlotGo.' }); return }
+    if (options.moduleEnabled?.() === false) { sendApiErrorResponse(res,503,{ error: 'Модуль GreenSMS полностью отключён суперадминистратором SlotGo.' }); return }
     const parsed = z.object({
       phone: z.string().trim().min(1).max(30),
       language: z.enum(['ru','en']).default('ru'),
     }).strict().safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'Укажите номер телефона и язык звонка.' }); return }
-    if (!options.callPasswordEnabled()) { res.status(403).json({ error: 'Call Password отключён в настройках сервисов GreenSMS.' }); return }
+    if (!parsed.success) { sendApiErrorResponse(res,400,{ error: 'Укажите номер телефона и язык звонка.' }); return }
+    if (!options.callPasswordEnabled()) { sendApiErrorResponse(res,403,{ error: 'Call Password отключён в настройках сервисов GreenSMS.' }); return }
     const saved = options.readPlatform()
-    if (!saved?.enabled || !saved.secret) { res.status(409).json({ error: 'Сначала включите общий аккаунт GreenSMS и сохраните API Token.' }); return }
+    if (!saved?.enabled || !saved.secret) { sendApiErrorResponse(res,409,{ error: 'Сначала включите общий аккаунт GreenSMS и сохраните API Token.' }); return }
     const phone = parsed.data.phone.replace(/\D/g, '')
-    if (!/^\d{11,14}$/.test(phone)) { res.status(400).json({ error: 'Укажите номер в международном формате (11–14 цифр).' }); return }
+    if (!/^\d{11,14}$/.test(phone)) { sendApiErrorResponse(res,400,{ error: 'Укажите номер в международном формате (11–14 цифр).' }); return }
     const now = Date.now()
     const inserted = sql.prepare("INSERT INTO greensms_call_requests(kind,phone_secret,phone_masked,status,created_at,updated_at) VALUES('call_password',?,?, 'sending',?,?)")
       .run(encryptPlatformSecret(phone), maskPhone(phone), now, now)
@@ -136,17 +137,17 @@ export function registerGreenSmsCallRoutes(
   })
 
   app.post('/api/admin/greensms/calls/incoming', async (req, res) => {
-    if (options.moduleEnabled?.() === false) { res.status(503).json({ error: 'Модуль GreenSMS полностью отключён суперадминистратором SlotGo.' }); return }
+    if (options.moduleEnabled?.() === false) { sendApiErrorResponse(res,503,{ error: 'Модуль GreenSMS полностью отключён суперадминистратором SlotGo.' }); return }
     const parsed = z.object({
       phone: z.string().trim().min(1).max(30),
       tollFree: z.boolean().default(false),
     }).strict().safeParse(req.body)
-    if (!parsed.success) { res.status(400).json({ error: 'Укажите номер телефона для входящего звонка.' }); return }
-    if (!options.incomingCallEnabled()) { res.status(403).json({ error: 'Приём входящих звонков отключён в настройках сервисов GreenSMS.' }); return }
+    if (!parsed.success) { sendApiErrorResponse(res,400,{ error: 'Укажите номер телефона для входящего звонка.' }); return }
+    if (!options.incomingCallEnabled()) { sendApiErrorResponse(res,403,{ error: 'Приём входящих звонков отключён в настройках сервисов GreenSMS.' }); return }
     const saved = options.readPlatform()
-    if (!saved?.enabled || !saved.secret) { res.status(409).json({ error: 'Сначала включите общий аккаунт GreenSMS и сохраните API Token.' }); return }
+    if (!saved?.enabled || !saved.secret) { sendApiErrorResponse(res,409,{ error: 'Сначала включите общий аккаунт GreenSMS и сохраните API Token.' }); return }
     const phone = parsed.data.phone.replace(/\D/g, '')
-    if (!/^\d{11,14}$/.test(phone)) { res.status(400).json({ error: 'Укажите номер в международном формате (11–14 цифр).' }); return }
+    if (!/^\d{11,14}$/.test(phone)) { sendApiErrorResponse(res,400,{ error: 'Укажите номер в международном формате (11–14 цифр).' }); return }
     const now = Date.now()
     const inserted = sql.prepare("INSERT INTO greensms_call_requests(kind,phone_secret,phone_masked,status,created_at,updated_at) VALUES('incoming',?,?, 'sending',?,?)")
       .run(encryptPlatformSecret(phone), maskPhone(phone), now, now)
@@ -166,13 +167,13 @@ export function registerGreenSmsCallRoutes(
   })
 
   app.post('/api/admin/greensms/calls/:id/status', async (req, res) => {
-    if (options.moduleEnabled?.() === false) { res.status(503).json({ error: 'Модуль GreenSMS полностью отключён суперадминистратором SlotGo.' }); return }
+    if (options.moduleEnabled?.() === false) { sendApiErrorResponse(res,503,{ error: 'Модуль GreenSMS полностью отключён суперадминистратором SlotGo.' }); return }
     const id = Number(req.params.id)
-    if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: 'Некорректный ID звонка.' }); return }
+    if (!Number.isSafeInteger(id) || id <= 0) { sendApiErrorResponse(res,400,{ error: 'Некорректный ID звонка.' }); return }
     const row = sql.prepare('SELECT id,phone_secret,provider_request_id,status FROM greensms_call_requests WHERE id=?').get(id) as any
-    if (!row || !row.provider_request_id) { res.status(404).json({ error: 'Для этой записи нет подтверждённого ID звонка GreenSMS.' }); return }
+    if (!row || !row.provider_request_id) { sendApiErrorResponse(res,404,{ error: 'Для этой записи нет подтверждённого ID звонка GreenSMS.' }); return }
     const saved = options.readPlatform()
-    if (!saved?.secret) { res.status(409).json({ error: 'API Token общего аккаунта GreenSMS не настроен.' }); return }
+    if (!saved?.secret) { sendApiErrorResponse(res,409,{ error: 'API Token общего аккаунта GreenSMS не настроен.' }); return }
     try {
       const result = await getGreenSmsCallStatus(decryptPlatformSecret(saved.secret), row.provider_request_id)
       const pending = callStatusIsPending(result)
