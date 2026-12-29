@@ -6,7 +6,7 @@ import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { publicSite } from './config'
 import { assigned } from '../shared/model'
 import { working } from '../shared/team'
-import { hasOption } from './plans'
+import { hasOption, isOptionGloballyEnabled } from './plans'
 import { getMessageTemplate } from './message-templates'
 import { recordClientInteraction } from './client-interactions'
 
@@ -1427,6 +1427,9 @@ export function telegramRoutes(
   })
 
   app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
+    // Telegram is globally unavailable while its system tariff option is disabled.
+    // Acknowledge updates without processing them so Telegram does not retry indefinitely.
+    if (!isOptionGloballyEnabled('telegram')) { res.sendStatus(200); return }
     if (!config.enabled || !config.token || !config.webhookSecret) {
       service.logEvent('webhook', 'not_configured', 'error', 'Telegram bot is not configured')
       res.status(503).json({ error: 'Telegram bot is not configured.' })
