@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { listSmsProviders } from './sms-provider'
 import { hasOption } from './plans'
+import { sendApiError, sendValidationError } from './api-error'
 
 sql.exec(`
   CREATE TABLE IF NOT EXISTS sms_provider_settings(
@@ -33,7 +34,7 @@ export function registerSmsProviderSettingsRoutes(app: Express, audit: (event: s
   app.post('/api/admin/sms/providers', (req, res) => {
     const parsed = z.object({ providerId: z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/) }).strict().safeParse(req.body)
     if (!parsed.success || !listSmsProviders().some(provider => provider.id === parsed.data.providerId)) {
-      res.status(400).send('Выберите зарегистрированный SMS-провайдер.')
+      sendApiError(res,400,'Выберите зарегистрированный SMS-провайдер.')
       return
     }
     const now = Date.now()
@@ -44,14 +45,14 @@ export function registerSmsProviderSettingsRoutes(app: Express, audit: (event: s
   })
   app.get('/api/private/sms/provider', (_req, res) => {
     const account = Number(res.locals.id)
-    if (!hasOption(account, 'crm')) { res.status(403).send('Настройки SMS-провайдера доступны при включённой CRM.'); return }
+    if (!hasOption(account, 'crm')) { sendApiError(res,403,'Настройки SMS-провайдера доступны при включённой CRM.'); return }
     const row = sql.prepare('SELECT provider_id AS providerId,updated_at AS updatedAt FROM sms_organization_provider_settings WHERE account=?').get(account) as { providerId: string | null; updatedAt: number } | undefined
     res.json({ providers: listSmsProviders(), providerId: getSmsProviderId(account), override: row?.providerId ?? null, updatedAt: row?.updatedAt ?? 0 })
   })
   app.put('/api/private/sms/provider', (req, res) => {
     const parsed = z.object({ providerId: z.string().regex(/^[a-z][a-z0-9_-]{1,39}$/).nullable() }).strict().safeParse(req.body)
     if (!parsed.success || (parsed.data.providerId !== null && !listSmsProviders().some(provider => provider.id === parsed.data.providerId))) {
-      res.status(400).send('Выберите зарегистрированный SMS-провайдер или платформенный вариант.')
+      sendApiError(res,400,'Выберите зарегистрированный SMS-провайдер или платформенный вариант.')
       return
     }
     const account = Number(res.locals.id), now = Date.now()
