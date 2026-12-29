@@ -185,7 +185,8 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   const remaining=Math.max(0,Math.min(periodDuration,periodEnd-now))
   const inTrial=wallet.trial_ends_at!==null&&wallet.trial_ends_at>now
   const deltaKop=Math.round((target.price-current.price)*100*remaining/periodDuration)
-  const periodKey=`plan-change:${periodStart}:${now}:${current.id}:${target.id}`
+  const changeSequence=(sql.prepare('SELECT COUNT(*) AS count FROM billing_plan_history WHERE account=? AND created_at=?').get(account,now) as {count:number}).count
+  const periodKey=`plan-change:${periodStart}:${now}:${changeSequence}:${current.id}:${target.id}`
   let balance=wallet.balance_kop,debt=wallet.debt_kop
   if(!inTrial&&deltaKop>0){
    if(debt>0||balance<deltaKop)return {ok:false as const,reason:'insufficient_funds',requiredKop:deltaKop,balanceKop:balance}
