@@ -66,7 +66,7 @@ export function serveStatic(app: Express) {
   })
   app.get("/{*path}", (req, res) => {
     const requestPath=req.path.endsWith('/')?req.path.slice(0,-1):req.path
-    if(requestPath!=='/help'&&requestPath!==adminEntry.path){
+    if(requestPath!=='/help'&&requestPath!=='/terms'&&requestPath!==adminEntry.path){
       res.status(404).set('Cache-Control','no-store').type('html')
         .send(renderNotFoundDocument(renderSeoHtml(distPath,requestPath,false,res.locals.cspNonce||'',true)));
       return
