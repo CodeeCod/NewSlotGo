@@ -29,7 +29,8 @@ function resetPlanChangeFixture(){
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
  assign(1,'premium')
  const due=Date.UTC(2030,0,31,12)
- sql.prepare('UPDATE billing_wallets SET balance_kop=500000,debt_kop=0,next_charge_at=?,trial_ends_at=NULL,pending_plan=NULL,pending_plan_at=NULL WHERE account=1').run(due)
+ const periodStart=Date.UTC(2029,11,31,12)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=500000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL,pending_plan=NULL,pending_plan_at=NULL WHERE account=1').run(due,periodStart)
  return due
 }
 
@@ -95,14 +96,16 @@ test('owner can switch to an active plan when balance covers its full monthly fe
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
  credit(1,200000,'test',februaryDue+2)
  const before=billingSummary(1).balanceKop
- const result=changeOwnerPlan(1,'premium',februaryDue+3)
+ const walletBefore=billingSummary(1),changeAt=walletBefore.periodStartedAt+3
+ const expectedCharge=Math.round(50000*(walletBefore.nextChargeAt-changeAt)/(walletBefore.nextChargeAt-walletBefore.periodStartedAt))
+ const result=changeOwnerPlan(1,'premium',changeAt)
  assert.equal(result.ok,true)
  assert.equal((result as any).plan.id,'premium')
- assert.equal(billingSummary(1).balanceKop,before-149000)
+ assert.equal(billingSummary(1).balanceKop,before-expectedCharge)
  assert.equal(assignedPlanForTest(1),'premium')
  const entry=ledger(1)[0] as any
  assert.equal(entry.kind,'charge')
- assert.equal(entry.amountKop,-149000)
+ assert.equal(entry.amountKop,-expectedCharge)
  assert.match(entry.description,/Премиум/)
 })
 
@@ -110,13 +113,16 @@ test('owner cannot switch plan when balance is even one kopeck below the monthly
  const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
  current.plans.push({...current.plans[0],id:'enterprise',name:'Корпоративный',price:2000,status:'active'})
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
- sql.prepare('UPDATE billing_wallets SET balance_kop=49999,debt_kop=0 WHERE account=1').run()
+ const walletBefore=billingSummary(1),changeAt=walletBefore.periodStartedAt+4
+ const requiredKop=Math.round(51000*(walletBefore.nextChargeAt-changeAt)/(walletBefore.nextChargeAt-walletBefore.periodStartedAt))
+ sql.prepare('UPDATE billing_wallets SET balance_kop=?,debt_kop=0 WHERE account=1').run(requiredKop-1)
  assert.equal((JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document).plans.find((p:any)=>p.id==='enterprise')).price,2000)
- assert.equal(billingSummary(1).balanceKop,49999)
- const result=changeOwnerPlan(1,'enterprise',februaryDue+4)
+ assert.equal(billingSummary(1).balanceKop,requiredKop-1)
+ const result=changeOwnerPlan(1,'enterprise',changeAt)
  assert.equal(result.ok,false)
  assert.equal((result as any).reason,'insufficient_funds')
- assert.equal(billingSummary(1).balanceKop,49999)
+ assert.equal((result as any).requiredKop,requiredKop)
+ assert.equal(billingSummary(1).balanceKop,requiredKop-1)
  assert.equal(assignedPlanForTest(1),'premium')
 })
 
@@ -173,60 +179,74 @@ test('manual top-up API rejects requests without a superadmin session',async()=>
 })
 
 
-test('downgrades are scheduled for the end of the paid period without an immediate charge',()=>{
+test('downgrades apply immediately and credit the unused part of the paid period',()=>{
  const due=resetPlanChangeFixture()
  const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
- current.plans.push({...current.plans[0],id:'basic-downgrade',name:'Базовый',price:100,limit:1,status:'active'})
+ current.plans.push({...current.plans[0],id:'basic-downgrade',name:'Базовый',price:100,limit:2,status:'active'})
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
  sql.exec('CREATE TABLE members(id INTEGER PRIMARY KEY,account INTEGER,profile TEXT)')
  sql.prepare('INSERT INTO members(id,account,profile) VALUES(1,1,?),(2,1,?)').run('{"active":true}','{"active":true}')
- sql.prepare('UPDATE billing_wallets SET balance_kop=500000,debt_kop=0 WHERE account=1').run()
+ const periodStart=Date.UTC(2029,11,31,12),changeAt=Date.UTC(2030,0,15,12)
+ const expectedCredit=Math.round((1490-100)*100*(due-changeAt)/(due-periodStart))
  const before=billingSummary(1).balanceKop
- const result=changeOwnerPlan(1,'basic-downgrade',due-1000)
+ const result=changeOwnerPlan(1,'basic-downgrade',changeAt)
  assert.equal(result.ok,true)
- assert.equal((result as any).scheduled,true)
- assert.equal(assignedPlanForTest(1),'premium')
- assert.equal(billingSummary(1).balanceKop,before)
- assert.equal(billingSummary(1).pendingPlan?.id,'basic-downgrade')
- assert.equal(billingSummary(1).pendingPlanAt,due)
- const processed=processDueSubscriptions(due)
- assert.equal(processed.downgraded,1)
+ assert.equal((result as any).creditedKop,expectedCredit)
  assert.equal(assignedPlanForTest(1),'basic-downgrade')
+ assert.equal(billingSummary(1).balanceKop,before+expectedCredit)
+ assert.equal(billingSummary(1).nextChargeAt,due)
+ assert.equal(billingSummary(1).pendingPlan,null)
  assert.equal((sql.prepare('SELECT COUNT(*) AS count FROM members WHERE account=1').get() as {count:number}).count,2)
- assert.equal(billingSummary(1,due).pendingPlan,null)
- assert.equal(billingSummary(1,due).balanceKop,before-10000)
+ const creditEntry=ledger(1).find((entry:any)=>entry.kind==='plan_credit') as any
+ assert.equal(creditEntry.amountKop,expectedCredit)
+ const processed=processDueSubscriptions(due)
+ assert.equal(processed.downgraded,0)
+ assert.equal(assignedPlanForTest(1),'basic-downgrade')
+ assert.equal(billingSummary(1,due).balanceKop,before+expectedCredit-10000)
 })
 
-test('selecting the current plan cancels a previously scheduled downgrade',()=>{
+test('upgrades charge only the prorated difference and preserve the billing date',()=>{
  const due=resetPlanChangeFixture()
  const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
- current.plans.push({...current.plans[0],id:'free-downgrade',name:'Бесплатный',price:0,status:'active'})
+ current.plans.push({...current.plans[0],id:'premium-plus',name:'Премиум+',price:1990,status:'active'})
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
- const scheduled=changeOwnerPlan(1,'free-downgrade',due-1000)
- assert.equal(scheduled.ok,true)
- assert.equal((scheduled as any).scheduled,true)
- const cancelled=changeOwnerPlan(1,'premium',due-500)
- assert.equal(cancelled.ok,true)
- assert.equal((cancelled as any).cancelled,true)
- assert.equal(billingSummary(1).pendingPlan,null)
- assert.equal(assignedPlanForTest(1),'premium')
-})
-
-
-test('an immediate upgrade cancels a pending downgrade and charges the upgraded plan',()=>{
- const due=resetPlanChangeFixture()
- const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
- current.plans.push(
-  {...current.plans[0],id:'free-downgrade',name:'Бесплатный',price:0,status:'active'},
-  {...current.plans[0],id:'premium-after-pending',name:'Премиум+',price:2000,status:'active'}
- )
- sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
- const scheduled=changeOwnerPlan(1,'free-downgrade',due-1000)
- assert.equal(scheduled.ok,true)
+ const changeAt=Date.UTC(2030,0,15,12),periodStart=Date.UTC(2029,11,31,12)
+ const expectedCharge=Math.round((1990-1490)*100*(due-changeAt)/(due-periodStart))
  const before=billingSummary(1).balanceKop
- const upgraded=changeOwnerPlan(1,'premium-after-pending',due-500)
- assert.equal(upgraded.ok,true)
- assert.equal(assignedPlanForTest(1),'premium-after-pending')
+ const result=changeOwnerPlan(1,'premium-plus',changeAt)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).chargedKop,expectedCharge)
+ assert.equal(assignedPlanForTest(1),'premium-plus')
+ assert.equal(billingSummary(1).balanceKop,before-expectedCharge)
+ assert.equal(billingSummary(1).nextChargeAt,due)
  assert.equal(billingSummary(1).pendingPlan,null)
- assert.equal(billingSummary(1).balanceKop,before-200000)
+})
+
+test('a prorated downgrade credit first pays existing debt and credits only the remainder',()=>{
+ const due=resetPlanChangeFixture()
+ const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ current.plans.push({...current.plans[0],id:'basic-debt',name:'Базовый',price:100,status:'active'})
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
+ const changeAt=Date.UTC(2030,0,15,12),periodStart=Date.UTC(2029,11,31,12)
+ const expectedCredit=Math.round((1490-100)*100*(due-changeAt)/(due-periodStart))
+ sql.prepare('UPDATE billing_wallets SET balance_kop=5000,debt_kop=20000 WHERE account=1').run()
+ const result=changeOwnerPlan(1,'basic-debt',changeAt)
+ assert.equal(result.ok,true)
+ assert.equal(billingSummary(1).debtKop,0)
+ assert.equal(billingSummary(1).balanceKop,5000+expectedCredit-20000)
+ assert.equal(ledger(1).some((entry:any)=>entry.kind==='debt_payment'),true)
+})
+
+test('a prorated upgrade rejects insufficient funds without changing the plan or wallet',()=>{
+ const due=resetPlanChangeFixture()
+ const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ current.plans.push({...current.plans[0],id:'premium-plus',name:'Премиум+',price:1990,status:'active'})
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
+ sql.prepare('UPDATE billing_wallets SET balance_kop=100,debt_kop=0 WHERE account=1').run()
+ const result=changeOwnerPlan(1,'premium-plus',Date.UTC(2030,0,15,12))
+ assert.equal(result.ok,false)
+ assert.equal((result as any).reason,'insufficient_funds')
+ assert.equal(assignedPlanForTest(1),'premium')
+ assert.equal(billingSummary(1).balanceKop,100)
+ assert.equal(billingSummary(1).nextChargeAt,due)
 })
