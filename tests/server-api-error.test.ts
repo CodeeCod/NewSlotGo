@@ -40,7 +40,7 @@ test('Zod validation errors expose field-level details without losing the HTTP s
   const mock = responseMock()
   sendValidationError(mock.response, parsed.error, 'Проверьте поля формы.')
   assert.equal(mock.status, 400)
-  assert.deepEqual(mock.body, { error: { code: 'BAD_REQUEST', message: 'Проверьте поля формы.', details } })
+  assert.deepEqual(mock.body, { error: { code: 'VALIDATION_ERROR', message: 'Проверьте поля формы.', details } })
 })
 
 test('sendApiError returns nested error object and preserves explicit domain codes', () => {
