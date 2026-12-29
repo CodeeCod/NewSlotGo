@@ -74,6 +74,7 @@ export function createTelegramClientService(
   answerCallbackQuery?: AnswerCallbackQuery,
   featureEnabled: (account: number) => boolean = () => true,
   recordInteraction: typeof recordClientInteraction = recordClientInteraction,
+  onAppointmentEvent?: (account:number,appointment:Appointment,event:'created'|'changed'|'cancelled')=>void,
 ) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS telegram_client_link_tokens(
@@ -783,12 +784,14 @@ export function createTelegramClientService(
     }
     if (result.action === 'cancel') {
       notifyAppointment(pending.account, result.appointment, 'cancelled', now)
+      onAppointmentEvent?.(pending.account,result.appointment,'cancelled')
       notifyTeamAppointment(pending.account, result.appointment, 'cancelled', now)
       auditAction?.('Отмена записи через Telegram', 'Организация № ' + pending.account + ' · Запись № ' + result.appointment.id)
       logEvent('action', 'booking_cancelled', 'success', null, now)
       await trackedSendMessage(chatId, 'Запись №' + result.appointment.id + ' отменена.', 'booking_action')
     } else {
       notifyAppointment(pending.account, result.appointment, 'changed', now)
+      onAppointmentEvent?.(pending.account,result.appointment,'changed')
       notifyTeamAppointment(pending.account, result.appointment, 'changed', now)
       auditAction?.('Перенос записи через Telegram', 'Организация № ' + pending.account + ' · Запись № ' + result.appointment.id)
       logEvent('action', 'booking_rescheduled', 'success', null, now)
@@ -1196,6 +1199,7 @@ export function telegramRoutes(
   app: Express,
   db: InstanceType<typeof Database>,
   audit: (event: string, detail?: string) => void,
+  onAppointmentEvent?: (account:number,appointment:Appointment,event:'created'|'changed'|'cancelled')=>void,
 ) {
   db.exec(`CREATE TABLE IF NOT EXISTS telegram_platform_settings(
     id INTEGER PRIMARY KEY CHECK(id=1),
@@ -1239,7 +1243,7 @@ export function telegramRoutes(
     })
     if (!response.ok) throw new Error('Telegram callback acknowledgement failed')
   }
-  const service = createTelegramClientService(db, config, sendMessage, audit, answerCallbackQuery, account => hasOption(account, 'telegram'))
+  const service = createTelegramClientService(db, config, sendMessage, audit, answerCallbackQuery, account => hasOption(account, 'telegram'), undefined, onAppointmentEvent)
   service.start()
 
   async function telegramApi(token: string, method: string, body?: object) {
