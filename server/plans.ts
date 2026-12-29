@@ -76,6 +76,9 @@ export function hasOption(account:number,option:string,c=pricing()):boolean{
  const plan=assignedPlan(account,c)
  return Array.isArray(plan?.options)&&plan.options.includes(option)
 }
+export function isOptionGloballyEnabled(option:string,c=pricing()):boolean{
+ return c.options.some(item=>item.id===option&&item.enabled!==false)
+}
 export function activeEmployeeCount(account:number):number{
  const table=sql.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='members'").get()
  if(!table)return 0
