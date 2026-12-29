@@ -8,10 +8,13 @@ import { join } from 'node:path'
 const directory=await mkdtemp(join(tmpdir(),'slotgo-vk-'))
 process.env.SLOTGO_KEY_FILE=join(directory,'.key')
 process.env.SLOTGO_DB=join(directory,'slotgo.sqlite')
+process.env.SITE_URL='https://slotgo.test'
 const {createVkService}=await import('../server/vk')
 const db=new Database(':memory:')
 db.exec(`
  CREATE TABLE owners(id INTEGER PRIMARY KEY,company TEXT);
+ CREATE TABLE booking_pages(account INTEGER,slug TEXT,enabled INTEGER);
+ INSERT INTO booking_pages VALUES(7,'salon',1);
  CREATE TABLE catalogs(account INTEGER PRIMARY KEY,items TEXT);
  CREATE TABLE members(id INTEGER,account INTEGER,profile TEXT);
  INSERT INTO owners VALUES(7,'Тестовая организация');
@@ -23,6 +26,9 @@ const fetcher=(async(input:any,init?:RequestInit)=>{
  const url=String(input),body=String(init?.body||'')
  sent.push({url,body})
  if(url.includes('groups.getById'))return new Response(JSON.stringify({response:{groups:[{id:123,name:'Тестовое сообщество'}]}}),{status:200})
+ if(url.includes('/api/book/salon/times'))return new Response(JSON.stringify([600]),{status:200})
+ if(url.endsWith('/api/book/salon')&&init?.method==='POST')return new Response(JSON.stringify({ok:true,id:99}),{status:201})
+ if(url.endsWith('/api/book/salon'))return new Response(JSON.stringify({company:'Тестовый салон',biz:0,smsVerificationEnabled:false,branches:[{id:0,name:'Основной'}],services:[{id:0,name:'Консультация',price:1000,people:[{id:3,name:'Иван',branch:0}]}]}),{status:200})
  return new Response(JSON.stringify({response:456}),{status:200})
 }) as typeof fetch
 const service=createVkService(db,()=>{},fetcher,()=>true,()=>true)
@@ -58,4 +64,25 @@ test('VK callback rejects an incorrect secret and feature-disabled accounts cann
  assert.equal(locked.issueLink(7),null)
  locked.handleCallback(7,{type:'message_new',group_id:123,secret:'wrong',object:{message:{from_id:9002,peer_id:9002,text:'irrelevant'}}})
  assert.equal(service.publicSettings(7).linked,true)
+})
+
+
+test('VK client can complete a public booking through the community conversation',async()=>{
+ const saved=service.saveSettings(7,{groupId:'123',accessToken:'test-token',enabled:true,notifyCreated:true,notifyChanged:true,notifyCancelled:true})
+ const send=async(text:string,payload?:any)=>{
+  service.handleCallback(7,{type:'message_new',group_id:123,secret:saved.callbackSecret,object:{message:{from_id:7001,peer_id:7001,text,payload:payload?JSON.stringify(payload):undefined}}})
+  await new Promise(resolve=>setTimeout(resolve,30))
+ }
+ await send('запись salon')
+ await send('1',{slotgo:'choose',index:0})
+ await send('1',{slotgo:'choose',index:0})
+ await send('1',{slotgo:'choose',index:0})
+ await send('1',{slotgo:'choose',index:0})
+ await send('Клиент')
+ await send('+79000000000')
+ const bookingRequest=sent.find(item=>item.url.endsWith('/api/book/salon')&&item.body.includes('"name":"Клиент"'))
+ assert.ok(bookingRequest,'VK conversation should submit a booking to the public booking API')
+ assert.match(bookingRequest.body,/Консультация|\"service\":0/)
+ assert.ok(sent.some(item=>item.url.includes('/api/book/salon/times')),'available times must be loaded from SlotGo')
+ assert.ok(sent.some(item=>item.url.includes('messages.send')&&new URLSearchParams(item.body).get('message')?.includes('Запись успешно создана')),'client should receive booking confirmation')
 })
