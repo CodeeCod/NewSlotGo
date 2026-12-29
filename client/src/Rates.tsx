@@ -17,9 +17,12 @@ export function Rates({rates,orgs,save}:Props){
  }
  function savePlan(form:HTMLFormElement){
   const f=new FormData(form),value=(key:string)=>String(f.get(key)??'').trim()
+  const selectedOptions=f.getAll('option').map(String)
+  const globallyDisabled=options.filter(o=>o.enabled===false).map(o=>o.id)
+  const preservedDisabled=plan!.options.filter(id=>globallyDisabled.includes(id)&&!selectedOptions.includes(id))
   const p:Plan={id:plan!.id||crypto.randomUUID(),name:value('name'),price:+value('price'),limit:+value('limit'),
-   status:value('status') as Plan['status'],description:value('description'),online:f.has('online'),options:f.getAll('option').map(String),
-   optionLimits:{branches:f.getAll('option').map(String).includes('branches')?Number(value('branchLimit')||0):0}}
+   status:value('status') as Plan['status'],description:value('description'),online:f.has('online'),options:[...selectedOptions,...preservedDisabled],
+   optionLimits:{branches:selectedOptions.includes('branches')?Number(value('branchLimit')||0):0}}
   submit({...rates,plans:plan!.id?plans.map(x=>x.id===p.id?p:x):[...plans,p]})
  }
  const used=plans.filter(p=>option&&p.options.includes(option.id))
@@ -46,7 +49,7 @@ export function Rates({rates,orgs,save}:Props){
  </div>)}</div>
  <div className="row"><h2>Опции · {options.length}</h2><button className="border" onClick={()=>rename({id:'',name:''})}><Plus/>Добавить опцию</button></div>
  <p>Системные опции управляют доступом к функциям. Лимит активных филиалов задаётся отдельно в редакторе каждого тарифа с включённой опцией «Управление несколькими филиалами».</p>
- <div className="rateOptions">{options.map(o=><button key={o.id} onClick={()=>rename(o)}>{o.name}<small>Тарифов: {plans.filter(p=>p.options.includes(o.id)).length}</small><Pencil/></button>)}</div>
+ <div className="rateOptions">{options.map(o=><button key={o.id} onClick={()=>rename(o)}>{o.name}<small>Тарифов: {plans.filter(p=>p.options.includes(o.id)).length}</small>{o.enabled===false&&<small>Глобально отключена</small>}<Pencil/></button>)}</div>
  {(plan||option)&&<div className="veil"><article role="dialog" aria-label={plan?'Настройки тарифа':'Настройки опции'}>
  <div className="row"><h2>{plan?plan.id?'Изменить тариф':'Новый тариф':option?.id?'Изменить опцию':'Новая опция'}</h2><button disabled={busy} aria-label="Закрыть" onClick={close}><X/></button></div>
  {plan&&<form onSubmit={e=>{e.preventDefault();savePlan(e.currentTarget)}}>
@@ -58,17 +61,17 @@ export function Rates({rates,orgs,save}:Props){
  {plan.options.includes('branches')&&<label>Максимум активных филиалов (0 = без лимита)<input name="branchLimit" type="number" required min="0" max="10000" step="1" defaultValue={plan.optionLimits?.branches??0}/></label>}
  <label className="switch"><input name="online" type="checkbox" defaultChecked={plan.online}/>Онлайн-запись и QR-код</label>
  <b>Опции в описании</b>
- {options.map(o=><label key={o.id} className="switch"><input type="checkbox" name="option" value={o.id} defaultChecked={plan.options.includes(o.id)}/>{o.name}</label>)}
+ {options.filter(o=>o.enabled!==false).map(o=><label key={o.id} className="switch"><input type="checkbox" name="option" value={o.id} defaultChecked={plan.options.includes(o.id)}/>{o.name}</label>)}
  {!!count(plan.id)&&<p>Изменения затронут организаций: {count(plan.id)}. Отключение записи закроет публичные ссылки. Снижение лимита не удалит сотрудников.</p>}
  {error&&<p role="alert">{error}</p>}<button className="primary wide" disabled={busy}>Сохранить тариф</button></form>}
  {option&&<form onSubmit={e=>{
  e.preventDefault()
  const f=new FormData(e.currentTarget),id=option.id||crypto.randomUUID()
- const o:PricingOption={id,name:String(f.get('name')).trim(),...(option.id==='crm'?{enabled:f.has('enabled')}:option.enabled===undefined?{}:{enabled:option.enabled})}
+ const o:PricingOption={id,name:String(f.get('name')).trim(),...(['crm','telegram'].includes(option.id)?{enabled:f.has('enabled')}:option.enabled===undefined?{}:{enabled:option.enabled})}
  submit({...rates,options:option.id?options.map(x=>x.id===o.id?o:x):[...options,o]})
  }}>
  <label>Название опции<input autoFocus required name="name" maxLength={90} defaultValue={option.name}/></label>
- {option.id==='crm'&&<><label className="switch"><input type="checkbox" name="enabled" defaultChecked={option.enabled!==false}/>Глобально включить CRM на платформе</label><p>При отключении CRM станет недоступна всем организациям, независимо от тарифа. Данные и история клиентов сохранятся.</p></>}
+ {['crm','telegram'].includes(option.id)&&<><label className="switch"><input type="checkbox" name="enabled" defaultChecked={option.enabled!==false}/>{option.id==='telegram'?'Глобально включить Telegram на платформе':'Глобально включить CRM на платформе'}</label><p>{option.id==='telegram'?'При отключении Telegram исчезнет из кабинетов владельцев и сотрудников и станет недоступен во всех тарифах и API. Настройки и привязки пользователей сохранятся; после повторного включения доступ восстановится согласно тарифам.':'При отключении CRM станет недоступна всем организациям, независимо от тарифа. Данные и история клиентов сохранятся.'}</p></>}
  <p>{used.length?'Входит в тарифы: '+used.map(x=>x.name).join(', '):'Добавьте опцию в нужные тарифы через «Изменить».'}</p>
  {error&&<p role="alert">{error}</p>}<button className="primary wide" disabled={busy}>Сохранить опцию</button>
  {customOption&&<button type="button" className="wide danger" disabled={busy} onClick={deleteOption}><Trash2/>Удалить пользовательскую опцию</button>}
