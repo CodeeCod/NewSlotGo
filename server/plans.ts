@@ -26,7 +26,6 @@ const systemOptions = [
 ]
 const missingOptions = systemOptions.filter(option=>!storedDocument.options.some(item=>item.id===option.id))
 const crmOptionWasAdded=missingOptions.some(option=>option.id==='crm')
-const vkOptionWasAdded=missingOptions.some(option=>option.id==='vk')
 let optionsMigrated=missingOptions.length>0
 if(missingOptions.length)storedDocument.options.push(...missingOptions)
 // CRM is globally available after migration; the superadministrator can disable it later.
@@ -54,7 +53,6 @@ for(const required of requiredPlans){
 // Subsequent administrator edits to individual plans must survive server restarts.
 const professionalPlan=storedDocument.plans.find(plan=>plan.id==='professional')
 if(crmOptionWasAdded&&professionalPlan&&!professionalPlan.options.includes('crm')){professionalPlan.options.push('crm');plansMigrated=true}
-if(vkOptionWasAdded&&professionalPlan&&!professionalPlan.options.includes('vk')){professionalPlan.options.push('vk');plansMigrated=true}
 if(plansMigrated){storedDocument.revision++;sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))}
 const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram','vk','sms','crm'])
 export function pricing():Pricing{
