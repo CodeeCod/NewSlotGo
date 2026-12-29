@@ -122,3 +122,8 @@
 .sg-legalOwner span{font-size:16px;font-weight:600}
 .sg-legal .sg-bottom{border-top:1px solid #ececf4}
 @media(max-width:760px){.sg-legalMain{width:90%;padding:38px 0 50px}.sg-legalMain>h1{font-size:36px}.sg-legalSection h2{font-size:19px}.sg-legalSection p{font-size:14px!important}.sg-legal .sg-bottom{height:auto;min-height:90px;flex-wrap:wrap;gap:12px;padding:20px 0}}
+
+
+/* Legal pages must not inherit the calendar workspace's global main/section flex layout. */
+.sg-legalMain{display:block;height:auto;min-height:0;flex:none;min-width:0}
+.sg-legalSection{display:block;flex:none;min-width:0}
