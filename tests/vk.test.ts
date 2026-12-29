@@ -7,6 +7,7 @@ import { join } from 'node:path'
 
 const directory=await mkdtemp(join(tmpdir(),'slotgo-vk-'))
 process.env.SLOTGO_KEY_FILE=join(directory,'.key')
+process.env.SLOTGO_DB=join(directory,'slotgo.sqlite')
 const {createVkService}=await import('../server/vk')
 const db=new Database(':memory:')
 db.exec(`
