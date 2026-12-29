@@ -261,9 +261,10 @@ export function createVkService(
     await sendClient(account,peer,'Чтобы открыть ваши записи, введите номер телефона, указанный при бронировании. Мы отправим SMS-код для подтверждения.')
   }
   async function showClientAppointments(account:number,peer:string,slug:string,data:any){
-    const history=await publicRequest('/api/book/'+encodeURIComponent(slug)+'/client/history','GET',undefined,undefined,data.sessionToken)
+    const history=await publicRequest('/api/book/'+encodeURIComponent(slug)+'/client/history','GET',undefined,undefined,decryptPlatformSecret(data.sessionTokenEncrypted))
     const info=await publicRequest('/api/book/'+encodeURIComponent(slug))
-    const appointments=Array.isArray(history.appointments)?history.appointments:[]
+    const now=Date.now()
+    const appointments=(Array.isArray(history.appointments)?history.appointments:[]).filter((a:any)=>Date.parse(a.day+'T'+String(Math.floor(a.start/60)).padStart(2,'0')+':'+String(a.start%60).padStart(2,'0')+':00+03:00')>now)
     if(!appointments.length){dropClientSession(peer);await sendClient(account,peer,'По этому номеру пока нет записей.');return}
     const services=info.services||[]
     const sorted=appointments.slice().sort((a:any,b:any)=>String(a.day).localeCompare(String(b.day))||Number(a.start)-Number(b.start))
@@ -287,7 +288,7 @@ export function createVkService(
   async function verifyClientHistory(account:number,peer:string,session:ClientSession,data:any,code:string){
     if(!/^\\d{6}$/.test(code)){await sendClient(account,peer,'Введите шесть цифр из SMS.');return}
     const verified=await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/otp/verify','POST',{phone:data.phone,purpose:'client_history',challengeId:data.challengeId,code})
-    data.sessionToken=verified.sessionToken
+    data.sessionTokenEncrypted=encryptPlatformSecret(verified.sessionToken)
     await showClientAppointments(account,peer,session.slug,data)
   }
   async function showHistoryActions(account:number,peer:string,session:ClientSession,data:any,appointment:any){
@@ -313,13 +314,13 @@ export function createVkService(
   }
   async function confirmClientCancellation(account:number,peer:string,session:ClientSession,data:any){
     const appointment=data.selectedAppointment
-    await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/client/appointments/'+appointment.id+'/cancel','POST',{},undefined,data.sessionToken)
+    await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/client/appointments/'+appointment.id+'/cancel','POST',{},undefined,decryptPlatformSecret(data.sessionTokenEncrypted))
     dropClientSession(peer)
     await sendClient(account,peer,'Запись №'+appointment.id+' отменена.')
   }
   async function confirmClientReschedule(account:number,peer:string,session:ClientSession,data:any){
     const appointment=data.selectedAppointment
-    await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/client/appointments/'+appointment.id+'/reschedule','POST',{day:data.newDay,start:Number(data.newStart)},undefined,data.sessionToken)
+    await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/client/appointments/'+appointment.id+'/reschedule','POST',{day:data.newDay,start:Number(data.newStart)},undefined,decryptPlatformSecret(data.sessionTokenEncrypted))
     dropClientSession(peer)
     await sendClient(account,peer,'Запись №'+appointment.id+' перенесена на '+data.newDay+' в '+String(Math.floor(data.newStart/60)).padStart(2,'0')+':'+String(data.newStart%60).padStart(2,'0')+'.')
   }
