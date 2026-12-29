@@ -62,7 +62,7 @@ export function sendValidationError(
   message = 'Проверьте введённые данные.',
   status = 400,
 ) {
-  return sendApiError(res, status, message, zodErrorDetails(error))
+  return sendApiError(res, status, message, zodErrorDetails(error), 'VALIDATION_ERROR')
 }
 
 /** Convert an existing legacy JSON error object without dropping useful metadata. */
