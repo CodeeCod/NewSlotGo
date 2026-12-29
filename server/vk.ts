@@ -276,17 +276,17 @@ export function createVkService(
       const staff=service?.people?.find((person:any)=>Number(person.id)===Number(a.staff))
       return '№'+a.id+' · '+a.day+' в '+String(Math.floor(a.start/60)).padStart(2,'0')+':'+String(a.start%60).padStart(2,'0')+' · '+(service?.name||'Услуга')+' · '+(staff?.name||'Специалист')
     })
-    await sendClient(account,peer,'Ваши записи в '+data.company+':\\n'+lines.join('\\n')+'\\n\\nВыберите запись для управления:',options)
+    await sendClient(account,peer,'Ваши записи в '+data.company+':\n'+lines.join('\n')+'\n\nВыберите запись для управления:',options)
   }
   async function requestClientHistory(account:number,peer:string,session:ClientSession,phone:string){
-    const normalized=phone.replace(/[^\\d+]/g,'')
-    if(!/^\\+?\\d{10,15}$/.test(normalized)){await sendClient(account,peer,'Проверьте номер телефона и попробуйте ещё раз.');return}
+    const normalized=phone.replace(/[^\d+]/g,'')
+    if(!/^\+?\d{10,15}$/.test(normalized)){await sendClient(account,peer,'Проверьте номер телефона и попробуйте ещё раз.');return}
     const result=await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/otp/request','POST',{phone:normalized,purpose:'client_history'})
     putClientSession(peer,account,session.slug,'history_otp',{phone:normalized,challengeId:result.challengeId||''})
     await sendClient(account,peer,'Если номер зарегистрирован в организации, на него будет отправлен SMS-код. Введите шесть цифр из сообщения.')
   }
   async function verifyClientHistory(account:number,peer:string,session:ClientSession,data:any,code:string){
-    if(!/^\\d{6}$/.test(code)){await sendClient(account,peer,'Введите шесть цифр из SMS.');return}
+    if(!/^\d{6}$/.test(code)){await sendClient(account,peer,'Введите шесть цифр из SMS.');return}
     const verified=await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/otp/verify','POST',{phone:data.phone,purpose:'client_history',challengeId:data.challengeId,code})
     data.sessionTokenEncrypted=encryptPlatformSecret(verified.sessionToken)
     await showClientAppointments(account,peer,session.slug,data)
