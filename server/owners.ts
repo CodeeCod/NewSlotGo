@@ -29,7 +29,7 @@ import {requestClientOtp,verifyClientOtp,consumeClientPhoneVerification,getClien
 import {notifyNewAppointment} from './push'
 import {queueGreenSms,cancelPendingGreenSmsReminders} from './greensms'
 import {requestRecovery,resetPassword} from './recovery'
-import {sendApiError,sendValidationError} from './api-error'
+import {sendApiError} from './api-error'
 const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
 type AnalyticsSource={sourceType:'direct'|'organization'|'branch'|'staff'|'campaign',sourceId:number,branch:number|null,staff:number|null}
