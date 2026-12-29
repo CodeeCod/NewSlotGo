@@ -26,7 +26,7 @@ export function renderSeoHtml(distPath:string,pathname:string,base=false,nonce='
 }
 export function renderNotFoundDocument(html:string):string {
   const page = `<main class="slotgo-not-found" role="main">
-    <a class="slotgo-not-found__brand" href="/" aria-label="SlotGo — главная"><img src="/favicon.svg" alt="">Slot<span>Go</span></a>
+    <a class="slotgo-not-found__brand" href="/" aria-label="SlotGo — главная"><img src="/favicon.svg" alt=""><span class="slotgo-not-found__brand-word">Slot<span>Go</span></span></a>
     <section class="slotgo-not-found__content">
       <p class="slotgo-not-found__code">404</p>
       <h1>Страница не найдена</h1>
@@ -37,7 +37,7 @@ export function renderNotFoundDocument(html:string):string {
   </main>
   <style>
     .slotgo-not-found{min-height:100vh;box-sizing:border-box;display:flex;flex-direction:column;padding:28px max(24px,calc((100vw - 1120px)/2));font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#24233a;background:#fff}
-    .slotgo-not-found__brand{display:inline-flex;align-items:center;gap:9px;width:max-content;color:#24233a;text-decoration:none;font-size:24px;font-weight:750;letter-spacing:-1px}
+    .slotgo-not-found__brand{display:inline-flex;align-items:center;gap:9px;width:max-content;color:#24233a;text-decoration:none;font-size:24px;font-weight:750;letter-spacing:-1px}.slotgo-not-found__brand-word{display:inline;white-space:nowrap}
     .slotgo-not-found__brand img{width:30px;height:30px}
     .slotgo-not-found__brand span{color:#5948e9}
     .slotgo-not-found__content{width:min(100%,560px);margin:auto;text-align:center;padding:64px 0}
