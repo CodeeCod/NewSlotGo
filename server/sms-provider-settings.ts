@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { listSmsProviders } from './sms-provider'
 import { hasOption } from './plans'
-import { sendApiError, sendValidationError } from './api-error'
+import { sendApiError } from './api-error'
 
 sql.exec(`
   CREATE TABLE IF NOT EXISTS sms_provider_settings(
