@@ -100,7 +100,7 @@ export function diagnosticsRoutes(app:Express){
    const count=sql.prepare('SELECT count(*) n FROM diagnostics_targets').get() as {n:number}
    if(count.n>=30){sendApiErrorResponse(res,409,{message:'Можно отслеживать не более 30 адресов.'});return}
    const result=sql.prepare('INSERT INTO diagnostics_targets(name,url,created) VALUES(?,?,?)').run(p.data.name,url.toString(),Date.now())
-   sendApiErrorResponse(res,201,{id:Number(result.lastInsertRowid),name:p.data.name,url:url.toString(),created:Date.now()})
+   res.status(201).json({id:Number(result.lastInsertRowid),name:p.data.name,url:url.toString(),created:Date.now()})
   }catch{sendApiErrorResponse(res,409,{message:'Этот адрес уже добавлен.'})}
  })
  app.post('/api/admin/diagnostics/targets/remove',(req,res)=>{
