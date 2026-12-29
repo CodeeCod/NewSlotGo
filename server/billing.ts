@@ -139,12 +139,12 @@ const topupSchema=z.object({account:z.number().int().positive(),amount:z.number(
 export function billingRoutes(app:Express,audit:(event:string,detail:string)=>void){
  app.get('/api/admin/billing/:account',(req,res)=>{
   const account=Number(req.params.account)
-  if(!Number.isSafeInteger(account)||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)){sendApiError(res,404,Не найдено.);return}
+  if(!Number.isSafeInteger(account)||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)){sendApiError(res,404,'Не найдено.');return}
   res.json({wallet:billingSummary(account),ledger:ledger(account)})
  })
  app.post('/api/admin/billing/topup',(req,res)=>{
   // This route must be mounted behind the superadmin session middleware in admin.ts.
-  if(typeof res.locals.adminKey!=='string'||!res.locals.adminKey){sendApiError(res,401,Требуется авторизация.);return}
+  if(typeof res.locals.adminKey!=='string'||!res.locals.adminKey){sendApiError(res,401,'Требуется авторизация.');return}
   const p=topupSchema.safeParse(req.body)
   if(!p.success||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(p.data?.account)){sendApiError(res,400,'Укажите организацию и сумму пополнения в рублях.');return}
   const actor=(sql.prepare('SELECT email FROM platform_admin WHERE id=1').get() as {email:string}|undefined)?.email||'Суперадминистратор'
