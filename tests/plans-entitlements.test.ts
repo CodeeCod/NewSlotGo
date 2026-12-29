@@ -92,11 +92,11 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     const vk = current.options.find((option: {id:string}) => option.id === 'vk')
     assert.ok(vk, 'VK must be a built-in tariff option')
     assert.equal(vk.enabled, true)
-    current.plans.find((plan: {id:string}) => plan.id === 'professional').options.push('vk')
+    sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(1,'start')").run()
+    assert.equal((await api('/api/private/vk', {headers})).status, 403)
     current.revision++
     const enabled = await pricingApi('/api/admin/pricing', json(current))
     assert.equal(enabled.status, 200, await enabled.text())
-    await api('/api/private/vk', {headers}).then(response => assert.equal(response.status, 403))
     sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(1,'professional')").run()
     assert.equal((await api('/api/private/vk', {headers})).status, 200)
     const disabledDocument = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
@@ -107,6 +107,10 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     const publicDocument = await (await api('/api/plans')).json() as {options:Array<{id:string}>;plans:Array<{options:string[]}>}
     assert.equal(publicDocument.options.some(option => option.id === 'vk'), false)
     assert.equal(publicDocument.plans.some(plan => plan.options.includes('vk')), false)
+    const restoredDocument = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    restoredDocument.options.find((option: {id:string}) => option.id === 'vk').enabled = true
+    const restored = await pricingApi('/api/admin/pricing', json(restoredDocument))
+    assert.equal(restored.status, 200, await restored.text())
   })
 
   await t.test('superadmin can globally disable and restore the CRM tariff option', async () => {
