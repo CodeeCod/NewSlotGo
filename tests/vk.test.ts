@@ -41,7 +41,8 @@ test('VK owner link, callback confirmation and notification delivery are secure 
  service.notifyAppointment(7,appointment,'created')
  await new Promise(resolve=>setTimeout(resolve,20))
  await service.drain()
- assert.equal(sent.filter(item=>item.url.includes('messages.send')).length,2)
+ const sentTexts=sent.filter(item=>item.url.includes('messages.send')).map(item=>new URLSearchParams(item.body).get('message')||'')
+ assert.equal(sentTexts.length,2,JSON.stringify(sentTexts))
  const notification=sent.map(item=>new URLSearchParams(item.body).get('message')||'').find(message=>message.includes('Новая запись'))||''
  assert.match(notification,/Новая запись/)
  service.notifyAppointment(7,appointment,'created')
