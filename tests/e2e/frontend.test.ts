@@ -101,6 +101,21 @@ async function waitForLanding(current: Page, diagnostics: string[]) {
     '\nBrowser diagnostics: ' + diagnostics.join('\n'));
 }
 
+test('user agreement is served directly at /terms and renders after a hard refresh', async () => {
+  const context = await browser.newContext();
+  const current = await context.newPage();
+  try {
+    const response = await current.goto(`${baseUrl}/terms`, { waitUntil: 'networkidle' });
+    assert.equal(response?.status(), 200, 'the public terms route must return HTTP 200');
+    await current.getByRole('heading', { name: 'Пользовательское соглашение' }).waitFor();
+    await current.reload({ waitUntil: 'networkidle' });
+    await current.getByRole('heading', { name: 'Пользовательское соглашение' }).waitFor();
+    await current.getByText('Ниязов Ришат Ахатович').first().waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
 test('landing page opens the owner login and displays validation feedback', async () => {
   const { context, page: current, diagnostics } = await openPage();
   try {
