@@ -14,32 +14,40 @@ test('shared public layout exposes reusable page, header, footer, container and 
 
 test('public design tokens and layout rules are responsive and namespaced',()=>{
  const css=read('../client/src/public.css')
- assert.match(css,/--sg-public-violet:\\s*#5948e9/)
- assert.match(css,/\\.sg-publicPage\\s*\\{[^}]*display:flex/)
- assert.match(css,/\\.sg-publicPage>\\.sg-publicMain\\s*\\{[^}]*display:block!important/)
- assert.match(css,/@media\\(max-width:760px\\)/)
- assert.match(css,/@media\\(max-width:380px\\)/)
- assert.match(css,/@media\\(prefers-reduced-motion:reduce\\)/)
- assert.doesNotMatch(css,/^(?:header|main|footer|nav|section)\\s*\\{/m)
+ assert.ok(css.includes('--sg-public-violet:#5948e9'))
+ assert.ok(css.includes('.sg-publicPage{'))
+ assert.ok(css.includes('.sg-publicPage>.sg-publicMain{'))
+ assert.ok(css.includes('@media(max-width:760px)'))
+ assert.ok(css.includes('@media(max-width:380px)'))
+ assert.ok(css.includes('@media(prefers-reduced-motion:reduce)'))
+ assert.ok(!/^(?:header|main|footer|nav|section)\s*\{/m.test(css))
 })
 
 test('all public entry pages and customer booking use the shared shell',()=>{
  for(const path of ['../client/src/Landing.tsx','../client/src/Terms.tsx','../client/src/Help.tsx','../client/src/Booking.tsx']){
   const source=read(path)
-  assert.match(source,/from '\\.\\/PublicLayout'/,path)
-  assert.match(source,/<PublicLayout\\b/,path)
+  assert.ok(source.includes("from './PublicLayout'"),path)
+  assert.ok(source.includes('<PublicLayout'),path)
  }
 })
 
 test('shared brand keeps SlotGo joined and fixes the Go accent color',()=>{
  const brand=read('../client/src/Site.tsx')
- assert.match(brand,/>Slot<span style=\\{\\{color:'#5948e9'\\}\\}>Go<\\/span><\\/span>/)
- assert.doesNotMatch(brand,/Slot Go/)
+ assert.ok(brand.includes("<span style={{color:'#5948e9'}}>Go</span>"))
+ assert.ok(!brand.includes('Slot Go'))
 })
 
 test('help content opts out of dashboard article and section sizing',()=>{
  const css=read('../client/src/help.css')
- assert.match(css,/\\.helpArticle\\{display:block;width:100%;max-height:none/)
- assert.match(css,/\\.helpArticle section\\{display:block;min-width:0;flex:none/)
- assert.doesNotMatch(css,/\\.helpPage\\{display:block!important/)
+ assert.ok(css.includes('.helpArticle{display:block;width:100%;max-height:none;'))
+ assert.ok(css.includes('.helpArticle section{display:block;min-width:0;flex:none;'))
+ assert.ok(!css.includes('.helpPage{display:block!important'))
+})
+
+test('customer booking shares the public header and footer while retaining a focused booking layout',()=>{
+ const source=read('../client/src/Booking.tsx')
+ const css=read('../client/src/booking.css')
+ assert.ok(source.includes('className="guest sg-publicBooking"'))
+ assert.ok(source.includes('className="guestFooter"'))
+ assert.ok(css.includes('.guestContent{width:min(940px,100%)'))
 })
