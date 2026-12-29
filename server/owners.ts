@@ -267,7 +267,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   enqueueNotification('created',id,u.day+' '+time(u.start)+' МСК')
   return {status:201 as const,response,replayed:false}
  }).immediate()
- if('message'in result){sendApiError(res,result.status,result.message);return}
+ if('message'in result){sendApiError(res,result.status,result.message||'Не удалось выполнить запись.');return}
  if(result.status===201){
   queueMaxAppointment(id,{...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0,phone:normalizePhone(u.phone)||u.phone},'created')
   notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
