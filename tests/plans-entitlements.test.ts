@@ -62,6 +62,29 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
   const account = await registerVerifiedOwner(baseUrl,'plans@example.test','Plans-integration-password-2026','Владелец теста','Тест тарифов')
   const headers = { 'X-Slot': account.token }
 
+  await t.test('superadmin can globally disable Telegram for every organization and restore it', async () => {
+    const current = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    const telegram = current.options.find((option: {id:string}) => option.id === 'telegram')
+    assert.ok(telegram, 'Telegram must be a built-in tariff option')
+    assert.equal(telegram.enabled, true)
+    telegram.enabled = false
+    const disabled = await pricingApi('/api/admin/pricing', json(current))
+    assert.equal(disabled.status, 200, await disabled.text())
+    assert.equal((await api('/api/private/telegram-notifications', { headers })).status, 403)
+    assert.equal((await api('/api/private/telegram-team', { headers })).status, 403)
+    const publicPlans = await api('/api/plans')
+    const publicDocument = await publicPlans.json() as {options:Array<{id:string}>;plans:Array<{options:string[]}>}
+    assert.equal(publicDocument.options.some(option => option.id === 'telegram'), false)
+    assert.equal(publicDocument.plans.some(plan => plan.options.includes('telegram')), false)
+
+    const restoredDocument = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    restoredDocument.options.find((option: {id:string}) => option.id === 'telegram').enabled = true
+    const restored = await pricingApi('/api/admin/pricing', json(restoredDocument))
+    assert.equal(restored.status, 200, await restored.text())
+    assert.equal((await api('/api/private/telegram-notifications', { headers })).status, 200)
+    assert.equal((await api('/api/private/telegram-team', { headers })).status, 200)
+  })
+
   await t.test('superadmin can globally disable and restore the CRM tariff option', async () => {
     const current = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
     const crm = current.options.find((option: {id:string}) => option.id === 'crm')
