@@ -1,0 +1,18 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {renderNotFoundDocument} from '../server/static'
+
+test('404 document replaces the SPA root with the branded not-found page',()=>{
+  const html=renderNotFoundDocument('<!doctype html><html><head></head><body><div id="root"></div></body></html>')
+  assert.ok(html.includes('<main class="slotgo-not-found" role="main">'))
+  assert.ok(html.includes('<p class="slotgo-not-found__code">404</p>'))
+  assert.ok(html.includes('<h1>Страница не найдена</h1>'))
+  assert.ok(html.includes('<a class="slotgo-not-found__home" href="/">На главную</a>'))
+  assert.ok(!html.includes('<div id="root"></div>'))
+})
+
+test('404 document retains the normal application HTML head and asset references',()=>{
+  const html=renderNotFoundDocument('<!doctype html><html><head><link rel="stylesheet" href="/assets/app.css"></head><body><div id="root"></div><script src="/assets/app.js"></script></body></html>')
+  assert.ok(html.includes('<link rel="stylesheet" href="/assets/app.css">'))
+  assert.ok(html.includes('<script src="/assets/app.js"></script>'))
+})
