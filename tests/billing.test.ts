@@ -96,7 +96,7 @@ test('owner can switch to an active plan when balance covers its full monthly fe
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
  credit(1,200000,'test',februaryDue+2)
  const before=billingSummary(1).balanceKop
- const changeAt=februaryDue+3,walletBefore=billingSummary(1)
+ const walletBefore=billingSummary(1),changeAt=walletBefore.periodStartedAt+3
  const expectedCharge=Math.round(50000*(walletBefore.nextChargeAt-changeAt)/(walletBefore.nextChargeAt-walletBefore.periodStartedAt))
  const result=changeOwnerPlan(1,'premium',changeAt)
  assert.equal(result.ok,true)
@@ -113,7 +113,7 @@ test('owner cannot switch plan when balance is even one kopeck below the monthly
  const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
  current.plans.push({...current.plans[0],id:'enterprise',name:'Корпоративный',price:2000,status:'active'})
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
- const changeAt=februaryDue+4,walletBefore=billingSummary(1)
+ const walletBefore=billingSummary(1),changeAt=walletBefore.periodStartedAt+4
  const requiredKop=Math.round(51000*(walletBefore.nextChargeAt-changeAt)/(walletBefore.nextChargeAt-walletBefore.periodStartedAt))
  sql.prepare('UPDATE billing_wallets SET balance_kop=?,debt_kop=0 WHERE account=1').run(requiredKop-1)
  assert.equal((JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document).plans.find((p:any)=>p.id==='enterprise')).price,2000)
