@@ -97,7 +97,7 @@ test('owner can switch to an active plan when balance covers its full monthly fe
 
 test('owner cannot switch plan when balance is even one kopeck below the monthly fee',()=>{
  const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
- current.plans.push({...current.plans[0],id:'enterprise',name:'Корпоративный',price:500,status:'active'})
+ current.plans.push({...current.plans[0],id:'enterprise',name:'Корпоративный',price:2000,status:'active'})
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
  sql.prepare('UPDATE billing_wallets SET balance_kop=49999,debt_kop=0 WHERE account=1').run()
  assert.equal((JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document).plans.find((p:any)=>p.id==='enterprise')).price,500)
@@ -193,11 +193,11 @@ test('selecting the current plan cancels a previously scheduled downgrade',()=>{
  const scheduled=changeOwnerPlan(1,'free-downgrade',due-1000)
  assert.equal(scheduled.ok,true)
  assert.equal((scheduled as any).scheduled,true)
- const cancelled=changeOwnerPlan(1,'basic-downgrade',due-500)
+ const cancelled=changeOwnerPlan(1,'premium',due-500)
  assert.equal(cancelled.ok,true)
  assert.equal((cancelled as any).cancelled,true)
  assert.equal(billingSummary(1).pendingPlan,null)
- assert.equal(assignedPlanForTest(1),'basic-downgrade')
+ assert.equal(assignedPlanForTest(1),'premium')
 })
 
 
