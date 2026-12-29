@@ -67,11 +67,12 @@ export function processDueSubscriptions(now=Date.now()){
    if(!wallet||wallet.next_charge_at>now)return
    let due=wallet.next_charge_at,balance=wallet.balance_kop,debt=wallet.debt_kop
    while(due<=now){
+    let periodPlan:Plan|undefined
     if(wallet.pending_plan&&wallet.pending_plan_at!==null&&wallet.pending_plan_at<=due){
      const pending=pricing().plans.find(plan=>plan.id===wallet.pending_plan&&plan.status==='active')
      if(pending){
       const previous=sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}|undefined
-      assign(account,pending.id);downgraded++
+      assign(account,pending.id);periodPlan=pending;downgraded++
       sql.prepare("INSERT INTO billing_plan_history(account,from_plan,to_plan,action,effective_at,created_at) VALUES(?,?,?,'applied',?,?)").run(account,previous?.plan||'unknown',pending.id,due,now)
      }
      sql.prepare('UPDATE billing_wallets SET pending_plan=NULL,pending_plan_at=NULL WHERE account=?').run(account)
@@ -79,7 +80,7 @@ export function processDueSubscriptions(now=Date.now()){
     }
     const period=new Date(due).toISOString().slice(0,7)
     if(wallet.trial_ends_at===null){
-     const current=assignedPlan(account),price=current.price*100
+     const current=periodPlan??assignedPlan(account),price=current.price*100
      if(price>0){
       const paid=Math.min(balance,price),missing=price-paid
       if(paid>0){
@@ -92,7 +93,7 @@ export function processDueSubscriptions(now=Date.now()){
       }
      }
     }else{
-     const current=assignedPlan(account),rates=pricing()
+     const current=periodPlan??assignedPlan(account),rates=pricing()
      const start=rates.plans.find(plan=>plan.id==='start')
      const business=rates.plans.find(plan=>plan.id==='business'&&plan.status==='active')
      const affordable=(plan:Plan|undefined)=>!!plan&&plan.status==='active'&&(!plan.limit||activeEmployeeCount(account)<=plan.limit)&&(!plan.options.includes('branches')||!plan.optionLimits?.branches||activeBranchCount(account)<=plan.optionLimits.branches)&&debt===0&&balance>=plan.price*100
