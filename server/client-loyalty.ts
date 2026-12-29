@@ -136,7 +136,7 @@ export function registerClientLoyaltyRoutes(app:Express){
  })
  app.get('/api/private/loyalty/clients/:id/ledger',(req,res)=>{
   const account=accountOf(res),id=clientIdParam.safeParse(req.params.id)
-  if(!id.success||!ensureClient(account,id.data)){sendApiError(res,404,Не найдено.);return}
+  if(!id.success||!ensureClient(account,id.data)){sendApiError(res,404,'Не найдено.');return}
   const items=sql.prepare('SELECT id,delta,reason,source_type AS sourceType,source_id AS sourceId,created_at AS createdAt FROM loyalty_ledger WHERE account=? AND client_id=? ORDER BY created_at DESC,id DESC LIMIT 100').all(account,id.data)
   res.json({items})
  })
@@ -144,7 +144,7 @@ export function registerClientLoyaltyRoutes(app:Express){
   const account=accountOf(res),id=clientIdParam.safeParse(req.params.id)
   const parsed=z.object({delta:z.number().int().min(-1000000).max(1000000).refine(v=>v!==0),reason:z.string().trim().min(3).max(160)}).strict().safeParse(req.body)
   if(!id.success||!parsed.success){sendApiError(res,400,'Укажите клиента, количество баллов и причину корректировки.');return}
-  if(!ensureClient(account,id.data)){sendApiError(res,404,Не найдено.);return}
+  if(!ensureClient(account,id.data)){sendApiError(res,404,'Не найдено.');return}
   const changed=sql.transaction(()=>{
    const current=wallet(account,id.data)
    if(current.balance+parsed.data.delta<0)return false
@@ -157,7 +157,7 @@ export function registerClientLoyaltyRoutes(app:Express){
   const account=accountOf(res),id=clientIdParam.safeParse(req.params.id)
   const parsed=z.object({discountPercent:z.number().int().min(0).max(100),startsAt:z.number().int().positive().nullable().optional(),expiresAt:z.number().int().positive().nullable().optional(),note:z.string().trim().max(160).default('')}).strict().safeParse(req.body)
   if(!id.success||!parsed.success){sendApiError(res,400,'Проверьте персональную скидку.');return}
-  if(!ensureClient(account,id.data)){sendApiError(res,404,Не найдено.);return}
+  if(!ensureClient(account,id.data)){sendApiError(res,404,'Не найдено.');return}
   const p=parsed.data
   if(p.startsAt&&p.expiresAt&&p.expiresAt<=p.startsAt){sendApiError(res,400,'Дата окончания должна быть позже даты начала.');return}
   if(p.discountPercent===0)sql.prepare('DELETE FROM loyalty_discounts WHERE account=? AND client_id=?').run(account,id.data)
@@ -188,7 +188,7 @@ export function registerClientLoyaltyRoutes(app:Express){
   const account=accountOf(res),id=Number(req.params.id)
   if(!Number.isSafeInteger(id)||id<=0||typeof req.body?.active!=='boolean'){sendApiError(res,400,'Укажите состояние промокода.');return}
   const result=sql.prepare('UPDATE loyalty_promos SET active=? WHERE account=? AND id=?').run(Number(req.body.active),account,id)
-  if(!result.changes){sendApiError(res,404,Не найдено.);return}
+  if(!result.changes){sendApiError(res,404,'Не найдено.');return}
   res.json({ok:true})
  })
  app.get('/api/private/loyalty/entitlements',(req,res)=>{
@@ -203,7 +203,7 @@ export function registerClientLoyaltyRoutes(app:Express){
   const parsed=z.object({clientId:z.number().int().positive(),type:z.enum(['subscription','certificate']),title:z.string().trim().min(2).max(80),code:z.string().trim().min(4).max(32).regex(/^[A-Za-z0-9_-]+$/),discountPercent:z.number().int().min(0).max(100).default(0),totalUses:z.number().int().positive().max(10000).nullable().optional(),expiresAt:z.number().int().positive().nullable().optional()}).strict().safeParse(req.body)
   if(!parsed.success){sendApiError(res,400,'Проверьте данные абонемента или сертификата.');return}
   const p=parsed.data
-  if(!ensureClient(account,p.clientId)){sendApiError(res,404,Не найдено.);return}
+  if(!ensureClient(account,p.clientId)){sendApiError(res,404,'Не найдено.');return}
   if(p.type==='subscription'&&!p.totalUses){sendApiError(res,400,'Для абонемента укажите количество посещений.');return}
   if(p.type==='certificate'&&!p.totalUses&&p.discountPercent===0){sendApiError(res,400,'Для сертификата укажите скидку или количество посещений.');return}
   try{
@@ -228,7 +228,7 @@ export function registerClientLoyaltyRoutes(app:Express){
  })
  app.post('/api/book/:slug/loyalty/quote',(req,res)=>{
   const org=res.locals.org as {id:number}|undefined
-  if(!org){sendApiError(res,404,Не найдено.);return}
+  if(!org){sendApiError(res,404,'Не найдено.');return}
   const parsed=z.object({phone:z.string().min(1).max(30)}).strict().safeParse(req.body)
   if(!parsed.success){sendApiError(res,400,'Укажите телефон клиента.');return}
   if(!programEnabled(org.id)){res.json({discount:null});return}
@@ -239,7 +239,7 @@ export function registerClientLoyaltyRoutes(app:Express){
  })
  app.post('/api/book/:slug/promo/validate',(req,res)=>{
   const org=res.locals.org as {id:number}|undefined
-  if(!org){sendApiError(res,404,Не найдено.);return}
+  if(!org){sendApiError(res,404,'Не найдено.');return}
   const parsed=z.object({code:z.string().trim().min(3).max(32),phone:z.string().max(30).optional()}).strict().safeParse(req.body)
   if(!parsed.success){sendApiError(res,400,'Проверьте промокод.');return}
   const account=org.id,code=parsed.data.code.toUpperCase(),phone=parsed.data.phone?normalizePhone(parsed.data.phone):null
