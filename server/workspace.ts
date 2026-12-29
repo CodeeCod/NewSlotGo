@@ -223,7 +223,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
   if(!parsed.success){sendApiError(res,400,'Название кампании должно содержать от 1 до 80 символов.');return}
   try{
    const created=Date.now(),result=sql.prepare('INSERT INTO marketing_campaigns(account,name,active,created_at) VALUES(?,?,1,?)').run(account,parsed.data.name,created)
-   sendApiErrorResponse(res,201,{id:Number(result.lastInsertRowid),name:parsed.data.name,active:1,createdAt:created})
+   res.status(201).json({id:Number(result.lastInsertRowid),name:parsed.data.name,active:1,createdAt:created})
   }catch{sendApiError(res,409,'Кампания с таким названием уже существует.')}
  })
  app.post('/api/private/marketing-campaigns/:id/active',(req,res)=>{
