@@ -229,7 +229,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const selection=z.object({day:z.string().date(),staff:z.coerce.number().int().positive(),service:z.coerce.number().int().nonnegative()})
  app.get('/api/book/:slug/times',(req,res)=>{
  const p=selection.safeParse(req.query)
- if(!p.success){sendApiError(res,400,Некорректный запрос.);return}
+ if(!p.success){sendApiError(res,400,'Некорректный запрос.');return}
  const {day,staff,service}=p.data,{id,biz}=res.locals.org
  res.json(available(id,biz,day,staff,service))
  })
@@ -435,7 +435,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    if(result.reason==='same_plan'){sendApiError(res,409,'Этот тариф уже подключён.');return}
    if(result.reason==='employee_limit'&&'activeEmployees' in result){sendApiError(res,409,'Нельзя перейти на этот тариф: активно сотрудников '+result.activeEmployees+', лимит нового тарифа — '+result.limit+'. Сначала отправьте лишних сотрудников в архив.');return}
    if(result.reason==='branch_limit'&&'activeBranches' in result){sendApiError(res,409,'Нельзя перейти на этот тариф: активно филиалов '+result.activeBranches+', лимит нового тарифа — '+result.branchLimit+'. Сначала отправьте лишние филиалы в архив.');return}
-   if(result.reason==='not_found'){sendApiError(res,404,Не найдено.);return}
+   if(result.reason==='not_found'){sendApiError(res,404,'Не найдено.');return}
    sendApiError(res,400,'Выбранный тариф недоступен.');return
   }
   audit('Владелец изменил тариф','№ '+res.locals.id+' · '+result.plan.name+' · списано '+result.plan.price+' ₽')
@@ -444,7 +444,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  app.get('/api/private/me',(_,res)=>{
  const id=res.locals.id
  const owner=sql.prepare('SELECT email,owner,company,biz,yandex_login,yandex_first_name,yandex_last_name,yandex_sex,yandex_phone,yandex_avatar,yandex_email FROM owners WHERE id=?').get(id) as any
- if(!owner){sendApiError(res,401,Требуется авторизация.);return}
+ if(!owner){sendApiError(res,401,'Требуется авторизация.');return}
  res.json({...owner,plan:assignedPlan(id),billing:billingSummary(id),team:team(id),branches:branches(id),catalog:catalog(id,owner.biz)})
  })
  app.get('/api/private/legal-details',(_,res)=>{
@@ -464,7 +464,7 @@ app.post('/api/private/password',async(req,res)=>{
  if(!parsed.success){sendApiError(res,400,'Новый пароль должен содержать от 8 до 128 символов.');return}
  const id=res.locals.id
  const row=sql.prepare('SELECT salt,pass FROM owners WHERE id=?').get(id) as {salt:string,pass:Buffer}|undefined
- if(!row){sendApiError(res,401,Требуется авторизация.);return}
+ if(!row){sendApiError(res,401,'Требуется авторизация.');return}
  const current=await derive(parsed.data.currentPassword,row.salt,64) as Buffer
  if(current.length!==row.pass.length||!timingSafeEqual(current,row.pass)){sendApiError(res,400,'Текущий пароль указан неверно.');return}
  const salt=randomBytes(16).toString('hex')
@@ -504,7 +504,7 @@ app.post('/api/private/password',async(req,res)=>{
   if(!parsed.success){sendApiError(res,400,'Укажите точное название организации и подтвердите личность.');return}
   const id=res.locals.id
   const owner=sql.prepare('SELECT email,company,salt,pass FROM owners WHERE id=?').get(id) as {email:string,company:string,salt:string,pass:Buffer}|undefined
-  if(!owner){sendApiError(res,401,Требуется авторизация.);return}
+  if(!owner){sendApiError(res,401,'Требуется авторизация.');return}
   if(parsed.data.company!==owner.company){sendApiError(res,400,'Название организации не совпадает.');return}
   let yandexProof:{provider_id:string,account:number}|undefined
   if(parsed.data.proof){
@@ -574,7 +574,7 @@ app.post('/api/private/password',async(req,res)=>{
  }
  })
  app.post('/api/private/page',(req,res)=>{
- if(typeof req.body?.enabled!=='boolean'){sendApiError(res,400,Некорректный запрос.);return}
+ if(typeof req.body?.enabled!=='boolean'){sendApiError(res,400,'Некорректный запрос.');return}
  const id=res.locals.id
  if(!assignedPlan(id).online||!hasOption(id,'calendar')){sendApiError(res,403,'Онлайн-запись и календарь не входят в тариф.');return}
  if(access(id).paused){sendApiError(res,403,'Запись приостановлена администратором.');return}
@@ -666,7 +666,7 @@ app.post('/api/private/password',async(req,res)=>{
  const {id,biz}=res.locals
  if(!hasOption(id,'calendar')){sendApiError(res,403,'Календарь и расписания не входят в тариф.');return}
  const p=booking.safeParse(req.body)
- if(!p.success){sendApiError(res,400,Некорректный запрос.);return}
+ if(!p.success){sendApiError(res,400,'Некорректный запрос.');return}
  const {cancel,...details}=p.data
   const phone=normalizePhone(details.phone)
   if(!cancel&&!phone){sendApiError(res,400,'Укажите корректный номер телефона.');return}
