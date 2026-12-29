@@ -160,3 +160,39 @@ test('manual top-up API rejects requests without a superadmin session',async()=>
   await new Promise<void>(resolve=>instance.close(()=>resolve()))
  }
 })
+
+
+test('downgrades are scheduled for the end of the paid period without an immediate charge',()=>{
+ const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ current.plans.push({...current.plans[0],id:'basic-downgrade',name:'Базовый',price:100,status:'active'})
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
+ sql.prepare('UPDATE billing_wallets SET balance_kop=500000,debt_kop=0 WHERE account=1').run()
+ const due=billingSummary(1).nextChargeAt,before=billingSummary(1).balanceKop
+ const result=changeOwnerPlan(1,'basic-downgrade',due-1000)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).scheduled,true)
+ assert.equal(assignedPlanForTest(1),'premium')
+ assert.equal(billingSummary(1).balanceKop,before)
+ assert.equal(billingSummary(1).pendingPlan?.id,'basic-downgrade')
+ assert.equal(billingSummary(1).pendingPlanAt,due)
+ const processed=processDueSubscriptions(due)
+ assert.equal(processed.downgraded,1)
+ assert.equal(assignedPlanForTest(1),'basic-downgrade')
+ assert.equal(billingSummary(1,due).pendingPlan,null)
+ assert.equal(billingSummary(1,due).balanceKop,before-10000)
+})
+
+test('selecting the current plan cancels a previously scheduled downgrade',()=>{
+ const current=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ current.plans.push({...current.plans[0],id:'free-downgrade',name:'Бесплатный',price:0,status:'active'})
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))
+ const due=billingSummary(1).nextChargeAt
+ const scheduled=changeOwnerPlan(1,'free-downgrade',due-1000)
+ assert.equal(scheduled.ok,true)
+ assert.equal((scheduled as any).scheduled,true)
+ const cancelled=changeOwnerPlan(1,'basic-downgrade',due-500)
+ assert.equal(cancelled.ok,true)
+ assert.equal((cancelled as any).cancelled,true)
+ assert.equal(billingSummary(1).pendingPlan,null)
+ assert.equal(assignedPlanForTest(1),'basic-downgrade')
+})
