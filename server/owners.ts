@@ -13,6 +13,7 @@ import {queueMaxAppointment} from './max-delivery'
 import {ownerMessageTemplateRoutes} from './message-templates'
 import {notify,enqueueNotification,sendVerificationMail,sendClientBookingConfirmation} from './mail'
 import {telegramRoutes} from './telegram'
+import {registerVkRoutes} from './vk'
 import {publicSite,avatarDir} from './config'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -269,6 +270,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  }).immediate()
  if('message'in result){sendApiError(res,result.status,result.message||'Не удалось выполнить запись.');return}
  if(result.status===201){
+  vk.notifyAppointment(id,{...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0},'created')
   queueMaxAppointment(id,{...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0,phone:normalizePhone(u.phone)||u.phone},'created')
   notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
   const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
@@ -401,6 +403,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  registerMaxOwnerRoutes(app,audit)
  ownerMessageTemplateRoutes(app,audit)
  const telegram=telegramRoutes(app,sql,audit)
+ const vk=registerVkRoutes(app,sql,audit)
  app.get('/api/private/telegram-notifications',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){sendApiError(res,403,'Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getSettings(res.locals.id))})
  app.post('/api/private/telegram-notifications',(req,res)=>{
   if(!hasOption(res.locals.id,'telegram')){sendApiError(res,403,'Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
@@ -699,6 +702,7 @@ app.post('/api/private/password',async(req,res)=>{
   return {status:200 as const,visit:u,event}
  }).immediate()
  if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
+ vk.notifyAppointment(id,result.visit,result.event)
  queueMaxAppointment(id,result.visit,result.event)
  if(result.event==='created')notifyNewAppointment(id,result.visit.staff,result.visit.id,result.visit.day,result.visit.start)
  if(result.event==='changed'||result.event==='cancelled')cancelPendingGreenSmsReminders(id,result.visit.id)
