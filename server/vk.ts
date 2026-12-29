@@ -125,6 +125,11 @@ export function createVkService(
       const pending=db.prepare('SELECT * FROM vk_notification_outbox WHERE next_attempt<=? ORDER BY id LIMIT 1').get(now) as any
       if(!pending)return 'empty' as const
       if(now-pending.created_at>24*60*60_000){db.prepare('DELETE FROM vk_notification_outbox WHERE id=?').run(pending.id);return 'expired' as const}
+      const current=row(pending.account)
+      if(!current||!current.enabled||!globallyEnabled()||!featureEnabled(pending.account)){
+        db.prepare('DELETE FROM vk_notification_outbox WHERE id=?').run(pending.id)
+        return 'skipped' as const
+      }
       try {
         await sendMessage(pending.account,pending.peer_id,pending.message,Number(pending.id)%2147483647)
         db.prepare('DELETE FROM vk_notification_outbox WHERE id=?').run(pending.id)
