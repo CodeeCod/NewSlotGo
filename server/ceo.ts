@@ -1,4 +1,5 @@
 import type {Express} from 'express'
+import { sendApiError, sendApiErrorResponse } from './api-error'
 import {createCipheriv,createDecipheriv,randomBytes} from 'node:crypto'
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {dirname} from 'node:path'
@@ -104,7 +105,7 @@ export function ceoRoutes(app:Express,audit:Audit){
  })
  app.post('/api/admin/ceo/settings',(req,res)=>{
   const parsed=settingsSchema.safeParse(req.body)
-  if(!parsed.success){res.status(400).send(parsed.error.issues[0]?.message||'Проверьте настройки SEO.');return}
+  if(!parsed.success){sendApiError(res,400,parsed.error.issues[0]?.message||'Проверьте настройки SEO.');return}
   const old=webmasterRow(),stored=old?JSON.parse(old.settings):{}
   const next={...parsed.data,...Object.fromEntries(['webmasterUserId','webmasterHostId','webmasterClientId','webmasterRedirectUri'].filter(k=>stored[k]!==undefined).map(k=>[k,stored[k]]))}
   persist(next,old?.webmaster_secret||null)
@@ -113,10 +114,10 @@ export function ceoRoutes(app:Express,audit:Audit){
  })
  app.post('/api/admin/ceo/webmaster/settings',(req,res)=>{
   const parsed=z.object({clientId:z.string().trim().min(1).max(200),clientSecret:z.string().trim().max(500).optional().default(''),redirectUri:z.string().trim().url().max(500)}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send(parsed.error.issues[0]?.message||'Проверьте OAuth-настройки Яндекс Вебмастера.');return}
-  if(new URL(parsed.data.redirectUri).protocol!=='https:'){res.status(400).send('Redirect URI должен использовать HTTPS.');return}
+  if(!parsed.success){sendApiError(res,400,parsed.error.issues[0]?.message||'Проверьте OAuth-настройки Яндекс Вебмастера.');return}
+  if(new URL(parsed.data.redirectUri).protocol!=='https:'){sendApiError(res,400,'Redirect URI должен использовать HTTPS.');return}
   const current=webmasterOAuthConfig(),secret=parsed.data.clientSecret||current.clientSecret
-  if(!secret){res.status(400).send('Укажите Client Secret приложения Яндекс OAuth.');return}
+  if(!secret){sendApiError(res,400,'Укажите Client Secret приложения Яндекс OAuth.');return}
   const row=webmasterRow(),stored=row?JSON.parse(row.settings):publicSeoSettings()
   stored.webmasterClientId=parsed.data.clientId
   stored.webmasterRedirectUri=parsed.data.redirectUri
@@ -127,7 +128,7 @@ export function ceoRoutes(app:Express,audit:Audit){
  })
  app.get('/api/admin/ceo/webmaster/authorize',(_,res)=>{
   const {clientId,redirectUri}=webmasterOAuthConfig()
-  if(!clientId){res.status(503).send('На сервере не настроен YANDEX_WEBMASTER_CLIENT_ID.');return}
+  if(!clientId){sendApiError(res,503,'На сервере не настроен YANDEX_WEBMASTER_CLIENT_ID.');return}
   const url=new URL('https://oauth.yandex.ru/authorize')
   url.searchParams.set('response_type','code')
   url.searchParams.set('client_id',clientId)
@@ -138,11 +139,11 @@ export function ceoRoutes(app:Express,audit:Audit){
  })
  app.post('/api/admin/ceo/webmaster/connect-code',async(req,res)=>{
   const parsed=z.object({code:z.string().trim().min(1).max(128)}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Введите код подтверждения Яндекс OAuth.');return}
+  if(!parsed.success){sendApiError(res,400,'Введите код подтверждения Яндекс OAuth.');return}
   try{
    const token=await exchangeWebmasterCode(parsed.data.code)
    const user=await webmaster('/user',token)
-   if(!Number.isSafeInteger(Number(user.user_id))){res.status(502).send('Яндекс Вебмастер не вернул идентификатор пользователя.');return}
+   if(!Number.isSafeInteger(Number(user.user_id))){sendApiError(res,502,'Яндекс Вебмастер не вернул идентификатор пользователя.');return}
    const result=await webmaster('/user/'+encodeURIComponent(String(user.user_id))+'/hosts',token)
    const hosts=hostsList(result),old=webmasterRow(),stored=old?JSON.parse(old.settings):publicSeoSettings(),current=old?JSON.parse(old.settings):{}
    const hostId=hosts.length===1?String(hosts[0].host_id||''):String(current.webmasterHostId||'')
@@ -157,10 +158,10 @@ export function ceoRoutes(app:Express,audit:Audit){
  })
  app.post('/api/admin/ceo/webmaster/connect',async(req,res)=>{
   const parsed=z.object({token:z.string().trim().min(20).max(2048)}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Укажите действующий OAuth-токен Яндекс Вебмастера.');return}
+  if(!parsed.success){sendApiError(res,400,'Укажите действующий OAuth-токен Яндекс Вебмастера.');return}
   try{
    const user=await webmaster('/user',parsed.data.token)
-   if(!Number.isSafeInteger(Number(user.user_id))){res.status(502).send('Яндекс Вебмастер не вернул идентификатор пользователя.');return}
+   if(!Number.isSafeInteger(Number(user.user_id))){sendApiError(res,502,'Яндекс Вебмастер не вернул идентификатор пользователя.');return}
    const result=await webmaster('/user/'+encodeURIComponent(String(user.user_id))+'/hosts',parsed.data.token)
    const hosts=hostsList(result)
    const old=webmasterRow(),stored=old?JSON.parse(old.settings):publicSeoSettings()
@@ -172,17 +173,17 @@ export function ceoRoutes(app:Express,audit:Audit){
    res.json({connected:true,userId:String(user.user_id),hostId:selected,hosts:hosts.map((h:any)=>({hostId:String(h.host_id),asciiHostUrl:String(h.ascii_host_url||h.host_url||h.host_id)}))})
   }catch(error:any){res.status(error.status===401?401:422).send(error.status===401?'OAuth-токен отклонён Яндексом. Проверьте срок действия и права доступа.':'Не удалось получить список сайтов Яндекс Вебмастера: '+String(error.message||'ошибка').slice(0,180))}
  })
- app.get('/api/admin/ceo/webmaster/hosts',async(_,res)=>{ try{ const token=getToken(),stored=webmasterRow(); if(!token||!stored){res.status(409).send('Яндекс Вебмастер не подключён.');return} const data=JSON.parse(stored.settings),userId=String(data.webmasterUserId||''); const result=await webmaster('/user/'+encodeURIComponent(userId)+'/hosts',token); res.json({hosts:hostsList(result).map((h:any)=>({hostId:String(h.host_id),asciiHostUrl:String(h.ascii_host_url||h.host_url||h.host_id)}))}) }catch(error:any){res.status(error.status===401?401:422).send(error.status===401?'Токен Яндекс Вебмастера недействителен.':'Не удалось получить список сайтов Яндекс Вебмастера.')} })
+ app.get('/api/admin/ceo/webmaster/hosts',async(_,res)=>{ try{ const token=getToken(),stored=webmasterRow(); if(!token||!stored){sendApiError(res,409,'Яндекс Вебмастер не подключён.');return} const data=JSON.parse(stored.settings),userId=String(data.webmasterUserId||''); const result=await webmaster('/user/'+encodeURIComponent(userId)+'/hosts',token); res.json({hosts:hostsList(result).map((h:any)=>({hostId:String(h.host_id),asciiHostUrl:String(h.ascii_host_url||h.host_url||h.host_id)}))}) }catch(error:any){res.status(error.status===401?401:422).send(error.status===401?'Токен Яндекс Вебмастера недействителен.':'Не удалось получить список сайтов Яндекс Вебмастера.')} })
  app.post('/api/admin/ceo/webmaster/select',async(req,res)=>{
   const parsed=z.object({hostId:z.string().trim().min(1).max(500)}).safeParse(req.body)
-  if(!parsed.success){res.status(400).send('Выберите сайт из списка Яндекс Вебмастера.');return}
+  if(!parsed.success){sendApiError(res,400,'Выберите сайт из списка Яндекс Вебмастера.');return}
   try{
    const token=getToken(),stored=webmasterRow()
-   if(!token||!stored){res.status(409).send('Сначала подключите Яндекс Вебмастер.');return}
+   if(!token||!stored){sendApiError(res,409,'Сначала подключите Яндекс Вебмастер.');return}
    const data=JSON.parse(stored.settings),userId=String(data.webmasterUserId||'')
    const result=await webmaster('/user/'+encodeURIComponent(userId)+'/hosts',token)
    const selected=hostsList(result).find((h:any)=>String(h.host_id)===parsed.data.hostId)
-   if(!selected){res.status(400).send('Сайт не найден в списке доступных ресурсов Яндекс Вебмастера.');return}
+   if(!selected){sendApiError(res,400,'Сайт не найден в списке доступных ресурсов Яндекс Вебмастера.');return}
    data.webmasterHostId=parsed.data.hostId
    sql.prepare('UPDATE ceo_settings SET settings=? WHERE id=1').run(JSON.stringify(data))
    audit('Выбран сайт Яндекс Вебмастера',String(selected.ascii_host_url||selected.host_url||selected.host_id))
@@ -193,12 +194,12 @@ export function ceoRoutes(app:Express,audit:Audit){
   const datePattern=/^\d{4}-\d{2}-\d{2}$/
   const dateFrom=String(req.query.dateFrom||''),dateTo=String(req.query.dateTo||'')
   if(!datePattern.test(dateFrom)||!datePattern.test(dateTo)||!Number.isFinite(Date.parse(dateFrom+'T00:00:00Z'))||!Number.isFinite(Date.parse(dateTo+'T00:00:00Z'))||dateFrom>dateTo||Date.parse(dateTo+'T00:00:00Z')-Date.parse(dateFrom+'T00:00:00Z')>366*86400000){
-   res.status(400).send('Укажите корректный период не более 367 календарных дней.');return
+   sendApiError(res,400,'Укажите корректный период не более 367 календарных дней.');return
   }
   try{
    const row=webmasterRow(),token=getToken(),data=row?JSON.parse(row.settings):{},userId=String(data.webmasterUserId||''),hostId=String(data.webmasterHostId||'')
-   if(!token||!userId){res.status(409).send('Яндекс Вебмастер не подключён.');return}
-   if(!hostId){res.status(409).send('Выберите сайт для просмотра статистики.');return}
+   if(!token||!userId){sendApiError(res,409,'Яндекс Вебмастер не подключён.');return}
+   if(!hostId){sendApiError(res,409,'Выберите сайт для просмотра статистики.');return}
    const base='/user/'+encodeURIComponent(userId)+'/hosts/'+encodeURIComponent(hostId)
    const query=new URLSearchParams({order_by:'TOTAL_SHOWS',date_from:dateFrom,date_to:dateTo,limit:'100'})
    query.append('query_indicator','TOTAL_SHOWS');query.append('query_indicator','TOTAL_CLICKS');query.append('query_indicator','AVG_SHOW_POSITION')
