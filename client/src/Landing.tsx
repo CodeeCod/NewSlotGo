@@ -60,6 +60,6 @@ export function Landing({enter,demo}:{enter:(a:Account)=>void,demo:()=>void}){
  <h2>{site.registration?'Регистрация организации':'Кабинет владельца'}</h2>
  <p>{site.registration?'Филиалы, отчёты и кабинеты сотрудников доступны на всех тарифах прототипа. После регистрации добавьте сотрудников и настройте расписание. В прототипе оплата не взимается.':'Войдите в свой аккаунт, чтобы управлять записями.'}</p></div>
  <Owner {...auth} embedded plan={plan} choose={choose}/></div>
- <div className="sg-bottom"><Brand/><a href="/help">Руководство пользователя</a><button onClick={()=>window.scrollTo(0,0)}>Наверх ↑</button></div>
+ <div className="sg-bottom"><Brand/><a href="/help">Руководство пользователя</a><a href="/terms">Пользовательское соглашение</a><button onClick={()=>window.scrollTo(0,0)}>Наверх ↑</button></div>
  </div>
 }
