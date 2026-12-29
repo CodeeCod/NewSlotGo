@@ -402,8 +402,8 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  registerYooKassaOwnerRoutes(app)
  registerMaxOwnerRoutes(app,audit)
  ownerMessageTemplateRoutes(app,audit)
- const telegram=telegramRoutes(app,sql,audit)
  const vk=registerVkRoutes(app,sql,audit)
+ const telegram=telegramRoutes(app,sql,audit,(account,appointment,event)=>vk.notifyAppointment(account,appointment,event))
  app.get('/api/private/telegram-notifications',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){sendApiError(res,403,'Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getSettings(res.locals.id))})
  app.post('/api/private/telegram-notifications',(req,res)=>{
   if(!hasOption(res.locals.id,'telegram')){sendApiError(res,403,'Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
