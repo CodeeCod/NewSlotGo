@@ -62,7 +62,6 @@ export function Terms(){
   header={<PublicHeader className="sg-top sg-legalTop" links={[{label:'На главную',href:'/'}]}/>}
   footer={<PublicFooter className="sg-bottom" links={[
    {label:'Руководство пользователя',href:'/help'},
-   {label:'Политика конфиденциальности',href:'/privacy'},
    {label:'Главная страница',href:'/'}
   ]}/>}>
    <div className="sg-legalEyebrow">SLOTGO · ДОКУМЕНТЫ</div>
