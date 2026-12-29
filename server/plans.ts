@@ -20,6 +20,7 @@ if(branchLimitsMigrated){storedDocument.revision++;sql.prepare('UPDATE pricing S
 const systemOptions = [
  {id:'push',name:'Push-уведомления'},
  {id:'telegram',name:'Telegram-бот SlotGo'},
+ {id:'vk',name:'Уведомления через VK'},
  {id:'sms',name:'SMS через GreenSMS'},
  {id:'crm',name:'CRM и история клиентов',enabled:true}
 ]
@@ -33,6 +34,9 @@ if(crmOption&&crmOption.enabled===undefined){crmOption.enabled=true;optionsMigra
 // Telegram is a platform-wide switch as well as a plan entitlement.
 const telegramOption=storedDocument.options.find(item=>item.id==='telegram')
 if(telegramOption&&telegramOption.enabled===undefined){telegramOption.enabled=true;optionsMigrated=true}
+// VK is globally controlled and additionally assigned to individual plans.
+const vkOption=storedDocument.options.find(item=>item.id==='vk')
+if(vkOption&&vkOption.enabled===undefined){vkOption.enabled=true;optionsMigrated=true}
 if(optionsMigrated){
  storedDocument.revision++
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))
@@ -50,7 +54,7 @@ for(const required of requiredPlans){
 const professionalPlan=storedDocument.plans.find(plan=>plan.id==='professional')
 if(crmOptionWasAdded&&professionalPlan&&!professionalPlan.options.includes('crm')){professionalPlan.options.push('crm');plansMigrated=true}
 if(plansMigrated){storedDocument.revision++;sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))}
-const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram','sms','crm'])
+const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram','vk','sms','crm'])
 export function pricing():Pricing{
  return JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
 }

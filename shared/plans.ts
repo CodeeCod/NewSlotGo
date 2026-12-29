@@ -7,6 +7,7 @@ export const initialPricing:Pricing={revision:1,options:[
  {id:'reports',name:'Отчёты по загрузке команды'},
  {id:'push',name:'Push-уведомления'},
  {id:'telegram',name:'Telegram-бот SlotGo'},
+ {id:'vk',name:'Уведомления через VK'},
  {id:'sms',name:'SMS через GreenSMS'},
  {id:'crm',name:'CRM и история клиентов',enabled:true}
 ],plans:[
