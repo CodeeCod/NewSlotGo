@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS billing_ledger(
  description TEXT NOT NULL, period TEXT, actor TEXT, created_at INTEGER NOT NULL,
  UNIQUE(account,kind,period)
 );`)
+const addMonth=(stamp:number)=>{const d=new Date(stamp);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+1);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return d.getTime()}
+const subtractMonth=(stamp:number)=>{const d=new Date(stamp);const day=d.getUTCDate();const currentLast=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-1);const previousLast=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(day===currentLast?previousLast:Math.min(day,previousLast));return d.getTime()}
 const ledgerDefinition=sql.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='billing_ledger'").get() as {sql:string}|undefined
 if(ledgerDefinition&&!ledgerDefinition.sql.includes("'plan_credit'")){
  sql.exec(`ALTER TABLE billing_ledger RENAME TO billing_ledger_legacy;
@@ -51,8 +53,6 @@ if(legacyPending.length)sql.transaction(()=>{
  sql.exec('UPDATE billing_wallets SET pending_plan=NULL,pending_plan_at=NULL')
 }).immediate()
 
-const addMonth=(stamp:number)=>{const d=new Date(stamp);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+1);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return d.getTime()}
-const subtractMonth=(stamp:number)=>{const d=new Date(stamp);const day=d.getUTCDate();const currentLast=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-1);const previousLast=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(day===currentLast?previousLast:Math.min(day,previousLast));return d.getTime()}
 export function ensureWallet(account:number,now=Date.now()){
  sql.prepare('INSERT OR IGNORE INTO billing_wallets(account,balance_kop,debt_kop,next_charge_at,updated_at,trial_ends_at,period_started_at) VALUES(?,0,0,?,?,NULL,?)').run(account,addMonth(now),now,now)
 }
