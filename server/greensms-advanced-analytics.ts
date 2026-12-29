@@ -1,4 +1,5 @@
 import type { Express } from 'express'
+import { sendApiError, sendApiErrorResponse } from './api-error'
 import { sql } from './storage'
 
 type Channel = 'sms' | 'viber' | 'whatsapp'
@@ -126,12 +127,12 @@ export function registerGreenSmsAdvancedAnalyticsRoutes(app: Express) {
   }
   app.get('/api/admin/greensms/advanced-analytics', (req, res) => {
     const days = parseDays(req.query.days)
-    if (!days) { res.status(400).send('Период аналитики должен быть 7, 30 или 90 дней.'); return }
+    if (!days) { sendApiError(res,400,'Период аналитики должен быть 7, 30 или 90 дней.'); return }
     res.json(getAdvancedAnalytics(null, days))
   })
   app.get('/api/private/greensms/advanced-analytics', (req, res) => {
     const days = parseDays(req.query.days)
-    if (!days) { res.status(400).send('Период аналитики должен быть 7, 30 или 90 дней.'); return }
+    if (!days) { sendApiError(res,400,'Период аналитики должен быть 7, 30 или 90 дней.'); return }
     res.json(getAdvancedAnalytics(Number(res.locals.id), days))
   })
 }
