@@ -169,7 +169,8 @@ export function createVkService(
   function keyboard(options:any[]){
     if(!options.length)return undefined
     const buttons=[]
-    for(let i=0;i<options.length;i+=4)buttons.push(options.slice(i,i+4).map((o:any,j:number)=>({action:{type:'text',label:(i+j+1)+'. '+String(o.label).slice(0,35),payload:JSON.stringify({slotgo:'choose',index:i+j})},color:'primary'})))
+    const visible=options.slice(0,40)
+    for(let i=0;i<visible.length;i+=4)buttons.push(visible.slice(i,i+4).map((o:any,j:number)=>({action:{type:'text',label:(i+j+1)+'. '+String(o.label).slice(0,35),payload:JSON.stringify({slotgo:'choose',index:i+j})},color:'primary'})))
     return JSON.stringify({one_time:true,buttons})
   }
   async function sendClient(account:number,peer:string,message:string,options:any[]=[]){
