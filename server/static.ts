@@ -39,8 +39,8 @@ export function renderNotFoundDocument(html:string):string {
     <footer><span>© SlotGo</span><a href="/help">Помощь</a><a href="/terms">Пользовательское соглашение</a></footer>
   </main>
   <style>
-    .slotgo-not-found{--sg-public-violet:#5948e9;min-height:100vh;min-height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;width:min(1160px,100%);margin:auto;padding:0 clamp(16px,3vw,30px);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17172d;background:#fff}
-    .slotgo-not-found__header{height:auto;min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid #e6e8ef}
+    .slotgo-not-found{--sg-public-violet:#5948e9;min-height:100vh;min-height:100dvh;height:auto!important;box-sizing:border-box;display:flex;flex-direction:column;width:min(1160px,100%);margin:auto;padding:0 clamp(16px,3vw,30px);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17172d;background:#fff}
+    .slotgo-not-found__header{height:auto;min-height:76px;padding:12px 0;display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid #e6e8ef}
     .slotgo-not-found__header nav{display:flex;align-items:center;gap:18px;height:auto}
     .slotgo-not-found__header nav a,.slotgo-not-found footer a{color:#69728a;text-decoration:none;font-size:13px}
     .slotgo-not-found__header nav a:hover,.slotgo-not-found footer a:hover{color:var(--sg-public-violet)}
@@ -55,7 +55,7 @@ export function renderNotFoundDocument(html:string):string {
     .slotgo-not-found__home{display:inline-flex;align-items:center;justify-content:center;margin-top:28px;padding:13px 24px;border-radius:12px;background:var(--sg-public-violet);color:#fff;text-decoration:none;font-weight:650;transition:background .15s}
     .slotgo-not-found__home:hover{background:#4938d4}
     .slotgo-not-found footer{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:16px;padding:22px 0;border-top:1px solid #e6e8ef;color:#9694a5;font-size:13px}
-    @media(max-width:600px){.slotgo-not-found__header{min-height:66px;align-items:center}.slotgo-not-found__header nav{gap:8px}.slotgo-not-found__header nav a{font-size:11px}.slotgo-not-found__brand{font-size:22px;gap:6px}.slotgo-not-found__brand img{width:26px;height:26px}.slotgo-not-found__content{padding:42px 0}.slotgo-not-found footer{justify-content:flex-start;gap:12px}}
+    @media(max-width:600px){.slotgo-not-found__header{min-height:66px;padding:9px 0;align-items:center}.slotgo-not-found__header nav{gap:8px}.slotgo-not-found__header nav a{font-size:11px}.slotgo-not-found__brand{font-size:22px;gap:6px}.slotgo-not-found__brand img{width:26px;height:26px}.slotgo-not-found__content{padding:42px 0}.slotgo-not-found footer{justify-content:flex-start;gap:12px}}
     @media(max-width:360px){.slotgo-not-found__header nav a{font-size:10px}.slotgo-not-found__header nav{gap:5px}}
   </style>`;
   return html.replace('<div id="root"></div>', page);
