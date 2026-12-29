@@ -14,6 +14,7 @@ const db=new Database(':memory:')
 db.exec(`
  CREATE TABLE owners(id INTEGER PRIMARY KEY,company TEXT);
  CREATE TABLE booking_pages(account INTEGER,slug TEXT,enabled INTEGER);
+ CREATE TABLE booking_page_aliases(account INTEGER,slug TEXT);
  INSERT INTO booking_pages VALUES(7,'salon',1);
  CREATE TABLE catalogs(account INTEGER PRIMARY KEY,items TEXT);
  CREATE TABLE members(id INTEGER,account INTEGER,profile TEXT);
@@ -74,7 +75,6 @@ test('VK client can complete a public booking through the community conversation
   await new Promise(resolve=>setTimeout(resolve,30))
  }
  await send('запись salon')
- await send('1',{slotgo:'choose',index:0})
  await send('1',{slotgo:'choose',index:0})
  await send('1',{slotgo:'choose',index:0})
  await send('1',{slotgo:'choose',index:0})
