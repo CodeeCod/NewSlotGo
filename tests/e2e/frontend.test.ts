@@ -202,6 +202,63 @@ test('owner registration requires email confirmation and offers a resend action'
 });
 
 
+test('owner balance refreshes when the browser window regains focus', async () => {
+  const { context, page: current, diagnostics } = await openPage();
+  let billingRequests = 0;
+  const billingFailures: string[] = [];
+  current.on('response', response => {
+    if (response.url().includes('/api/private/billing') && response.status() >= 400) {
+      billingFailures.push(`${response.status()} ${response.url()}`);
+    }
+  });
+  try {
+    await waitForLanding(current, diagnostics);
+    await current.route('**/api/account/login', async route => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({
+        token: 'owner-billing-refresh-token', email: 'billing.owner@example.test',
+        owner: 'Тестовый владелец', company: 'Тестовая организация', biz: 0,
+        plan: { id: 'start', name: 'Старт', price: 0, limit: 0, online: true, options: ['calendar'] },
+        billing: { balanceKop: 10000, debtKop: 0, nextChargeAt: Date.now()+86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
+        team: [], branches: [], catalog: [],
+      }),
+    }));
+    await current.route('**/api/private/greensms', async route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ moduleEnabled: false }),
+    }));
+    await current.route('**/api/private/billing', async route => {
+      billingRequests++;
+      const balanceKop = billingRequests === 1 ? 10000 : 25000;
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({
+          wallet: { balanceKop, debtKop: 0, nextChargeAt: Date.now()+86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
+          ledger: [],
+        }),
+      });
+    });
+    await current.getByRole('button', { name: 'Войти', exact: true }).first().click();
+    await current.getByLabel('Электронная почта').fill('billing.owner@example.test');
+    await current.getByLabel('Пароль').fill('Owner-billing-password-2026');
+    await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    const balance = current.locator('.divider').filter({ hasText: 'БАЛАНС' }).locator('h3');
+    await balance.getByText('100,00').waitFor();
+    await current.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await balance.getByText('250,00').waitFor({ timeout: 5000 });
+    assert.ok(billingRequests >= 2, 'owner billing endpoint should be requested again after focus');
+    assert.deepEqual(billingFailures, [], 'owner billing endpoint must not return an authorization or server error');
+    // The owner workspace can probe optional protected modules that are intentionally
+    // absent from this focused login fixture; their expected 401 responses are not
+    // evidence of a billing refresh failure.
+    assert.deepEqual(
+      diagnostics.filter(message => !message.includes('server responded with a status of 401 (Unauthorized)')),
+      [],
+    );
+  } finally {
+    await context.close();
+  }
+});
+
 test('employee session survives a full page reload and restores the staff portal', async () => {
   const { context, page: current, diagnostics } = await openPage();
   try {
