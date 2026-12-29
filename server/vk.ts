@@ -30,6 +30,7 @@ export function createVkService(
     );
     CREATE TABLE IF NOT EXISTS vk_client_sessions(peer_id TEXT PRIMARY KEY,account INTEGER NOT NULL,slug TEXT NOT NULL,step TEXT NOT NULL,data TEXT NOT NULL,options TEXT NOT NULL,expires_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS vk_client_sessions_expiry ON vk_client_sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS vk_client_inbox(event_id TEXT PRIMARY KEY,created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS vk_notification_outbox(
       id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, peer_id TEXT NOT NULL,
       message TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, attempts INTEGER NOT NULL DEFAULT 0,
@@ -304,6 +305,12 @@ export function createVkService(
     if(body?.type==='confirmation')return current.confirmation_code
     if(body?.type==='message_new') {
       const message=body?.object?.message||body?.object
+      const eventId=typeof body?.event_id==='string'?body.event_id:(message?.id!==undefined?'message:'+String(body.group_id)+':'+String(message.id):'')
+      if(eventId){
+        const inserted=db.prepare('INSERT OR IGNORE INTO vk_client_inbox(event_id,created_at) VALUES(?,?)').run(eventId,Date.now())
+        if(!inserted.changes)return 'ok'
+        db.prepare('DELETE FROM vk_client_inbox WHERE created_at<?').run(Date.now()-30*24*60*60_000)
+      }
       const fromId=Number(message?.from_id)
       const text=typeof message?.text==='string'?message.text.trim():''
       if(Number.isSafeInteger(fromId)&&fromId>0&&Number(message?.peer_id)===fromId){
