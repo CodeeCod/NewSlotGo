@@ -159,14 +159,21 @@ registerSmsProvider({
 export function registerSmsTrafficRoutes(app: Express, audit: (event: string, detail?: string) => void) {
   startSmsTrafficWorker()
   app.post('/api/smstraffic/webhook', (req, res) => {
-    const payload = z.array(z.object({ login:z.string().max(120),sms_id:z.string().regex(/^\d{1,40}$/),tracking_data:z.string().max(40),status:z.string().max(80),delivery_date:z.string().max(80).optional(),error_code:z.number().optional(),err_code:z.number().optional() }).passthrough()).max(50).safeParse(req.body)
+    const payload = z.array(z.object({
+      login:z.string().max(120), sms_id:z.string().regex(/^\\d{1,40}$/),
+      tracking_data:z.string().max(40).optional(), status:z.string().max(80),
+      delivery_date:z.string().max(80).optional(), error_code:z.number().optional(), err_code:z.number().optional(),
+    }).passthrough()).max(50).safeParse(req.body)
     if (!payload.success) { res.status(400).send('Invalid callback'); return }
-    const update = sql.prepare(\"UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND tracking_data=? AND account_login=? AND status IN ('accepted','sending')\")
+    const withTracking = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND tracking_data=? AND account_login=? AND status IN ('accepted','sending')")
+    const byMessageId = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND account_login=? AND status IN ('accepted','sending')")
     for (const item of payload.data) {
       const mapped=normalizeSmsTrafficStatus(item.status)
       if (mapped==='unknown'||mapped==='pending') continue
       const errorCode=item.error_code ?? item.err_code ?? 0
-      update.run(mapped,errorCode?('SMS Traffic callback error '+errorCode):null,Date.now(),item.sms_id,item.tracking_data,item.login.split(':')[0])
+      const args=[mapped,errorCode?('SMS Traffic callback error '+errorCode):null,Date.now(),item.sms_id]
+      if (item.tracking_data) withTracking.run(...args,item.tracking_data,item.login.split(':')[0])
+      else byMessageId.run(...args,item.login.split(':')[0])
     }
     res.status(200).send('OK')
   })
