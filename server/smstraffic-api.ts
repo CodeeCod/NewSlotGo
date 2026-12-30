@@ -39,7 +39,7 @@ export async function smsTrafficRequest(
   options: SmsTrafficRequestOptions = {},
 ): Promise<SmsTrafficResult> {
   if (!apiKey.trim() || !apiKey.includes('/')) throw new Error('Укажите API Key SMS Traffic в формате login/secret.')
-  if (!/^\\/v2\\/[a-z0-9/_-]+$/i.test(path)) throw new Error('Некорректный метод SMS Traffic API.')
+  if (!/^\/v2\/[a-z0-9/_-]+$/i.test(path)) throw new Error('Некорректный метод SMS Traffic API.')
   const method = options.method || 'GET'
   const fetchImpl = options.fetchImpl || fetch
   const timeoutMs = Math.max(1000, Math.min(60_000, Math.floor(options.timeoutMs ?? 15_000)))

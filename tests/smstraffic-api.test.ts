@@ -169,8 +169,8 @@ test('SMS Traffic timeout on primary automatically switches to backup node', asy
   }) as typeof fetch
   const result = await smsTrafficRequest('123/token', '/v2/account', { fetchImpl, timeoutMs: 1000 })
   assert.equal((result.data as any).account, '12')
-  assert.match(calls[0], /api\\.smstraffic\\.ru/)
-  assert.match(calls[1], /api2\\.smstraffic\\.ru/)
+  assert.match(calls[0], /api\.smstraffic\\.ru/)
+  assert.match(calls[1], /api2\.smstraffic\\.ru/)
 })
 
 test('SMS Traffic 5xx on primary falls back to backup node', async () => {
@@ -183,7 +183,7 @@ test('SMS Traffic 5xx on primary falls back to backup node', async () => {
   const result = await smsTrafficRequest('123/token', '/v2/account', { fetchImpl })
   assert.equal((result.data as any).account, '22')
   assert.equal(calls.length, 2)
-  assert.match(calls[1], /api2\\.smstraffic\\.ru/)
+  assert.match(calls[1], /api2\.smstraffic\\.ru/)
 })
 
 test('SMS Traffic retries POST on backup after 5xx while preserving idempotency payload', async () => {
@@ -199,8 +199,8 @@ test('SMS Traffic retries POST on backup after 5xx while preserving idempotency 
   assert.equal(result.providerMessageId, '123456789')
   assert.equal(requests.length, 2)
   assert.equal(JSON.parse(requests[0].body).restrictiveId, JSON.parse(requests[1].body).restrictiveId)
-  assert.match(requests[0].url, /api\\.smstraffic\\.ru/)
-  assert.match(requests[1].url, /api2\\.smstraffic\\.ru/)
+  assert.match(requests[0].url, /api\.smstraffic\\.ru/)
+  assert.match(requests[1].url, /api2\.smstraffic\\.ru/)
 })
 
 test('SMS Traffic does not fail over on 429 because the quota applies to the account', async () => {
