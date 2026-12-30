@@ -150,3 +150,7 @@ export function findUniqueSmsTrafficStatusMatch<T extends { provider_message_id?
       : []
   return candidates.length === 1 ? candidates[0] : null
 }
+
+export function findUniqueSmsTrafficCallbackMatch<T>(items: T[]): T | null {
+  return items.length === 1 ? items[0] : null
+}
