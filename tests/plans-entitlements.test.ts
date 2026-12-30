@@ -113,6 +113,70 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal(restored.status, 200, await restored.text())
   })
 
+  await t.test('superadmin can globally enable and disable SMS through GreenSMS as a tariff option', async () => {
+    const current = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    const sms = current.options.find((option: {id:string}) => option.id === 'sms')
+    assert.ok(sms, 'SMS through GreenSMS must be a built-in tariff option')
+    assert.equal(sms.enabled, true)
+    current.plans.find((plan: {id:string}) => plan.id === 'professional').options.push('sms')
+    const assigned = await pricingApi('/api/admin/pricing', json(current))
+    assert.equal(assigned.status, 200, await assigned.text())
+    sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(1,'professional')").run()
+    const platformUnavailable = await (await api('/api/private/greensms', { headers })).json() as {channelsAvailable:boolean}
+    assert.equal(platformUnavailable.channelsAvailable, false, 'platform channels are unavailable without shared credentials')
+    assert.equal((await api('/api/private/greensms/channels', { headers })).status, 409)
+    const validChannels = { preferredChannel:'sms', eventChannels:{}, viberSender:'', viberCascade:'', whatsappSender:'', whatsappTemplates:{} }
+    assert.equal((await api('/api/private/greensms/channels', { ...json(validChannels), headers })).status, 409)
+    assert.equal((await api('/api/private/greensms/test-send', { ...json({phone:'+79990000000',message:'Проверка'}), headers })).status, 409,
+      'with the global option enabled, the request passes the entitlement check and reaches provider availability')
+
+    const disabledDocument = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    disabledDocument.options.find((option: {id:string}) => option.id === 'sms').enabled = false
+    const disabled = await pricingApi('/api/admin/pricing', json(disabledDocument))
+    assert.equal(disabled.status, 200, await disabled.text())
+    assert.equal((await api('/api/private/greensms/test-send', { ...json({phone:'+79990000000',message:'Проверка'}), headers })).status, 403)
+
+    // The global tariff switch disables only SlotGo's shared account. An
+    // organization-owned GreenSMS account remains usable, including its queue.
+    const { encryptPlatformSecret } = await import('../server/secret-storage')
+    const { queueGreenSms } = await import('../server/greensms')
+    sql.prepare(`INSERT OR REPLACE INTO greensms_organization_settings(account,mode,sender,secret,updated_at) VALUES(1,'organization','',?,?)`)
+      .run(encryptPlatformSecret('own-greensms-test-token'), Date.now())
+    const ownSettings = await (await api('/api/private/greensms', { headers })).json() as {mode:string;planAvailable:boolean;organizationAvailable:boolean}
+    assert.equal(ownSettings.mode, 'organization')
+    assert.equal(ownSettings.planAvailable, false)
+    assert.equal(ownSettings.organizationAvailable, true)
+    assert.equal((ownSettings as any).channelsAvailable, true, 'own credentials enable channels independently of the global SMS option')
+    assert.equal((await api('/api/private/greensms/channels', { headers })).status, 200,
+      'organization-owned GreenSMS channel settings remain accessible')
+    assert.equal(queueGreenSms(1, 'created', 'own-account-global-option-off', '+79990000000', 'Проверка собственного GreenSMS'), true,
+      'automatic notifications can be queued using the organization-owned account')
+
+    sql.prepare("UPDATE greensms_organization_settings SET mode='disabled' WHERE account=1").run()
+    const disabledSettings = await (await api('/api/private/greensms', { headers })).json() as {channelsAvailable:boolean}
+    assert.equal(disabledSettings.channelsAvailable, false)
+    assert.equal((await api('/api/private/greensms/channels', { headers })).status, 403)
+    assert.equal((await api('/api/private/greensms/channels', { ...json(validChannels), headers })).status, 403)
+    sql.prepare("UPDATE greensms_organization_settings SET mode='organization',secret='' WHERE account=1").run()
+    const missingOwnCredentials = await (await api('/api/private/greensms', { headers })).json() as {channelsAvailable:boolean}
+    assert.equal(missingOwnCredentials.channelsAvailable, false)
+    assert.equal((await api('/api/private/greensms/channels', { headers })).status, 409)
+    sql.prepare("UPDATE greensms_organization_settings SET secret=? WHERE account=1").run(encryptPlatformSecret('own-greensms-test-token'))
+
+    sql.prepare("UPDATE greensms_organization_settings SET mode='platform' WHERE account=1").run()
+    assert.equal((await api('/api/private/greensms/channels', { headers })).status, 403,
+      'the shared account remains blocked while the global tariff option is disabled')
+    const publicDocument = await (await api('/api/plans')).json() as {options:Array<{id:string}>;plans:Array<{options:string[]}>}
+    assert.equal(publicDocument.options.some(option => option.id === 'sms'), false)
+    assert.equal(publicDocument.plans.some(plan => plan.options.includes('sms')), false)
+
+    const restoredDocument = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    restoredDocument.options.find((option: {id:string}) => option.id === 'sms').enabled = true
+    const restored = await pricingApi('/api/admin/pricing', json(restoredDocument))
+    assert.equal(restored.status, 200, await restored.text())
+    assert.equal((await api('/api/private/greensms/test-send', { ...json({phone:'+79990000000',message:'Проверка'}), headers })).status, 409)
+  })
+
   await t.test('superadmin can globally disable and restore the CRM tariff option', async () => {
     const current = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
     const crm = current.options.find((option: {id:string}) => option.id === 'crm')

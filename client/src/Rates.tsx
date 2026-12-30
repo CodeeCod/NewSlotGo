@@ -3,7 +3,7 @@ import {Plus,Pencil,X,Check,Trash2} from 'lucide-react'
 import type {Pricing,Plan} from '@shared/plans'
 const labels={active:'Доступен',soon:'В разработке',hidden:'Скрыт'}
 type PricingOption={id:string,name:string,limit?:number,enabled?:boolean}
-const builtInOptionIds=new Set(['calendar','services','branches','reports','push','telegram','vk','crm'])
+const builtInOptionIds=new Set(['calendar','services','branches','reports','push','telegram','vk','sms','crm'])
 type Props={rates:Pricing,orgs:{plan:string}[],save:(data:Pricing)=>Promise<void>}
 export function Rates({rates,orgs,save}:Props){
  const [plan,edit]=useState<Plan>(),[option,rename]=useState<PricingOption>()
@@ -67,11 +67,11 @@ export function Rates({rates,orgs,save}:Props){
  {option&&<form onSubmit={e=>{
  e.preventDefault()
  const f=new FormData(e.currentTarget),id=option.id||crypto.randomUUID()
- const o:PricingOption={id,name:String(f.get('name')).trim(),...(['crm','telegram','vk'].includes(option.id)?{enabled:f.has('enabled')}:option.enabled===undefined?{}:{enabled:option.enabled})}
+ const o:PricingOption={id,name:String(f.get('name')).trim(),...(['crm','telegram','vk','sms'].includes(option.id)?{enabled:f.has('enabled')}:option.enabled===undefined?{}:{enabled:option.enabled})}
  submit({...rates,options:option.id?options.map(x=>x.id===o.id?o:x):[...options,o]})
  }}>
  <label>Название опции<input autoFocus required name="name" maxLength={90} defaultValue={option.name}/></label>
- {['crm','telegram','vk'].includes(option.id)&&<><label className="switch"><input type="checkbox" name="enabled" defaultChecked={option.enabled!==false}/>{option.id==='telegram'?'Глобально включить Telegram на платформе':option.id==='vk'?'Глобально включить VK на платформе':'Глобально включить CRM на платформе'}</label><p>{option.id==='telegram'?'При отключении Telegram исчезнет из кабинетов владельцев и сотрудников и станет недоступен во всех тарифах и API. Настройки и привязки пользователей сохранятся; после повторного включения доступ восстановится согласно тарифам.':option.id==='vk'?'При отключении VK исчезнет из кабинетов владельцев и станет недоступна отправка уведомлений во всех тарифах и API. Подключения и настройки сообществ сохранятся; после повторного включения доступ восстановится согласно тарифам.':'При отключении CRM станет недоступна всем организациям, независимо от тарифа. Данные и история клиентов сохранятся.'}</p></>}
+ {['crm','telegram','vk','sms'].includes(option.id)&&<><label className="switch"><input type="checkbox" name="enabled" defaultChecked={option.enabled!==false}/>{option.id==='telegram'?'Глобально включить Telegram на платформе':option.id==='vk'?'Глобально включить VK на платформе':option.id==='sms'?'Глобально включить общий аккаунт GreenSMS SlotGo':'Глобально включить CRM на платформе'}</label><p>{option.id==='telegram'?'При отключении Telegram исчезнет из кабинетов владельцев и сотрудников и станет недоступен во всех тарифах и API. Настройки и привязки пользователей сохранятся; после повторного включения доступ восстановится согласно тарифам.':option.id==='vk'?'При отключении VK исчезнет из кабинетов владельцев и станет недоступна отправка уведомлений во всех тарифах и API. Подключения и настройки сообществ сохранятся; после повторного включения доступ восстановится согласно тарифам.':option.id==='sms'?'При отключении общий аккаунт GreenSMS SlotGo станет недоступен для всех организаций и исчезнет из тарифов. Владельцы смогут продолжать использовать собственные аккаунты GreenSMS независимо от этой настройки. Сохранённые настройки, токены и история отправок сохранятся; после повторного включения общий аккаунт снова станет доступен согласно тарифам. Для полного отключения интеграции используйте отдельный переключатель модуля GreenSMS в разделе GreenSMS.':'При отключении CRM станет недоступна всем организациям, независимо от тарифа. Данные и история клиентов сохранятся.'}</p></>}
  <p>{used.length?'Входит в тарифы: '+used.map(x=>x.name).join(', '):'Добавьте опцию в нужные тарифы через «Изменить».'}</p>
  {error&&<p role="alert">{error}</p>}<button className="primary wide" disabled={busy}>Сохранить опцию</button>
  {customOption&&<button type="button" className="wide danger" disabled={busy} onClick={deleteOption}><Trash2/>Удалить пользовательскую опцию</button>}

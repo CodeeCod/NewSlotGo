@@ -372,9 +372,9 @@ export function queueGreenSms(
   templateValues: Record<string,string|number|null|undefined> = {},
 ) {
   try {
-    if (!isGreenSmsModuleEnabled() || !hasOption(account, 'sms') || !eventEnabled(account, eventType)) return false
+    if (!isGreenSmsModuleEnabled() || !eventEnabled(account, eventType)) return false
     const resolved = resolveGreenSmsAccount(account)
-    if (!resolved.available) return false
+    if (!resolved.available || (resolved.scope === 'platform' && !hasOption(account, 'sms'))) return false
     const phone = recipient.replace(/\D/g, '')
     if (!/^\d{11,14}$/.test(phone) || !message.trim()) return false
     const channelSettings = readChannelSettings(account)
@@ -887,6 +887,13 @@ export function resolveGreenSmsAccount(account: number) {
   }
 }
 
+// The SMS tariff option controls only the shared SlotGo account. An organization
+// may use its own GreenSMS credentials independently of that platform option.
+function hasGreenSmsAccess(account: number) {
+  const setting = readOrganization(account)
+  return setting.mode === 'organization' || (setting.mode === 'platform' && hasOption(account, 'sms'))
+}
+
 
 // GreenSMS is an adapter for the provider-neutral transactional SMS contract.
 // CRM/OTP callers never depend on GreenSMS request formats or channel routing.
@@ -1074,7 +1081,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   app.get('/api/private/greensms/account-info', async (_req, res) => {
     if (!isGreenSmsModuleEnabled()) { sendApiErrorResponse(res,503,{ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const account = Number(res.locals.id)
-    if (!hasOption(account, 'sms')) { sendApiErrorResponse(res,403,{ error: 'GreenSMS не входит в ваш тариф.' }); return }
+    if (!hasGreenSmsAccess(account)) { sendApiErrorResponse(res,403,{ error: 'Общий аккаунт GreenSMS не входит в ваш тариф.' }); return }
     const resolved = resolveGreenSmsAccount(account)
     if (!resolved.available) {
       const messages: Record<typeof resolved.reason, string> = {
@@ -1378,7 +1385,10 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
 
   app.get('/api/private/greensms/channels', (_req, res) => {
     const account = Number(res.locals.id)
-    if (!hasOption(account, 'sms')) { sendApiError(res,403,'GreenSMS не входит в ваш тариф.'); return }
+    if (!isGreenSmsModuleEnabled()) { sendApiErrorResponse(res,503,{ error: GREEN_SMS_DISABLED_MESSAGE }); return }
+    if (!hasGreenSmsAccess(account)) { sendApiError(res,403,'GreenSMS отключён в настройках организации или общий аккаунт не входит в ваш тариф.'); return }
+    const payer = resolveGreenSmsAccount(account)
+    if (!payer.available) { sendApiError(res,409,'Выбранный аккаунт GreenSMS недоступен. Проверьте режим и настройки.'); return }
     const settings = readChannelSettings(account)
     const platformChannels = readPlatformChannels()
     const viberConsents = sql.prepare("SELECT COUNT(*) AS total FROM greensms_channel_consents WHERE account=? AND channel='viber' AND consented=1").get(account) as { total: number }
@@ -1390,11 +1400,13 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const parsed = channelSettingsSchema.safeParse(req.body)
     if (!parsed.success) { sendApiError(res,400,'Проверьте настройки каналов GreenSMS и шаблоны WhatsApp.'); return }
     const account = Number(res.locals.id)
-    if (!hasOption(account, 'sms')) { sendApiError(res,403,'GreenSMS не входит в ваш тариф.'); return }
+    if (!isGreenSmsModuleEnabled()) { sendApiErrorResponse(res,503,{ error: GREEN_SMS_DISABLED_MESSAGE }); return }
+    if (!hasGreenSmsAccess(account)) { sendApiError(res,403,'GreenSMS отключён в настройках организации или общий аккаунт не входит в ваш тариф.'); return }
     const value = parsed.data
     const configuredChannels = GREEN_SMS_EVENTS.map(event => value.eventChannels[event] || value.preferredChannel)
     const payer = resolveGreenSmsAccount(account)
-    if (payer.available && payer.scope === 'platform') {
+    if (!payer.available) { sendApiError(res,409,'Выбранный аккаунт GreenSMS недоступен. Сначала настройте и включите аккаунт.'); return }
+    if (payer.scope === 'platform') {
       const available = readPlatformChannels()
       if (configuredChannels.includes('viber') && !available.viberEnabled) { sendApiError(res,409,'Viber отключён для общего аккаунта SlotGo.') ; return }
       if (configuredChannels.includes('whatsapp') && !available.whatsappEnabled) { sendApiError(res,409,'WhatsApp отключён для общего аккаунта SlotGo.'); return }
@@ -1426,6 +1438,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   })
 
   app.post('/api/private/greensms/consent', (req, res) => {
+    if (!isGreenSmsModuleEnabled()) { sendApiErrorResponse(res,503,{ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const parsed = z.object({
       phone: z.string().min(1).max(30),
       channel: z.enum(['viber','whatsapp']),
@@ -1433,7 +1446,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     }).strict().safeParse(req.body)
     if (!parsed.success) { sendApiError(res,400,'Проверьте номер, канал и статус согласия.'); return }
     const account = Number(res.locals.id)
-    if (!hasOption(account, 'sms')) { sendApiError(res,403,'GreenSMS не входит в ваш тариф.'); return }
+    if (!hasGreenSmsAccess(account) || !resolveGreenSmsAccount(account).available) { sendApiError(res,409,'Выбранный аккаунт GreenSMS недоступен.'); return }
     const phone = parsed.data.phone.replace(/\D/g, '')
     if (!/^\d{11,14}$/.test(phone)) { sendApiError(res,400,'Укажите номер в международном формате.'); return }
     const now = Date.now()
@@ -1460,7 +1473,9 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
       sender: setting.sender,
       tokenSaved: !!setting.secret,
       planAvailable: hasOption(account, 'sms'),
+      organizationAvailable: true,
       platformAvailable: isGreenSmsModuleEnabled() && !!platform?.enabled && !!platform.secret,
+      channelsAvailable: isGreenSmsModuleEnabled() && resolveGreenSmsAccount(account).available && (setting.mode === 'organization' || hasOption(account, 'sms')),
       events: readGreenSmsEvents(account),
     })
   })
@@ -1470,7 +1485,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     if (!parsed.success) { sendApiError(res,400,'Проверьте настройки GreenSMS организации.'); return }
     const account = Number(res.locals.id)
     const previous = readOrganization(account)
-    if (parsed.data.mode !== 'disabled' && !hasOption(account, 'sms')) {
+    if (parsed.data.mode === 'platform' && !hasOption(account, 'sms')) {
       sendApiError(res,403,'SMS через GreenSMS не входит в ваш тариф. Обратитесь к администратору SlotGo.')
       return
     }
@@ -1519,7 +1534,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const parsed = z.object({ phone: z.string().min(1).max(30), message: z.string().min(1).max(400) }).strict().safeParse(req.body)
     if (!parsed.success) { sendApiError(res,400,'Проверьте номер и текст тестового SMS.'); return }
     const account = Number(res.locals.id)
-    if (!hasOption(account, 'sms')) { sendApiError(res,403,'SMS через GreenSMS не входит в ваш тариф.'); return }
+    if (!hasGreenSmsAccess(account)) { sendApiError(res,403,'Общий аккаунт GreenSMS не входит в ваш тариф.'); return }
     const setting = readOrganization(account)
     const resolved = resolveGreenSmsAccount(account)
     if (!resolved.available) { sendApiError(res,409,'Выбранный аккаунт GreenSMS недоступен. Проверьте режим и настройки.'); return }
@@ -1542,7 +1557,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     }).strict().safeParse(req.body);
     if (!parsed.success) { sendApiError(res,400,'Проверьте канал, номер и подтверждение согласия получателя.'); return; }
     const account = Number(res.locals.id);
-    if (!hasOption(account, 'sms')) { sendApiError(res,403,'GreenSMS не входит в ваш тариф.'); return; }
+    if (!hasGreenSmsAccess(account)) { sendApiError(res,403,'Общий аккаунт GreenSMS не входит в ваш тариф.'); return; }
     const setting = readOrganization(account);
     const resolved = resolveGreenSmsAccount(account);
     if (!resolved.available) { sendApiError(res,409,'Выбранный аккаунт GreenSMS недоступен.'); return; }
@@ -1575,7 +1590,7 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   app.post('/api/private/greensms/test', async (req, res) => {
     if (!isGreenSmsModuleEnabled()) { sendApiErrorResponse(res,503,{ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const account = Number(res.locals.id)
-    if (!hasOption(account, 'sms')) { sendApiError(res,403,'SMS через GreenSMS не входит в ваш тариф.'); return }
+    if (!hasGreenSmsAccess(account)) { sendApiError(res,403,'Общий аккаунт GreenSMS не входит в ваш тариф.'); return }
     const setting = readOrganization(account)
     const token = setting.mode === 'organization'
       ? (setting.secret ? decryptPlatformSecret(setting.secret) : '')
