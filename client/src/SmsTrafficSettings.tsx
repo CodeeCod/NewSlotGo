@@ -1,6 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { API_BASE } from './lib/queryClient'
 
+const smsTrafficStatusLabels: Record<string, string> = {
+  queued: 'В очереди', sending: 'Отправляется', accepted: 'Принято провайдером',
+  delivered: 'Доставлено', undelivered: 'Не доставлено', failed: 'Ошибка отправки', unknown: 'Проверяем статус',
+}
+
 async function call(path: string, token: string, method = 'GET', body?: unknown) {
   const response = await fetch(API_BASE + '/api/' + path, {
     method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), 'X-Slot': token },
@@ -134,7 +139,7 @@ export function SmsTrafficOwnerSettings({ token }: { token: string }) {
     </div>}
     <section className="greenSmsAnalytics" data-testid="smstraffic-history">
       <h3>История SMS Traffic</h3>
-      {!history.length ? <p>Сообщений пока нет.</p> : <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Получатель</th><th>ID провайдера</th><th>Статус</th><th>Причина</th></tr></thead><tbody>{history.map(row => <tr key={row.id}><td>{new Date(row.createdAt).toLocaleString('ru-RU')}</td><td>{row.recipient}</td><td>{row.providerMessageId || '—'}</td><td>{row.status}</td><td>{row.error || '—'}</td></tr>)}</tbody></table></div>}
+      {!history.length ? <p>Сообщений пока нет.</p> : <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Получатель</th><th>ID провайдера</th><th>Статус</th><th>Время доставки</th><th>Причина</th></tr></thead><tbody>{history.map(row => <tr key={row.id}><td>{new Date(row.createdAt).toLocaleString('ru-RU')}</td><td>{row.recipient}</td><td>{row.providerMessageId || '—'}</td><td>{smsTrafficStatusLabels[row.status] || row.status}</td><td>{row.deliveredAt ? new Date(row.deliveredAt).toLocaleString('ru-RU') : '—'}</td><td>{row.error || '—'}</td></tr>)}</tbody></table></div>}
     </section>
   </article>
 }
