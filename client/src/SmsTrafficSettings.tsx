@@ -21,6 +21,7 @@ async function call(path: string, token: string, method = 'GET', body?: unknown)
 export function SmsTrafficAdminPanel({ token }: { token: string }) {
   const [settings, setSettings] = useState<any>(null)
   const [apiKey, setApiKey] = useState('')
+  const [callbackSecret, setCallbackSecret] = useState('')
   const [sender, setSender] = useState('')
   const [enabled, setEnabled] = useState(false)
   const [moduleEnabled, setModuleEnabled] = useState(true)
@@ -60,8 +61,8 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
   async function save(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError(''); setNotice('')
     try {
-      const value = await call('admin/smstraffic/settings', token, 'PUT', { enabled, sender, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) })
-      setSettings(value); setApiKey('')
+      const value = await call('admin/smstraffic/settings', token, 'PUT', { enabled, sender, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), ...(callbackSecret.trim() ? { callbackSecret: callbackSecret.trim() } : {}) })
+      setSettings(value); setApiKey(''); setCallbackSecret('')
       setNotice('Настройки общего аккаунта SlotGo сохранены. Глобальное состояние модуля управляется отдельно.')
       await load()
     } catch (e: any) { setError(e.message || 'Не удалось сохранить настройки.') }
@@ -104,7 +105,8 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
   const statusCount = (status: string) => Number(reliability?.counts?.find((row: any) => row.status === status)?.count || 0)
   const servicePage = activeSection === 'sms'
   const isConfigured = !!settings?.configured
-  const callbackUrl = typeof window !== 'undefined' ? window.location.origin + '/api/smstraffic/webhook' : '/api/smstraffic/webhook'
+  const callbackBaseUrl = typeof window !== 'undefined' ? window.location.origin + '/api/smstraffic/webhook' : '/api/smstraffic/webhook'
+  const callbackUrl = settings?.callbackToken ? callbackBaseUrl + '?token=' + encodeURIComponent(settings.callbackToken) : callbackBaseUrl
 
   if (!settings) return <div className="mailSettings"><p>{error || 'Загрузка SMS Traffic…'}</p></div>
   return <div className="mailSettings greenSmsAdminLayout" data-testid="smstraffic-admin-panel">
@@ -260,10 +262,11 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
         </section>
         <section className="greenSmsSection" data-testid="smstraffic-webhook-settings">
           <h3>Webhook статусов доставки</h3>
-          <p>Передайте этот URL поддержке SMS Traffic для включения JSON callback. Секрет добавляется к URL только на сервере и не показывается в интерфейсе.</p>
-          <label>URL callback<input readOnly value={callbackUrl} onFocus={e=>e.currentTarget.select()}/></label>
-          <button type="button" className="border" onClick={() => navigator.clipboard.writeText(callbackUrl).then(()=>setNotice('URL callback скопирован.')).catch(()=>setError('Не удалось скопировать URL.'))}>Скопировать URL callback</button>
-          <p>Для аутентификации задайте в Amvera переменную <code>SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET</code> длиной не менее 32 символов. Затем передайте поддержке SMS Traffic URL вида <code>{callbackUrl}?token=***</code> через согласованный приватный канал. Никогда не публикуйте URL с секретом.</p>
+          <p>Задайте секрет непосредственно здесь. SlotGo сохранит его в базе в зашифрованном виде. Секрет должен содержать не менее 32 символов.</p>
+          <label>Секрет callback<input type="password" autoComplete="new-password" value={callbackSecret} onChange={e=>setCallbackSecret(e.target.value)} placeholder={settings?.callbackConfigured ? 'Секрет сохранён; оставьте пустым без изменений' : 'Не менее 32 символов'} minLength={32} maxLength={256}/></label>
+          <button type="button" className="border" disabled={busy || (!settings?.callbackConfigured && callbackSecret.trim().length < 32)} onClick={() => navigator.clipboard.writeText(callbackUrl).then(()=>setNotice('Защищённый URL callback скопирован. Передавайте его только поддержке SMS Traffic по приватному каналу.')).catch(()=>setError('Не удалось скопировать URL.'))}>Скопировать защищённый URL callback</button>
+          {settings?.callbackConfigured && <label>URL callback для SMS Traffic<input readOnly value={callbackUrl} onFocus={e=>e.currentTarget.select()}/></label>}
+          <p>Передайте защищённый URL поддержке SMS Traffic по согласованному приватному каналу. Не публикуйте URL с токеном в задачах, логах или публичных сообщениях. При смене секрета старый URL перестанет работать.</p>
           <p>Callback обрабатывает подтверждённые статусы уже отправленных SMS. Если callback недоступен, SlotGo использует резервный polling. После включения callback провайдером отправьте тестовое SMS и проверьте изменение статуса в журнале.</p>
         </section>
         <section className="greenSmsSection" data-testid="smstraffic-tariff-option-info">
