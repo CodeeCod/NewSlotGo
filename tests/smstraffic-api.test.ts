@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff } from '../server/smstraffic-api'
+import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId } from '../server/smstraffic-api'
 
 test('SMS Traffic account reads balance from v2/account', async () => {
   const originalFetch = globalThis.fetch
@@ -109,4 +109,22 @@ test('SMS Traffic stale sending lease expires into reconciliation window, not au
   assert.equal(smsTrafficStaleSendCutoff(now), now - 120_000)
   assert.equal(smsTrafficStaleSendCutoff(now, 300_000), now - 300_000)
   assert.equal(smsTrafficStaleSendCutoff(now, 1_000), now - 30_000)
+})
+
+
+test('SMS Traffic status reconciliation accepts only unique provider ID or trackingData matches', () => {
+  const accepted = { provider_message_id: '123456789', tracking_data: 'track-a', status: 'accepted' }
+  const unknown = { provider_message_id: null, tracking_data: 'track-b', status: 'unknown' }
+  assert.equal(findUniqueSmsTrafficStatusMatch([accepted, unknown], { smsId: '123456789' }), accepted)
+  assert.equal(findUniqueSmsTrafficStatusMatch([accepted, unknown], { trackingData: 'track-b' }), unknown)
+  assert.equal(findUniqueSmsTrafficStatusMatch([unknown, { ...unknown }], { trackingData: 'track-b' }), null)
+  assert.equal(findUniqueSmsTrafficStatusMatch([accepted], { smsId: '999999999' }), null)
+})
+
+test('SMS Traffic provider message IDs normalize strings and safe numeric values only', () => {
+  assert.equal(normalizeSmsTrafficMessageId('12345678901234567890'), '12345678901234567890')
+  assert.equal(normalizeSmsTrafficMessageId(123456789), '123456789')
+  assert.equal(normalizeSmsTrafficMessageId(Number.MAX_SAFE_INTEGER + 1), null)
+  assert.equal(normalizeSmsTrafficMessageId('not-an-id'), null)
+  assert.equal(normalizeSmsTrafficMessageId(-1), null)
 })
