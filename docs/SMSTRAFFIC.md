@@ -1,0 +1,35 @@
+# SMS Traffic integration
+
+SlotGo integrates SMS Traffic through HTTP API v2 (JSON + API Key).
+
+## Account modes
+
+- Platform account: configured by Superadmin. Access to the shared account is controlled by the `smstraffic` tariff option.
+- Organization account: the owner stores their own API Key and sender name. It is billed by SMS Traffic directly and remains available when the SlotGo platform account is disabled.
+- Disabled: the organization explicitly disables SMS Traffic.
+
+API keys are encrypted with the existing AES-256-GCM secret storage. API credentials are never returned by settings endpoints.
+
+## API methods
+
+- `GET /v2/account` — account balance.
+- `POST /v2/send` — send one SMS with `restrictiveId` and `trackingData`.
+- `POST /v2/statuses/list` — delivery status polling (subsequent worker stage).
+- Automatic status callback is available after SMS Traffic enables it for the account.
+
+The primary and backup HTTP nodes are `api.smstraffic.ru` and `api2.smstraffic.ru`. Failover is limited to network errors and transient server errors. HTTP 4xx responses, including 429, are not retried automatically. A 429 response preserves the provider's Retry-After hint.
+
+## Delivery safety
+
+A per-recipient error in `destinations[]` is a failed submission even if the overall response has `success: true`. Ambiguous send outcomes are stored as `unknown` and must not be blindly resubmitted. SMS Traffic's `restrictiveId` deduplicates requests for one hour.
+
+## Callback enablement
+
+Automatic JSON status delivery must be enabled by SMS Traffic support. The documented callback sample contains both `error_code` in the field table and `err_code` in its JSON example; callback parsing must accept both until the provider confirms the canonical name. Callback endpoint authentication must be agreed with the provider before enabling it.
+
+## Setup checklist
+
+1. Request an API Key from SMS Traffic support with account, balance, send and status permissions.
+2. Ask support to enable JSON delivery callbacks after SlotGo callback endpoint and authentication are configured.
+3. Confirm approved sender name and destination country/operator rules.
+4. Test using an organization-owned account before enabling the global account.
