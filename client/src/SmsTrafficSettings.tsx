@@ -23,8 +23,7 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
   const [apiKey, setApiKey] = useState('')
   const [callbackSecret, setCallbackSecret] = useState('')
   const [sender, setSender] = useState('')
-  const [enabled, setEnabled] = useState(false)
-  const [moduleEnabled, setModuleEnabled] = useState(true)
+    const [moduleEnabled, setModuleEnabled] = useState(true)
   const [moduleBusy, setModuleBusy] = useState(false)
   const [balance, setBalance] = useState<any>(null)
   const [busy, setBusy] = useState(false)
@@ -52,7 +51,7 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
       call('admin/smstraffic/reliability', token),
       call('admin/smstraffic/messages?limit=500', token),
     ])
-    setSettings(value); setEnabled(!!value.enabled); setModuleEnabled(!!module.enabled)
+    setSettings(value); setModuleEnabled(!!module.enabled)
     setSender(value.sender || ''); setSummary(stats); setAnalytics(analyticsValue)
     setReliability(health); setMessages(history.rows || [])
   }
@@ -61,9 +60,9 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
   async function save(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError(''); setNotice('')
     try {
-      const value = await call('admin/smstraffic/settings', token, 'PUT', { enabled, sender, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), ...(callbackSecret.trim() ? { callbackSecret: callbackSecret.trim() } : {}) })
+      const value = await call('admin/smstraffic/settings', token, 'PUT', { sender, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), ...(callbackSecret.trim() ? { callbackSecret: callbackSecret.trim() } : {}) })
       setSettings(value); setApiKey(''); setCallbackSecret('')
-      setNotice('Настройки общего аккаунта SlotGo сохранены. Глобальное состояние модуля управляется отдельно.')
+      setNotice('Настройки общего аккаунта SlotGo сохранены. Доступность общего аккаунта управляется в разделе «Тарифы и опции».')
       await load()
     } catch (e: any) { setError(e.message || 'Не удалось сохранить настройки.') }
     finally { setBusy(false) }
@@ -73,7 +72,7 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
     setBusy(true); setError(''); setNotice('')
     try {
       const value = await call('admin/smstraffic/settings', token, 'PUT', {
-        enabled, sender, callbackSecret: callbackSecret.trim(),
+        sender, callbackSecret: callbackSecret.trim(),
       })
       setSettings((current: any) => ({ ...current, ...value }))
       setCallbackSecret('')
@@ -128,7 +127,7 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
     <div className="greenSmsAdminMain">
       <header className="greenSmsAdminHeader">
         <div><h2>SMS Traffic</h2><p>Управление SMS, балансом, расходами, доставкой и настройками интеграции.</p></div>
-        <span className={enabled && moduleEnabled ? 'greenSmsStatus isOn' : 'greenSmsStatus'}>{!moduleEnabled ? 'Модуль отключён' : enabled ? 'Общий аккаунт включён' : 'Общий аккаунт отключён'}</span>
+        <span className={settings?.enabled && moduleEnabled ? 'greenSmsStatus isOn' : 'greenSmsStatus'}>{!moduleEnabled ? 'Модуль отключён' : settings?.enabled ? 'Общий аккаунт включён' : 'Общий аккаунт отключён'}</span>
       </header>
 
       <section className="greenSmsBalance" id="smstraffic-overview" aria-label="Баланс SMS Traffic" hidden={activeSection !== 'overview'}>
@@ -173,7 +172,7 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
         <p>Сообщение будет отправлено с общего аккаунта SlotGo и оплачено с его баланса. Перед отправкой проверьте номер получателя.</p>
         <label>Номер получателя<input type="tel" inputMode="tel" autoComplete="tel" value={testPhone} onChange={e => setTestPhone(e.target.value)} placeholder="+7 999 000-00-00" maxLength={22}/></label>
         <label>Текст сообщения<textarea rows={4} maxLength={400} value={testMessage} onChange={e => setTestMessage(e.target.value)}/></label>
-        <button type="button" className="primary wide" disabled={busy || !moduleEnabled || !enabled || !isConfigured || !testPhone.trim() || !testMessage.trim()} onClick={sendTest}>{busy ? 'Отправка…' : 'Отправить тестовое SMS'}</button>
+        <button type="button" className="primary wide" disabled={busy || !moduleEnabled || !settings?.enabled || !isConfigured || !testPhone.trim() || !testMessage.trim()} onClick={sendTest}>{busy ? 'Отправка…' : 'Отправить тестовое SMS'}</button>
       </section>}
 
       {servicePage && serviceTab === 'history' && <section className="greenSmsSection" data-testid="smstraffic-service-history">
@@ -187,15 +186,15 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
 
       {servicePage && serviceTab === 'settings' && <section className="greenSmsServiceSettings" data-testid="smstraffic-service-settings">
         <h3>Настройки SMS</h3>
-        <p>Параметры общего аккаунта и глобальное состояние модуля находятся во вкладке «Настройки».</p>
+        <p>Параметры общего аккаунта находятся здесь; его глобальная доступность управляется в «Тарифы и опции».</p>
         <p>Имя отправителя: <strong>{sender || 'Не задано'}</strong></p>
-        <p>Общий аккаунт: <strong>{enabled ? 'Включён' : 'Отключён'}</strong></p>
+        <p>Общий аккаунт: <strong>{settings?.enabled ? 'Включён' : 'Отключён'}</strong></p>
         <button type="button" className="border" onClick={() => setActiveSection('settings')}>Перейти к настройкам интеграции</button>
       </section>}
 
       <section className="greenSmsQuickStatus" aria-label="Состояние SMS Traffic" hidden={activeSection !== 'overview'}>
         <div><b>Модуль</b><span className={moduleEnabled ? 'isAvailable' : 'isUnavailable'}>{moduleEnabled ? 'Включён' : 'Отключён'}</span></div>
-        <div><b>Общий аккаунт</b><span className={enabled ? 'isAvailable' : 'isUnavailable'}>{enabled ? 'Включён' : 'Отключён'}</span></div>
+        <div><b>Общий аккаунт</b><span className={settings?.enabled ? 'isAvailable' : 'isUnavailable'}>{settings?.enabled ? 'Включён' : 'Отключён'}</span></div>
         <div><b>API Key</b><span className={isConfigured ? 'isAvailable' : 'isUnavailable'}>{isConfigured ? 'Сохранён' : 'Не настроен'}</span></div>
         <div><b>В очереди</b><span>{statusCount('queued')}</span></div>
         <div><b>Ожидают статуса</b><span>{statusCount('accepted')}</span></div>
@@ -263,9 +262,8 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
         </section>
         <section className="greenSmsSection">
           <h3>Общий аккаунт SlotGo</h3>
-          <p>Этот переключатель управляет доступностью общего аккаунта SMS Traffic для всех организаций. При отключении системная опция «SMS через SMS Traffic» автоматически исчезает из тарифов; сохранённые назначения тарифов, настройки, токены и история отправок не удаляются. Владельцы могут продолжать использовать собственные аккаунты GreenSMS независимо от этой настройки.</p>
+          <p>Здесь настраиваются только API Key и имя отправителя общего аккаунта. Его глобальное включение и выключение выполняется в разделе «Тарифы и опции» → «SMS через SMS Traffic». Собственные аккаунты организаций от этого переключателя не зависят.</p>
           <form onSubmit={save}>
-            <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/> Глобально включить общий аккаунт SMS Traffic</label>
             <label>API Key<input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={settings?.configured ? 'Ключ сохранён; оставьте пустым без изменений' : 'login/secret'} maxLength={200}/></label>
             <label>Имя отправителя<input value={sender} onChange={e => setSender(e.target.value)} maxLength={11} placeholder="SlotGo"/></label>
             <button className="primary" disabled={busy}>{busy ? 'Сохранение…' : 'Сохранить настройки общего аккаунта'}</button>
@@ -284,11 +282,7 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
           <p>Передайте защищённый URL поддержке SMS Traffic по согласованному приватному каналу. Не публикуйте URL с токеном в задачах, логах или публичных сообщениях. При смене секрета старый URL перестанет работать.</p>
           <p>Callback обрабатывает подтверждённые статусы уже отправленных SMS. Если callback недоступен, SlotGo использует резервный polling. После включения callback провайдером отправьте тестовое SMS и проверьте изменение статуса в журнале.</p>
         </section>
-        <section className="greenSmsSection" data-testid="smstraffic-tariff-option-info">
-          <h3>Системная опция тарифов</h3>
-          <p>«SMS через SMS Traffic» — защищённая системная опция: её нельзя удалить вручную. Её отображение в тарифах автоматически зависит от переключателя общего аккаунта выше. После повторного включения общий аккаунт снова станет доступен согласно сохранённым назначениям тарифов.</p>
-        </section>
-      </div>
+        </div>
 
       {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     </div>

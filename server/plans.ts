@@ -148,9 +148,6 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
    if(old.plans.some(p=>!c.plans.some(q=>q.id===p.id)))return {status:400 as const,message:'Оставьте хотя бы один доступный тариф. Ненужные тарифы можно скрыть.'}
    const removedSystemOption=old.options.find(option=>protectedOptionIds.has(option.id)&&!c.options.some(next=>next.id===option.id))
    if(removedSystemOption)return {status:400 as const,message:'Системную опцию «'+removedSystemOption.name+'» удалить нельзя.'}
-   const trafficOption=old.options.find(option=>option.id==='smstraffic')
-   const submittedTrafficOption=c.options.find(option=>option.id==='smstraffic')
-   if(trafficOption&&submittedTrafficOption&&trafficOption.enabled!==submittedTrafficOption.enabled)return {status:400 as const,message:'Доступность общего аккаунта SMS Traffic управляется переключателем «Глобально включить общий аккаунт SMS Traffic» в разделе SMS Traffic.'}
    const organizations=sql.prepare("SELECT owners.id AS account,COALESCE(subscriptions.plan,'start') AS plan FROM owners LEFT JOIN subscriptions ON subscriptions.account=owners.id").all() as {account:number,plan:string}[]
    for(const organization of organizations){
     const target=c.plans.find(p=>p.id===organization.plan)
