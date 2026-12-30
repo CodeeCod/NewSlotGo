@@ -120,7 +120,9 @@ function GreenSmsAccountOverview({ token, admin = false }: { token: string; admi
     <p>Баланс, тарифы операторов и доступность API загружаются независимо друг от друга.</p>
     <button type="button" className="border" disabled={busy} onClick={refresh}>{busy ? 'Проверка…' : 'Обновить сведения аккаунта'}</button>
     {error && <p role="alert">{error}</p>}
-    {data && <>
+    {data?.available === false
+      ? <p role="status" data-testid="greensms-account-unavailable">{data.message || 'Аккаунт GreenSMS пока недоступен.'}</p>
+      : data && <>
       <div className="greenSmsAccountDetails">
         <section className="greenSmsAccountCard" data-testid="greensms-account-balance">
           <span>Баланс аккаунта</span>
