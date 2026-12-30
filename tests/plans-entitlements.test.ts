@@ -130,6 +130,25 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     const disabled = await pricingApi('/api/admin/pricing', json(disabledDocument))
     assert.equal(disabled.status, 200, await disabled.text())
     assert.equal((await api('/api/private/greensms/test-send', { ...json({phone:'+79990000000',message:'Проверка'}), headers })).status, 403)
+
+    // The global tariff switch disables only SlotGo's shared account. An
+    // organization-owned GreenSMS account remains usable, including its queue.
+    const { encryptPlatformSecret } = await import('../server/secret-storage')
+    const { queueGreenSms } = await import('../server/greensms')
+    sql.prepare(`INSERT OR REPLACE INTO greensms_organization_settings(account,mode,sender,secret,updated_at) VALUES(1,'organization','',?,?)`)
+      .run(encryptPlatformSecret('own-greensms-test-token'), Date.now())
+    const ownSettings = await (await api('/api/private/greensms', { headers })).json() as {mode:string;planAvailable:boolean;organizationAvailable:boolean}
+    assert.equal(ownSettings.mode, 'organization')
+    assert.equal(ownSettings.planAvailable, false)
+    assert.equal(ownSettings.organizationAvailable, true)
+    assert.equal((await api('/api/private/greensms/channels', { headers })).status, 200,
+      'organization-owned GreenSMS channel settings remain accessible')
+    assert.equal(queueGreenSms(1, 'created', 'own-account-global-option-off', '+79990000000', 'Проверка собственного GreenSMS'), true,
+      'automatic notifications can be queued using the organization-owned account')
+
+    sql.prepare("UPDATE greensms_organization_settings SET mode='platform' WHERE account=1").run()
+    assert.equal((await api('/api/private/greensms/channels', { headers })).status, 403,
+      'the shared account remains blocked while the global tariff option is disabled')
     const publicDocument = await (await api('/api/plans')).json() as {options:Array<{id:string}>;plans:Array<{options:string[]}>}
     assert.equal(publicDocument.options.some(option => option.id === 'sms'), false)
     assert.equal(publicDocument.plans.some(plan => plan.options.includes('sms')), false)
