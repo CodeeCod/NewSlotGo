@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch } from '../server/smstraffic-api'
+import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey } from '../server/smstraffic-api'
 
 test('SMS Traffic account reads balance from v2/account', async () => {
   const originalFetch = globalThis.fetch
@@ -134,4 +134,15 @@ test('SMS Traffic callback updates require exactly one matching outbox row', () 
   assert.equal(findUniqueSmsTrafficCallbackMatch([row]), row)
   assert.equal(findUniqueSmsTrafficCallbackMatch([]), null)
   assert.equal(findUniqueSmsTrafficCallbackMatch([row, { id: 8 }]), null)
+})
+
+test('SMS Traffic idempotency keys preserve short safe values and hash long or unsafe values without prefix collisions', () => {
+  assert.equal(normalizeSmsTrafficIdempotencyKey('request-key-00001'), 'request-key-00001')
+  const prefix = 'same-prefix-that-is-longer-than-thirty-six-characters-'
+  const first = normalizeSmsTrafficIdempotencyKey(prefix + 'first')
+  const second = normalizeSmsTrafficIdempotencyKey(prefix + 'second')
+  assert.match(first, /^[a-f0-9]{36}$/)
+  assert.match(second, /^[a-f0-9]{36}$/)
+  assert.notEqual(first, second)
+  assert.notEqual(normalizeSmsTrafficIdempotencyKey('request:key-00001'), normalizeSmsTrafficIdempotencyKey('request.key-00001'))
 })
