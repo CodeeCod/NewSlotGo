@@ -1,10 +1,10 @@
 import type { Express } from 'express'
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
-import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus } from './smstraffic-api'
+import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
 
@@ -175,15 +175,13 @@ registerSmsProvider({
 export function registerSmsTrafficRoutes(app: Express, audit: (event: string, detail?: string) => void) {
   startSmsTrafficWorker()
   app.post('/api/smstraffic/webhook', (req, res) => {
-    const configuredSecret = process.env.SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET || ''
-    if (configuredSecret.length < 32) {
+    const configuredSecret = process.env.SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET
+    if (!configuredSecret || configuredSecret.length < 32) {
       res.status(503).send('SMS Traffic callback authentication is not configured')
       return
     }
     const suppliedSecret = typeof req.query.token === 'string' ? req.query.token : req.get('x-smstraffic-secret') || ''
-    const expected = Buffer.from(configuredSecret, 'utf8')
-    const supplied = Buffer.from(suppliedSecret, 'utf8')
-    if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+    if (!verifySmsTrafficWebhookSecret(configuredSecret, suppliedSecret)) {
       res.status(401).send('Unauthorized')
       return
     }
