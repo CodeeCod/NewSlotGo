@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
-import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff } from './smstraffic-api'
+import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
 
@@ -121,11 +121,11 @@ async function pollSmsTrafficStatuses() {
         for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status IN ('accepted','unknown')").run(Date.now(),item.id)
         const data = Array.isArray(result.data) ? result.data as any[] : []
         for (const status of data) {
-          const row=items.find((item: any)=>(item.provider_message_id && item.provider_message_id===String(status.smsId)) || (item.status==='unknown' && item.tracking_data && item.tracking_data===String(status.trackingData)))
+          const row=findUniqueSmsTrafficStatusMatch(items,status)
           if (!row || typeof status.status!=='string') continue
           const mapped=normalizeSmsTrafficStatus(status.status)
           if (mapped==='unknown') continue
-          const providerMessageId=typeof status.smsId==='string' && /^\d{1,40}$/.test(status.smsId) ? status.smsId : row.provider_message_id
+          const providerMessageId=normalizeSmsTrafficMessageId(status.smsId) || row.provider_message_id
           if (!providerMessageId) continue
           sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status=?,error=?,updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
             .run(providerMessageId,mapped==='pending'?'accepted':mapped,status.statusExtended?.description||null,Date.now(),row.id)
