@@ -77,6 +77,29 @@ export async function checkSmsTrafficAccount(apiKey: string) {
   return { balance, currency: 'RUB' }
 }
 
+export function buildSmsTrafficEventKey(eventType: string, eventKey: string): string {
+  const type = eventType.trim().toLowerCase()
+  const key = eventKey.trim()
+  if (!/^[a-z][a-z0-9_-]{0,39}$/.test(type) || !key || key.length > 256) {
+    throw new Error('Некорректный тип события или ключ идемпотентности SMS Traffic.')
+  }
+  // Namespace keys by event type and hash the caller key to avoid cross-flow collisions
+  // and SQLite index limits while preserving deterministic retries.
+  return type + ':' + createHash('sha256').update(key).digest('hex')
+}
+
+export function buildSmsTrafficRequestHash(input: {
+  eventType: string; recipient: string; message: string; sender: string; accountScope: string
+}): string {
+  return createHash('sha256').update(JSON.stringify([
+    input.eventType.trim().toLowerCase(),
+    input.recipient.replace(/\D/g, ''),
+    input.message,
+    input.sender,
+    input.accountScope,
+  ])).digest('hex')
+}
+
 export function normalizeSmsTrafficIdempotencyKey(value: string): string {
   if (/^[A-Za-z0-9_-]{8,36}$/.test(value)) return value
   return createHash('sha256').update(value).digest('hex').slice(0, 36)
