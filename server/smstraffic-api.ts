@@ -105,7 +105,7 @@ export async function sendSmsTrafficMessage(apiKey: string, input: {
 export function normalizeSmsTrafficStatus(status: string): 'delivered' | 'undelivered' | 'pending' | 'unknown' {
   const value = status.trim().toLowerCase().replace(/[ _-]+/g, ' ')
   if (value === 'delivered' || value === 'read') return 'delivered'
-  if (value === 'non delivered' || value === 'not delivered' || value === 'undelivered') return 'undelivered'
-  if (['accepted', 'queued', 'sent', 'sending', 'submitted', 'enroute', 'en route', 'pending'].includes(value)) return 'pending'
+  if (['non delivered','not delivered','undelivered','rejected','expired','deleted','unknown status'].includes(value)) return 'undelivered'
+  if (['', 'accepted', 'queued', 'sent', 'sending', 'submitted', 'enroute', 'en route', 'pending', 'buffered smsc'].includes(value)) return 'pending'
   return 'unknown'
 }
