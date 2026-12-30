@@ -158,6 +158,9 @@ registerSmsProvider({
     if (resolved.scope === 'platform' && !hasOption(account, 'smstraffic')) {
       throw Object.assign(new Error('SMS Traffic не входит в тариф организации.'), { httpStatus: 403 })
     }
+    if (!idempotencyKey || idempotencyKey.length > 128) {
+      throw Object.assign(new Error('Некорректный ключ идемпотентности SMS Traffic.'), { httpStatus: 400 })
+    }
     const now = Date.now()
     const trackingData = normalizeSmsTrafficIdempotencyKey(idempotencyKey)
     const legacyTrackingData = idempotencyKey.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)
@@ -166,8 +169,11 @@ registerSmsProvider({
       if (existing.provider_message_id && existing.status !== 'unknown') return { providerId: 'smstraffic', providerMessageId: existing.provider_message_id, status: 'accepted' as const }
       throw Object.assign(new Error('Результат предыдущей отправки SMS Traffic не подтверждён; повторная отправка запрещена.'), { httpStatus: 409 })
     }
-    const inserted = sql.prepare("INSERT INTO smstraffic_outbox(account,account_scope,recipient,tracking_data,status,created_at,updated_at,message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt) VALUES(?,?,?,?,'sending',?,?,?,?,?,?,?,?,0,?)")
+    const inserted = sql.prepare("INSERT OR IGNORE INTO smstraffic_outbox(account,account_scope,recipient,tracking_data,status,created_at,updated_at,message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt) VALUES(?,?,?,?,'sending',?,?,?,?,?,?,?,?,0,?)")
       .run(account,resolved.scope,recipient.replace(/\D/g,''),trackingData,now,now,message.slice(0,4000),resolved.sender,encryptPlatformSecret(resolved.apiKey),'otp',idempotencyKey,resolved.apiKey.split('/')[0],now)
+    if (!inserted.changes) {
+      throw Object.assign(new Error('Запрос с таким ключом идемпотентности уже обрабатывается или был обработан.'), { httpStatus: 409 })
+    }
     const rowId = Number(inserted.lastInsertRowid)
     try {
       const sent = await sendSmsTrafficMessage(resolved.apiKey, { recipient, message, sender: resolved.sender, idempotencyKey })
