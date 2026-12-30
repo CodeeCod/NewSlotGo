@@ -194,7 +194,7 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     }
     const payload = z.array(z.object({
       login:z.string().min(1).max(120),
-      sms_id:z.union([z.string().regex(/^\d{1,40}$/),z.number().int().nonnegative().safe()]),
+      sms_id:z.union([z.string().regex(/^\d{1,40}$/),z.number().int().nonnegative()]),
       phone_number:z.string().min(8).max(22), channel:z.literal('sms'),
       tracking_data:z.string().max(40).optional(), status:z.string().max(80),
       delivery_date:z.string().max(80).optional(), error_code:z.number().optional(), err_code:z.number().optional(),
