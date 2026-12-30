@@ -31,7 +31,16 @@ async function request(path: string, token = '', body?: unknown) {
   if (!response.ok) {
     const raw = await response.text()
     let message = raw
-    try { const parsed = JSON.parse(raw); message = parsed.error || parsed.message || raw } catch {}
+    try {
+      const parsed = JSON.parse(raw)
+      const apiError = parsed.error
+      if (typeof apiError === 'string') message = apiError
+      else if (apiError && typeof apiError === 'object') {
+        message = typeof apiError.message === 'string' ? apiError.message
+          : typeof apiError.error === 'string' ? apiError.error
+          : typeof parsed.message === 'string' ? parsed.message : raw
+      } else if (typeof parsed.message === 'string') message = parsed.message
+    } catch {}
     throw Object.assign(new Error(message), { status: response.status })
   }
   return response.json()
