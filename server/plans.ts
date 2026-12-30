@@ -37,6 +37,9 @@ if(telegramOption&&telegramOption.enabled===undefined){telegramOption.enabled=tr
 // VK is globally controlled and additionally assigned to individual plans.
 const vkOption=storedDocument.options.find(item=>item.id==='vk')
 if(vkOption&&vkOption.enabled===undefined){vkOption.enabled=true;optionsMigrated=true}
+// SMS through GreenSMS is globally available by default and can be disabled by the superadmin.
+const smsOption=storedDocument.options.find(item=>item.id==='sms')
+if(smsOption&&smsOption.enabled===undefined){smsOption.enabled=true;optionsMigrated=true}
 if(optionsMigrated){
  storedDocument.revision++
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))
