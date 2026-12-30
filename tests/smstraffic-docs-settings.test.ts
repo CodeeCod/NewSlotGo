@@ -12,7 +12,7 @@ test('SMS Traffic documentation describes the current Superadmin and owner setti
 
   assert.match(docs, /Superadmin → SMS Traffic/)
   assert.match(docs, /Кабинет владельца → Уведомления → SMS через SMS Traffic/)
-  assert.match(docs, /системной опции `smstraffic` в тарифах/)
+  assert.match(docs, /доступ к общему аккаунту определяется сохранённым тарифом/)
   assert.match(docs, /Тарифы и опции → SMS через SMS Traffic/)
   assert.match(docs, /последние 100 операций/)
   assert.match(admin, /Общий аккаунт SlotGo/)
