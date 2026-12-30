@@ -613,6 +613,14 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     const restrictedProfessional = restricted.plans.find((plan: any) => plan.id === 'professional')!
     restrictedProfessional.options = restrictedProfessional.options.filter((option: string) => option !== 'sms')
     db.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(restricted))
+    assert.equal(green.hasGreenSmsAccess(8), false, 'platform account requires the SMS tariff option')
+    db.prepare(`INSERT INTO greensms_organization_settings(account,mode,sender,secret,updated_at)
+      VALUES(8,'organization','Own Sender',?,?)
+      ON CONFLICT(account) DO UPDATE SET mode='organization',sender=excluded.sender,secret=excluded.secret,updated_at=excluded.updated_at`)
+      .run(secrets.encryptPlatformSecret('organization-secret'), Date.now())
+    assert.equal(green.hasGreenSmsAccess(8), true, 'organization credentials remain available without the platform SMS option')
+    db.prepare("UPDATE greensms_organization_settings SET mode='platform' WHERE account=8").run()
+    assert.equal(green.hasGreenSmsAccess(8), false)
     assert.equal(green.queueGreenSms(8, 'changed', 'booking-8-no-sms', '79990000001', 'Нет опции'), false)
 
     // A transient status API failure must be rate-limited instead of polled on

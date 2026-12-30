@@ -889,7 +889,7 @@ export function resolveGreenSmsAccount(account: number) {
 
 // The SMS tariff option controls only the shared SlotGo account. An organization
 // may use its own GreenSMS credentials independently of that platform option.
-function hasGreenSmsAccess(account: number) {
+export function hasGreenSmsAccess(account: number) {
   const setting = readOrganization(account)
   return setting.mode === 'organization' || (setting.mode === 'platform' && hasOption(account, 'sms'))
 }
@@ -1081,12 +1081,19 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
   app.get('/api/private/greensms/account-info', async (_req, res) => {
     if (!isGreenSmsModuleEnabled()) { sendApiErrorResponse(res,503,{ error: GREEN_SMS_DISABLED_MESSAGE }); return }
     const account = Number(res.locals.id)
-    if (!hasGreenSmsAccess(account)) { sendApiErrorResponse(res,403,{ error: 'Общий аккаунт GreenSMS не входит в ваш тариф.' }); return }
     const resolved = resolveGreenSmsAccount(account)
+    if (!hasGreenSmsAccess(account)) {
+      res.json({
+        available: false,
+        reason: 'platform_entitlement_missing',
+        message: 'Общий аккаунт GreenSMS SlotGo не входит в ваш тариф. Вы можете подключить собственный аккаунт GreenSMS в настройках или выбрать тариф с опцией SMS.',
+      })
+      return
+    }
     if (!resolved.available) {
       const messages: Record<typeof resolved.reason, string> = {
         disabled: 'Использование GreenSMS отключено в настройках организации.',
-        organization_not_configured: 'Собственный аккаунт GreenSMS ещё не настроен. Укажите API Token или выберите общий аккаунт SlotGo.',
+        organization_not_configured: 'Собственный аккаунт GreenSMS ещё не настроен. Укажите API Token в настройках GreenSMS.',
         platform_unavailable: 'Общий аккаунт GreenSMS SlotGo пока не настроен или временно отключён.',
       }
       res.json({ available: false, reason: resolved.reason, message: messages[resolved.reason] })
