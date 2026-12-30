@@ -1,4 +1,5 @@
 import type { Express } from 'express'
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
@@ -7,7 +8,6 @@ import { checkSmsTrafficAccount, sendSmsTrafficMessage } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
 
-type Scope = 'platform' | 'organization'
 type Settings = { enabled: boolean; sender: string; secret: string; updatedAt: number }
 sql.exec(`
   CREATE TABLE IF NOT EXISTS smstraffic_platform_settings(
@@ -151,9 +151,8 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
       return
     }
     try {
-      const sent = await sendSmsTrafficMessage(resolved.apiKey, { recipient: parsed.data.phone, message: parsed.data.message, sender: resolved.sender, idempotencyKey: 'test-' + cryptoRandomId() })
+      const sent = await sendSmsTrafficMessage(resolved.apiKey, { recipient: parsed.data.phone, message: parsed.data.message, sender: resolved.sender, idempotencyKey: 'test-' + randomUUID() })
       res.json({ ok: true, providerMessageId: sent.providerMessageId, status: 'accepted' })
     } catch (error) { sendApiError(res, 502, error instanceof Error ? error.message : 'Тестовое SMS не отправлено.') }
   })
 }
-function cryptoRandomId() { return Math.random().toString(36).slice(2) + Date.now().toString(36) }
