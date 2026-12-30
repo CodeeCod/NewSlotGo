@@ -96,7 +96,7 @@ async function sendQueuedSmsTraffic() {
 }
 
 async function pollSmsTrafficStatuses() {
-  const rows = sql.prepare("SELECT id,provider_message_id,tracking_data,secret_snapshot FROM smstraffic_outbox WHERE status='accepted' AND provider_message_id IS NOT NULL ORDER BY updated_at LIMIT 100").all() as any[]
+  const rows = sql.prepare("SELECT id,provider_message_id,tracking_data,secret_snapshot FROM smstraffic_outbox WHERE status='accepted' AND provider_message_id IS NOT NULL AND updated_at<=? ORDER BY updated_at LIMIT 100").all(Date.now()-60_000) as any[]
   const groups = new Map<string,any[]>()
   for (const row of rows) { const list=groups.get(row.secret_snapshot)||[];list.push(row);groups.set(row.secret_snapshot,list) }
   for (const [secret,items] of groups) {
