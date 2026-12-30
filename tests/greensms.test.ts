@@ -111,6 +111,19 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
     db.prepare('INSERT INTO greensms_platform_settings(id,enabled,sender,secret,updated_at) VALUES(1,1,?,?,?)')
       .run('SlotGo', secrets.encryptPlatformSecret('platform-secret'), Date.now())
 
+    // The owner account overview must distinguish an unavailable shared account
+    // from a provider/API failure so the UI can show setup guidance without HTTP 409.
+    assert.deepEqual(green.resolveGreenSmsAccount(8), {
+      available: true, scope: 'platform', token: 'platform-secret', sender: 'SlotGo',
+    })
+    db.prepare('UPDATE greensms_platform_settings SET enabled=0 WHERE id=1').run()
+    assert.deepEqual(green.resolveGreenSmsAccount(8), { available: false, reason: 'platform_unavailable' })
+    db.prepare('UPDATE greensms_platform_settings SET enabled=1 WHERE id=1').run()
+    db.prepare("INSERT INTO greensms_organization_settings(account,mode,sender,secret,updated_at) VALUES(9,'organization','','',?)").run(Date.now())
+    assert.deepEqual(green.resolveGreenSmsAccount(9), { available: false, reason: 'organization_not_configured' })
+    db.prepare("INSERT INTO greensms_organization_settings(account,mode,sender,secret,updated_at) VALUES(10,'disabled','','',?)").run(Date.now())
+    assert.deepEqual(green.resolveGreenSmsAccount(10), { available: false, reason: 'disabled' })
+
     assert.equal(green.queueGreenSms(7, 'created', 'booking-1-created', '+7 (999) 000-00-00', 'Запись создана'), true)
     assert.equal(green.queueGreenSms(7, 'created', 'booking-1-created', '79990000000', 'Повтор'), false)
     const platformJob = db.prepare('SELECT * FROM greensms_outbox WHERE account=7').get() as any
