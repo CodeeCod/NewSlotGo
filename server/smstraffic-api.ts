@@ -97,7 +97,7 @@ export async function sendSmsTrafficMessage(apiKey: string, input: {
   const destination = destinations.find(item => String(item.phone) === phone) || destinations[0]
   if (!destination || destination.error || typeof destination.id !== 'string' || !/^\d{1,40}$/.test(destination.id)) {
     const error = destination?.error && typeof destination.error === 'object' ? safeError(destination.error) : { message: 'SMS Traffic не подтвердил приём сообщения.' }
-    throw Object.assign(new Error('SMS Traffic: ' + error.message), { httpStatus: 502, providerCode: 'code' in error ? error.code : undefined })
+    throw Object.assign(new Error('SMS Traffic: ' + error.message), { httpStatus: 502, providerRejected: true, providerCode: 'code' in error ? error.code : undefined })
   }
   return { providerMessageId: destination.id, trackingData: typeof destination.trackingData === 'string' ? destination.trackingData : restrictiveId, raw: destination }
 }
