@@ -18,7 +18,7 @@ test('SMS Traffic send handles per-recipient error even when request success is 
     success: true, destinations: [{ phone: 78000000001, error: { code: 432, message: 'blocked' } }],
   }), { status: 200 })) as typeof fetch
   try {
-    await assert.rejects(sendSmsTrafficMessage('123/token', { recipient: '+78000000001', message: 'test', idempotencyKey: 'request-key-00001' }), /blocked/)
+    await assert.rejects(sendSmsTrafficMessage('123/token', { recipient: '+78000000001', message: 'test', idempotencyKey: 'request-key-00001' }), (error: any) => error.httpStatus === 502 && error.providerRejected === true && /blocked/.test(error.message))
   } finally { globalThis.fetch = originalFetch }
 })
 
