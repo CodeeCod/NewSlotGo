@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { renderMessageTemplate, DEFAULT_MESSAGE_TEMPLATES } from '../server/message-templates'
+import { renderMessageTemplate, DEFAULT_MESSAGE_TEMPLATES, resolveOrganizationTemplateMode } from '../server/message-templates'
 
 test('message templates substitute supported values and preserve ordinary text', () => {
   const result = renderMessageTemplate('Здравствуйте, {{ client_name }}! Запись: {{booking_date}} в {{booking_time}}.', {
@@ -26,4 +26,12 @@ test('default message pack covers all booking lifecycle and reminder channels', 
   assert.equal(DEFAULT_MESSAGE_TEMPLATES.length, 27)
   assert.ok(DEFAULT_MESSAGE_TEMPLATES.every((item) => item.enabled && item.language === 'ru'))
   assert.ok(DEFAULT_MESSAGE_TEMPLATES.every((item) => item.channel !== 'whatsapp'))
+})
+
+test('organization template mode defaults to system but preserves legacy custom templates', () => {
+  assert.equal(resolveOrganizationTemplateMode(undefined), 'system')
+  assert.equal(resolveOrganizationTemplateMode(undefined,true), 'organization')
+  assert.equal(resolveOrganizationTemplateMode('system',true), 'system')
+  assert.equal(resolveOrganizationTemplateMode('organization'), 'organization')
+  assert.equal(resolveOrganizationTemplateMode('invalid'), 'system')
 })
