@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
-import { checkSmsTrafficAccount, sendSmsTrafficMessage } from './smstraffic-api'
+import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
 
@@ -21,9 +21,13 @@ sql.exec(`
   CREATE TABLE IF NOT EXISTS smstraffic_outbox(
     id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, account_scope TEXT NOT NULL,
     recipient TEXT NOT NULL, provider_message_id TEXT, tracking_data TEXT NOT NULL,
-    status TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    status TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    message TEXT NOT NULL DEFAULT '', sender TEXT NOT NULL DEFAULT '', secret_snapshot TEXT NOT NULL DEFAULT '',
+    event_type TEXT NOT NULL DEFAULT 'test', event_key TEXT NOT NULL DEFAULT '', account_login TEXT NOT NULL DEFAULT '',
+    attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0
   );
-  CREATE INDEX IF NOT EXISTS smstraffic_outbox_status_idx ON smstraffic_outbox(status,created_at);
+  CREATE INDEX IF NOT EXISTS smstraffic_outbox_status_idx ON smstraffic_outbox(status,next_attempt,created_at);
+  CREATE UNIQUE INDEX IF NOT EXISTS smstraffic_outbox_event_key_idx ON smstraffic_outbox(account,event_key) WHERE event_key<>'';
 `)
 
 function platformSettings(): Settings {
@@ -48,6 +52,75 @@ function resolveAccount(account: number) {
 export function isSmsTrafficAvailable(account: number) {
   const own = organizationSettings(account)
   return own.mode === 'organization' ? !!own.secret : own.mode === 'platform' && hasOption(account, 'smstraffic') && resolveAccount(account).available
+}
+
+export function queueSmsTraffic(account: number, eventType: string, eventKey: string, recipient: string, message: string) {
+  try {
+    const resolved = resolveAccount(account)
+    if (!resolved.available || (resolved.scope === 'platform' && !hasOption(account, 'smstraffic'))) return false
+    const phone = recipient.replace(/\\D/g, '')
+    if (!/^\\d{11,14}$/.test(phone) || !message.trim() || !eventKey.trim()) return false
+    const now = Date.now()
+    const login = resolved.apiKey.split('/')[0]
+    const result = sql.prepare(`INSERT OR IGNORE INTO smstraffic_outbox(
+      account,account_scope,recipient,tracking_data,status,error,created_at,updated_at,
+      message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt
+    ) VALUES(?,?,?,?,'queued',NULL,?,?,?,?,?,?,?,?,0,?)`)
+      .run(account,resolved.scope,phone,randomUUID(),now,now,message.slice(0,4000),resolved.sender,encryptPlatformSecret(resolved.apiKey),eventType,eventKey,login,now)
+    return result.changes === 1
+  } catch { return false }
+}
+
+async function sendQueuedSmsTraffic() {
+  const row = sql.prepare("SELECT * FROM smstraffic_outbox WHERE status='queued' AND next_attempt<=? ORDER BY id LIMIT 1").get(Date.now()) as any
+  if (!row) return
+  const claimed = sql.prepare("UPDATE smstraffic_outbox SET status='sending',attempts=attempts+1,updated_at=? WHERE id=? AND status='queued'").run(Date.now(),row.id)
+  if (!claimed.changes) return
+  try {
+    const sent = await sendSmsTrafficMessage(decryptPlatformSecret(row.secret_snapshot), {
+      recipient: row.recipient, message: row.message, sender: row.sender, idempotencyKey: row.tracking_data,
+    })
+    sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status='accepted',error=NULL,updated_at=? WHERE id=? AND status='sending'")
+      .run(sent.providerMessageId,Date.now(),row.id)
+  } catch (error) {
+    const details = error as Error & { httpStatus?: number; retryAfter?: string | null }
+    if (details.httpStatus === 429) {
+      const seconds = Math.max(1,Math.min(3600,Number(details.retryAfter)||60))
+      sql.prepare("UPDATE smstraffic_outbox SET status='queued',next_attempt=?,error=?,updated_at=? WHERE id=? AND status='sending'")
+        .run(Date.now()+seconds*1000,(error instanceof Error?error.message:'Rate limited').slice(0,240),Date.now(),row.id)
+    } else {
+      sql.prepare("UPDATE smstraffic_outbox SET status='unknown',error=?,updated_at=? WHERE id=? AND status='sending'")
+        .run((error instanceof Error?error.message:'Неизвестная ошибка').slice(0,240),Date.now(),row.id)
+    }
+  }
+}
+
+async function pollSmsTrafficStatuses() {
+  const rows = sql.prepare("SELECT id,provider_message_id,tracking_data,secret_snapshot FROM smstraffic_outbox WHERE status='accepted' AND provider_message_id IS NOT NULL ORDER BY updated_at LIMIT 100").all() as any[]
+  const groups = new Map<string,any[]>()
+  for (const row of rows) { const list=groups.get(row.secret_snapshot)||[];list.push(row);groups.set(row.secret_snapshot,list) }
+  for (const [secret,items] of groups) {
+    try {
+      const result = await smsTrafficRequest(decryptPlatformSecret(secret),'/v2/statuses/list',{
+        method:'POST',body:{ids:items.map(item=>item.provider_message_id),extendedInfo:true},
+      })
+      const data = Array.isArray(result.data) ? result.data as any[] : []
+      for (const status of data) {
+        const row=items.find(item=>item.provider_message_id===String(status.smsId))
+        if (!row || typeof status.status!=='string') continue
+        const mapped=normalizeSmsTrafficStatus(status.status)
+        if (mapped==='unknown') continue
+        sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='accepted'")
+          .run(mapped==='pending'?'accepted':mapped,status.statusExtended?.description||null,Date.now(),row.id)
+      }
+    } catch { /* status polling is best-effort; the next cycle will retry */ }
+  }
+}
+
+function startSmsTrafficWorker() {
+  if (process.env.NODE_ENV === 'test') return
+  const timer=setInterval(()=>{ void sendQueuedSmsTraffic().then(()=>pollSmsTrafficStatuses()).catch(()=>{}) },5000)
+  timer.unref()
 }
 
 registerSmsProvider({
@@ -81,6 +154,19 @@ registerSmsProvider({
 })
 
 export function registerSmsTrafficRoutes(app: Express, audit: (event: string, detail?: string) => void) {
+  startSmsTrafficWorker()
+  app.post('/api/smstraffic/webhook', (req, res) => {
+    const payload = z.array(z.object({ login:z.string().max(120),sms_id:z.string().regex(/^\\d{1,40}$/),tracking_data:z.string().max(40),status:z.string().max(80),delivery_date:z.string().max(80).optional(),error_code:z.number().optional(),err_code:z.number().optional() }).passthrough()).max(50).safeParse(req.body)
+    if (!payload.success) { res.status(400).send('Invalid callback'); return }
+    const update = sql.prepare(\"UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND tracking_data=? AND account_login=? AND status IN ('accepted','sending')\")
+    for (const item of payload.data) {
+      const mapped=normalizeSmsTrafficStatus(item.status)
+      if (mapped==='unknown'||mapped==='pending') continue
+      const errorCode=item.error_code ?? item.err_code ?? 0
+      update.run(mapped,errorCode?('SMS Traffic callback error '+errorCode):null,Date.now(),item.sms_id,item.tracking_data,item.login.split(':')[0])
+    }
+    res.status(200).send('OK')
+  })
   app.get('/api/admin/smstraffic/settings', (_req, res) => {
     const value = platformSettings()
     res.json({ enabled: value.enabled, sender: value.sender, configured: !!value.secret, updatedAt: value.updatedAt })
@@ -100,6 +186,10 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
       .run(+parsed.data.enabled, parsed.data.sender, apiKey ? encryptPlatformSecret(apiKey) : '', now)
     audit(parsed.data.enabled ? 'Включён глобальный SMS Traffic' : 'Отключён глобальный SMS Traffic', 'Настройки сохранены; собственные аккаунты организаций не затронуты.')
     res.json({ ok: true, enabled: parsed.data.enabled, configured: !!apiKey, updatedAt: now })
+  })
+  app.get('/api/admin/smstraffic/summary', (_req,res) => {
+    const rows=sql.prepare(\"SELECT status,account_scope AS scope,COUNT(*) AS count FROM smstraffic_outbox WHERE created_at>=? GROUP BY status,account_scope\").all(Date.now()-30*24*60*60_000) as any[]
+    res.json({days:30,rows,total:rows.reduce((sum,row)=>sum+Number(row.count),0)})
   })
   app.get('/api/admin/smstraffic/account-info', async (_req, res) => {
     const value = platformSettings()
@@ -140,6 +230,11 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
       .run(account, parsed.data.mode, parsed.data.sender, parsed.data.mode === 'organization' && apiKey ? encryptPlatformSecret(apiKey) : '', now)
     audit('Изменены настройки SMS Traffic организации', 'Организация #' + account + '; режим: ' + parsed.data.mode)
     res.json({ ok: true, mode: parsed.data.mode, configured: parsed.data.mode === 'organization' && !!apiKey, updatedAt: now })
+  })
+  app.get('/api/private/smstraffic/history', (_req,res) => {
+    const account=Number(res.locals.id)
+    const rows=sql.prepare('SELECT id,recipient,provider_message_id,status,error,created_at AS createdAt,updated_at AS updatedAt,event_type AS eventType FROM smstraffic_outbox WHERE account=? ORDER BY id DESC LIMIT 100').all(account)
+    res.json({rows})
   })
   app.post('/api/private/smstraffic/test', async (req, res) => {
     const parsed = z.object({ phone: z.string().trim().min(8).max(22), message: z.string().trim().min(1).max(400) }).strict().safeParse(req.body)
