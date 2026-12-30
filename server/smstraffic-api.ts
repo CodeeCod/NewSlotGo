@@ -160,3 +160,10 @@ export function findUniqueSmsTrafficStatusMatch<T extends { provider_message_id?
 export function findUniqueSmsTrafficCallbackMatch<T>(items: T[]): T | null {
   return items.length === 1 ? items[0] : null
 }
+
+
+export function normalizeSmsTrafficDeliveryDate(value: unknown): number | null {
+  if (typeof value !== 'string' || !value.trim() || value.length > 80) return null
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) ? timestamp : null
+}
