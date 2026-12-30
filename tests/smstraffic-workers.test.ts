@@ -34,7 +34,7 @@ test('SMS Traffic workers send different outbox rows concurrently without duplic
     let fetchCalls = 0
     globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
       active++
-      fetchCalls++
+      const callId = ++fetchCalls
       maxActive = Math.max(maxActive, active)
       const body = JSON.parse(String(init?.body || '{}'))
       await new Promise(resolve => setTimeout(resolve, 30))
@@ -42,7 +42,7 @@ test('SMS Traffic workers send different outbox rows concurrently without duplic
       const destination = body.destinations?.[0]
       return new Response(JSON.stringify({
         success: true,
-        destinations: [{ phone: destination?.to, id: String(90000000000000000000n + BigInt(fetchCalls)) }],
+        destinations: [{ phone: destination?.to, id: String(90000000000000000000n + BigInt(callId)) }],
       }), { status: 200 })
     }) as typeof fetch
 
