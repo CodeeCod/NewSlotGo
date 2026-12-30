@@ -67,6 +67,13 @@ export function queueSmsTraffic(account: number, eventType: string, eventKey: st
     const requestHash = buildSmsTrafficRequestHash({
       eventType, recipient: phone, message, sender: resolved.sender, accountScope: resolved.scope,
     })
+    const legacy = sql.prepare('SELECT request_hash,recipient,message,sender,account_scope FROM smstraffic_outbox WHERE account=? AND event_key=? AND event_type=?').get(account,eventKey,eventType) as any
+    if (legacy) {
+      const legacyHash = legacy.request_hash || buildSmsTrafficRequestHash({
+        eventType, recipient: legacy.recipient, message: legacy.message, sender: legacy.sender, accountScope: legacy.account_scope,
+      })
+      return legacyHash === requestHash
+    }
     const now = Date.now()
     const login = resolved.apiKey.split('/')[0]
     const result = sql.prepare(`INSERT OR IGNORE INTO smstraffic_outbox(
@@ -197,7 +204,7 @@ registerSmsProvider({
       if (existingHash !== requestHash) {
         throw Object.assign(new Error('Ключ OTP уже использован для другого SMS-запроса.'), { httpStatus: 409 })
       }
-      if (existing.provider_message_id && existing.status === 'accepted') {
+      if (existing.provider_message_id && ['accepted','delivered'].includes(existing.status)) {
         return { providerId: 'smstraffic', providerMessageId: existing.provider_message_id, status: 'accepted' as const }
       }
       throw Object.assign(new Error('Результат предыдущей отправки OTP не подтверждён; повторная отправка запрещена.'), { httpStatus: 409 })
