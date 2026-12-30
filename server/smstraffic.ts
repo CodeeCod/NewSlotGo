@@ -154,7 +154,7 @@ registerSmsProvider({
       throw Object.assign(new Error('Результат предыдущей отправки SMS Traffic не подтверждён; повторная отправка запрещена.'), { httpStatus: 409 })
     }
     const inserted = sql.prepare("INSERT INTO smstraffic_outbox(account,account_scope,recipient,tracking_data,status,created_at,updated_at,message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt) VALUES(?,?,?,?,'sending',?,?,?,?,?,?,?,?,0,?)")
-      .run(account,resolved.scope,recipient,trackingData,now,now,message.slice(0,4000),resolved.sender,encryptPlatformSecret(resolved.apiKey),'otp',idempotencyKey,resolved.apiKey.split('/')[0],now)
+      .run(account,resolved.scope,recipient.replace(/\D/g,''),trackingData,now,now,message.slice(0,4000),resolved.sender,encryptPlatformSecret(resolved.apiKey),'otp',idempotencyKey,resolved.apiKey.split('/')[0],now)
     const rowId = Number(inserted.lastInsertRowid)
     try {
       const sent = await sendSmsTrafficMessage(resolved.apiKey, { recipient, message, sender: resolved.sender, idempotencyKey })
@@ -286,7 +286,7 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     const trackingData=randomUUID()
     const now=Date.now()
     const inserted=sql.prepare("INSERT INTO smstraffic_outbox(account,account_scope,recipient,tracking_data,status,created_at,updated_at,message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt) VALUES(?,?,?,?,'sending',?,?,?,?,?,?,?,?,0,?)")
-      .run(account,resolved.scope,parsed.data.phone,trackingData,now,now,parsed.data.message,resolved.sender,encryptPlatformSecret(resolved.apiKey),'test','test-'+trackingData,resolved.apiKey.split('/')[0],now)
+      .run(account,resolved.scope,parsed.data.phone.replace(/\D/g,''),trackingData,now,now,parsed.data.message,resolved.sender,encryptPlatformSecret(resolved.apiKey),'test','test-'+trackingData,resolved.apiKey.split('/')[0],now)
     try {
       const sent = await sendSmsTrafficMessage(resolved.apiKey, { recipient: parsed.data.phone, message: parsed.data.message, sender: resolved.sender, idempotencyKey: trackingData })
       sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status='accepted',updated_at=? WHERE id=? AND status='sending'").run(sent.providerMessageId,Date.now(),Number(inserted.lastInsertRowid))
