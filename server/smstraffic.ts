@@ -192,7 +192,7 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
       delivery_date:z.string().max(80).optional(), error_code:z.number().optional(), err_code:z.number().optional(),
     }).passthrough()).max(50).safeParse(req.body)
     if (!payload.success) { res.status(400).send('Invalid callback'); return }
-    const withTracking = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND tracking_data=? AND account_login=? AND recipient=? AND status IN ('accepted','sending')")
+    const withTracking = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND tracking_data=? AND account_login=? AND REPLACE(recipient,'+','')=? AND status IN ('accepted','sending')")
     const byMessageId = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND account_login=? AND recipient=? AND status IN ('accepted','sending')")
     for (const item of payload.data) {
       const mapped=normalizeSmsTrafficStatus(item.status)
