@@ -942,11 +942,12 @@ export function GreenSmsSettings({ token }: { token: string }) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const channelsAvailable = settings?.moduleEnabled !== false && mode !== 'disabled' && (mode === 'organization' ? !!settings?.tokenSaved : !!settings?.planAvailable && !!settings?.platformAvailable)
   async function load() {
     const [value, history, stats, costs, budget] = await Promise.all([request('private/greensms', token), request('private/greensms/messages', token), request('private/greensms/analytics?days=' + days, token), request('private/greensms/costs?days=' + days, token), request('private/greensms/cost-settings', token)])
     setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setCostSettings(budget); setBudgetInput(budget.monthlyLimitMinor === null ? '' : String(budget.monthlyLimitMinor / 100)); setBudgetCurrency(budget.currency || 'RUB'); setWarningPercent(budget.warningPercent || 80); setSettings(value); setMode(value.mode); setSender(value.sender || '')
     setEvents({ ...DEFAULT_EVENTS, ...(value.events || {}) })
-    if (value.planAvailable || value.mode === 'organization') setChannels(await request('private/greensms/channels', token))
+    if (value.channelsAvailable) setChannels(await request('private/greensms/channels', token))
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить настройки GreenSMS.')) }, [token, days])
   useEffect(() => {
@@ -1042,7 +1043,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
       <button className="primary" disabled={busy || (mode === 'platform' && (!settings.planAvailable || !settings.platformAvailable))}>{busy ? 'Сохранение…' : 'Сохранить настройки'}</button>
       <button type="button" className="border" disabled={busy || settings.moduleEnabled === false || mode === 'disabled' || (mode === 'platform' && (!settings.planAvailable || !settings.platformAvailable))} onClick={testBalance}>Проверить подключение и баланс</button>
     </form>
-    {(settings.planAvailable || mode === 'organization') && <section className="greenSmsChannels">
+    {channelsAvailable && <section className="greenSmsChannels">
       <h3>Каналы уведомлений</h3>
       <p>Выбранный канал используется для новых автоматических уведомлений. SlotGo не переключает плательщика или канал автоматически. При отсутствии обязательного согласия или шаблона сообщение не ставится в очередь.</p>
       <label>Основной канал<select value={channels.preferredChannel} onChange={e => setChannels((old: any) => ({ ...old, preferredChannel: e.target.value }))}>
@@ -1094,7 +1095,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
     </section>}
     <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy} disabled={settings.moduleEnabled === false}/>
 
-    {(settings.planAvailable || mode === 'organization') && <section className="greenSmsTest">
+    {channelsAvailable && <section className="greenSmsTest">
       <h3>Тестовая отправка Viber и WhatsApp</h3>
       <p>Отправка реальная и платная. Результат появится в общей истории и расходах GreenSMS. Получатель должен заранее дать согласие, зарегистрированное ниже для выбранного канала.</p>
       <label>Канал тестирования<select value={testChannel} onChange={e => setTestChannel(e.target.value as 'viber' | 'whatsapp')}>
