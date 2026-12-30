@@ -25,7 +25,7 @@ Owners can select GreenSMS or SMS Traffic as the active SMS provider, or inherit
 
 ## Delivery safety
 
-A per-recipient error in `destinations[]` is a failed submission even if the overall response has `success: true`. Explicit recipient rejection and definitive API 4xx responses are stored as `undelivered`; ambiguous send outcomes are stored as `unknown` and must not be blindly resubmitted. HTTP 429 is retried only by the durable notification worker after the provider's `Retry-After` delay. SMS Traffic's `restrictiveId` deduplicates requests for one hour.
+A per-recipient error in `destinations[]` is a failed submission even if the overall response has `success: true`. Explicit per-recipient rejection is stored as `undelivered`; definitive API 4xx failures are stored as `failed`. Ambiguous send outcomes are stored as `unknown` and must not be blindly resubmitted. HTTP 429 is retried only by the durable notification worker after the provider's `Retry-After` delay; a synchronous OTP submission records it as `failed`. SMS Traffic's `restrictiveId` deduplicates requests for one hour.
 
 ## Callback enablement
 
