@@ -12,6 +12,8 @@ import { getMessageTemplate, type MessageEvent } from './message-templates'
 import { getGreenSmsCallCostSummary, registerGreenSmsCallRoutes } from './greensms-call'
 import { registerSmsProvider } from './sms-provider'
 import { recordClientInteraction } from './client-interactions'
+import { getSmsProviderId } from './sms-provider-settings'
+import { queueSmsTraffic } from './smstraffic'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
@@ -379,6 +381,9 @@ export function queueGreenSms(
     if (!/^\d{11,14}$/.test(phone) || !message.trim()) return false
     const channelSettings = readChannelSettings(account)
     const channel = channelSettings.eventChannels[eventType] || channelSettings.preferredChannel
+    if (channel === 'sms' && getSmsProviderId(account) === 'smstraffic') {
+      return queueSmsTraffic(account,eventType,eventKey,phone,message)
+    }
     if (resolved.scope === 'platform') {
       const platformChannels = readPlatformChannels()
       if (channel === 'viber' && !platformChannels.viberEnabled) return false
