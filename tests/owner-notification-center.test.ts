@@ -24,5 +24,5 @@ test('global GreenSMS disable hides provider settings and provider template chan
   assert.match(source, /greenSmsEnabled=\{greenSmsEnabled\}/)
   const templates = readFileSync(new URL('../client/src/MessageTemplates.tsx', import.meta.url), 'utf8')
   assert.match(templates, /channels\.filter\(\(\[key\]\)=>!\['sms','viber','whatsapp'\]\.includes\(String\(key\)\)\)/)
-  assert.match(templates, /rows\.filter\(row=>!\['sms','viber','whatsapp'\]\.includes\(row\.channel\)\)/)
+  assert.match(templates, /activeRows\.filter\(row=>!\['sms','viber','whatsapp'\]\.includes\(row\.channel\)\)/)
 })
