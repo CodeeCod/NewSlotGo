@@ -108,12 +108,15 @@ function list(scope: 'system'|'organization', account: number) {
 }
 
 export type OrganizationTemplateMode = 'system' | 'organization'
-export function resolveOrganizationTemplateMode(value: unknown): OrganizationTemplateMode {
-  return value === 'organization' ? 'organization' : 'system'
+export function resolveOrganizationTemplateMode(value: unknown, hasLegacyTemplates = false): OrganizationTemplateMode {
+  if(value==='organization'||(value===undefined&&hasLegacyTemplates)) return 'organization'
+  return 'system'
 }
 export function getOrganizationTemplateMode(account: number): OrganizationTemplateMode {
   const row = sql.prepare('SELECT mode FROM message_template_preferences WHERE account=?').get(account) as {mode:unknown}|undefined
-  return resolveOrganizationTemplateMode(row?.mode)
+  if(row) return resolveOrganizationTemplateMode(row.mode)
+  const legacy = sql.prepare("SELECT 1 AS found FROM message_templates WHERE scope='organization' AND account=? LIMIT 1").get(account)
+  return resolveOrganizationTemplateMode(undefined,!!legacy)
 }
 function activateOrganizationTemplates(account: number) {
   const now = Date.now()
