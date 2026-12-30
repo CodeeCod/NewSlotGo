@@ -1,0 +1,121 @@
+import { useEffect, useState } from 'react'
+import { API_BASE } from './lib/queryClient'
+
+async function call(path: string, token: string, method = 'GET', body?: unknown) {
+  const response = await fetch(API_BASE + '/api/' + path, {
+    method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), 'X-Slot': token },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const raw = await response.text()
+  let value: any = {}
+  try { value = raw ? JSON.parse(raw) : {} } catch {}
+  if (!response.ok) throw new Error(typeof value.error === 'string' ? value.error : value.error?.message || value.message || raw || 'Не удалось выполнить запрос.')
+  return value
+}
+
+export function SmsTrafficAdminPanel({ token }: { token: string }) {
+  const [settings, setSettings] = useState<any>(null)
+  const [apiKey, setApiKey] = useState('')
+  const [sender, setSender] = useState('')
+  const [enabled, setEnabled] = useState(false)
+  const [balance, setBalance] = useState<any>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  async function load() {
+    const value = await call('admin/smstraffic/settings', token)
+    setSettings(value); setEnabled(!!value.enabled); setSender(value.sender || '')
+  }
+  useEffect(() => { load().catch(e => setError(e.message)) }, [token])
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setError(''); setNotice('')
+    try {
+      const value = await call('admin/smstraffic/settings', token, 'PUT', { enabled, sender, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) })
+      setSettings(value); setApiKey('')
+      setNotice('Настройки SMS Traffic сохранены. Собственные аккаунты организаций не затронуты.')
+    } catch (e: any) { setError(e.message || 'Не удалось сохранить настройки.') }
+    finally { setBusy(false) }
+  }
+  async function refreshBalance() {
+    setBusy(true); setError('')
+    try { setBalance(await call('admin/smstraffic/account-info', token)) }
+    catch (e: any) { setError(e.message || 'Не удалось получить баланс.') }
+    finally { setBusy(false) }
+  }
+  return <section className="settingsCard" data-testid="smstraffic-admin-panel">
+    <div className="settingsHeading"><div><h2>SMS Traffic · глобальный аккаунт</h2><p>Общий аккаунт SlotGo. Собственные аккаунты организаций работают независимо от глобального переключателя.</p></div></div>
+    {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+    <form onSubmit={save}>
+      <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/> Разрешить использование глобального SMS Traffic</label>
+      <label>API Key<input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={settings?.configured ? 'Ключ сохранён; оставьте пустым без изменений' : 'login/secret'} maxLength={200}/></label>
+      <label>Имя отправителя<input value={sender} onChange={e => setSender(e.target.value)} maxLength={11} placeholder="SlotGo"/></label>
+      <button className="primary" disabled={busy}>{busy ? 'Сохранение…' : 'Сохранить настройки'}</button>
+    </form>
+    <p>{settings?.configured ? 'API Key сохранён и зашифрован.' : 'API Key ещё не настроен.'}</p>
+    <button type="button" className="border" disabled={busy || !settings?.configured} onClick={refreshBalance}>Проверить баланс</button>
+    {balance && <p role="status">Баланс SMS Traffic: <strong>{balance.balance} {balance.currency}</strong> · проверено {new Date(balance.checkedAt || Date.now()).toLocaleString('ru-RU')}</p>}
+    <p className="muted">Тарифная опция «SMS через SMS Traffic» управляется в разделе «Тарифы и опции».</p>
+  </section>
+}
+
+export function SmsTrafficOwnerSettings({ token }: { token: string }) {
+  const [settings, setSettings] = useState<any>(null)
+  const [mode, setMode] = useState<'platform' | 'organization' | 'disabled'>('platform')
+  const [apiKey, setApiKey] = useState('')
+  const [sender, setSender] = useState('')
+  const [phone, setPhone] = useState('')
+  const [message, setMessage] = useState('Тестовое SMS от SlotGo')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  async function load() {
+    const value = await call('private/smstraffic/settings', token)
+    setSettings(value); setMode(value.mode); setSender(value.sender || '')
+  }
+  useEffect(() => { load().catch(e => setError(e.message)) }, [token])
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setError(''); setNotice('')
+    try {
+      const value = await call('private/smstraffic/settings', token, 'PUT', { mode, sender, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) })
+      setSettings((old: any) => ({ ...old, ...value, mode, sender, configured: value.configured || old?.configured }))
+      setApiKey('')
+      setNotice('Настройки SMS Traffic сохранены.')
+    } catch (e: any) { setError(e.message || 'Не удалось сохранить настройки.') }
+    finally { setBusy(false) }
+  }
+  async function test() {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const value = await call('private/smstraffic/test', token, 'POST', { phone, message })
+      setNotice('Тестовое SMS принято провайдером. ID: ' + value.providerMessageId + '. Фактическая доставка будет подтверждена отдельно.')
+    } catch (e: any) { setError(e.message || 'Не удалось отправить тестовое SMS.') }
+    finally { setBusy(false) }
+  }
+  return <article className="settingsCard" data-testid="smstraffic-owner-settings">
+    <div className="settingsHeading"><div><h2>SMS через SMS Traffic</h2><p>Можно использовать общий аккаунт SlotGo или подключить собственный аккаунт SMS Traffic.</p></div></div>
+    {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {settings && <form onSubmit={save}>
+      <label>Источник SMS
+        <select value={mode} onChange={e => setMode(e.target.value as any)}>
+          <option value="platform" disabled={!settings.platformEntitled}>Общий аккаунт SlotGo{settings.platformEntitled ? '' : ' — не входит в тариф'}</option>
+          <option value="organization">Мой аккаунт SMS Traffic</option>
+          <option value="disabled">Не использовать SMS Traffic</option>
+        </select>
+      </label>
+      {mode === 'organization' && <>
+        <label>API Key<input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={settings.configured ? 'Ключ сохранён; оставьте пустым без изменений' : 'login/secret'} maxLength={200}/></label>
+        <label>Имя отправителя<input value={sender} onChange={e => setSender(e.target.value)} maxLength={11} placeholder="SlotGo"/></label>
+        <p>{settings.configured ? 'Собственный API Key сохранён в зашифрованном виде.' : 'Для собственного аккаунта требуется API Key.'}</p>
+      </>}
+      <button className="primary" disabled={busy}>{busy ? 'Сохранение…' : 'Сохранить настройки SMS Traffic'}</button>
+    </form>}
+    {settings?.mode === 'platform' && !settings.platformAvailable && <p role="status">Общий аккаунт SMS Traffic недоступен или опция не включена в тариф. Собственный аккаунт можно подключить независимо.</p>}
+    {settings?.effectiveAvailable && <div className="greenSmsTest">
+      <h3>Тестовое SMS</h3>
+      <p>Отправка платная. Используется выбранный источник SMS Traffic.</p>
+      <label>Номер получателя<input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+7 999 000-00-00" maxLength={22}/></label>
+      <label>Текст сообщения<input value={message} onChange={e => setMessage(e.target.value)} maxLength={400}/></label>
+      <button type="button" className="border" disabled={busy || !phone.trim() || !message.trim()} onClick={test}>{busy ? 'Отправка…' : 'Отправить тестовое SMS'}</button>
+    </div>}
+  </article>
+}
