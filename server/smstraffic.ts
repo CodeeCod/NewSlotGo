@@ -156,7 +156,7 @@ registerSmsProvider({
     const now = Date.now()
     const trackingData = normalizeSmsTrafficIdempotencyKey(idempotencyKey)
     const legacyTrackingData = idempotencyKey.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)
-    const existing = sql.prepare('SELECT provider_message_id,status FROM smstraffic_outbox WHERE account=? AND tracking_data IN (?,?) LIMIT 1').get(account, trackingData, legacyTrackingData) as { provider_message_id: string | null; status: string } | undefined
+    const existing = sql.prepare('SELECT provider_message_id,status FROM smstraffic_outbox WHERE account=? AND tracking_data IN (?,?) ORDER BY CASE WHEN tracking_data=? THEN 0 ELSE 1 END LIMIT 1').get(account, trackingData, legacyTrackingData, trackingData) as { provider_message_id: string | null; status: string } | undefined
     if (existing) {
       if (existing.provider_message_id && existing.status !== 'unknown') return { providerId: 'smstraffic', providerMessageId: existing.provider_message_id, status: 'accepted' as const }
       throw Object.assign(new Error('Результат предыдущей отправки SMS Traffic не подтверждён; повторная отправка запрещена.'), { httpStatus: 409 })
