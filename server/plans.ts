@@ -22,7 +22,7 @@ const systemOptions = [
  {id:'telegram',name:'Telegram-бот SlotGo'},
  {id:'vk',name:'Уведомления через VK'},
  {id:'sms',name:'SMS через GreenSMS'},
- {id:'smstraffic',name:'SMS через SMS Traffic'},
+ {id:'smstraffic',name:'SMS через SMS Traffic',enabled:true},
  {id:'crm',name:'CRM и история клиентов',enabled:true}
 ]
 const missingOptions = systemOptions.filter(option=>!storedDocument.options.some(item=>item.id===option.id))
@@ -38,9 +38,12 @@ if(telegramOption&&telegramOption.enabled===undefined){telegramOption.enabled=tr
 // VK is globally controlled and additionally assigned to individual plans.
 const vkOption=storedDocument.options.find(item=>item.id==='vk')
 if(vkOption&&vkOption.enabled===undefined){vkOption.enabled=true;optionsMigrated=true}
-// SMS through GreenSMS is globally available by default and can be disabled by the superadmin.
-const smsOption=storedDocument.options.find(item=>item.id==='sms')
-if(smsOption&&smsOption.enabled===undefined){smsOption.enabled=true;optionsMigrated=true}
+// SMS through GreenSMS and the SMS Traffic shared account are globally available by default.
+// Their system options remain protected and are hidden from tariffs when the corresponding integration is disabled.
+for (const optionId of ['sms','smstraffic']) {
+ const option=storedDocument.options.find(item=>item.id===optionId)
+ if(option&&option.enabled===undefined){option.enabled=true;optionsMigrated=true}
+}
 if(optionsMigrated){
  storedDocument.revision++
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))
@@ -87,6 +90,15 @@ export function hasOption(account:number,option:string,c=pricing()):boolean{
 }
 export function isOptionGloballyEnabled(option:string,c=pricing()):boolean{
  return c.options.some(item=>item.id===option&&item.enabled!==false)
+}
+export function setOptionGloballyEnabled(option:string,enabled:boolean):Pricing{
+ return sql.transaction(()=>{
+  const current=pricing()
+  const target=current.options.find(item=>item.id===option)
+  if(!target)throw new Error('Системная опция «'+option+'» не найдена.')
+  if(target.enabled!==enabled){target.enabled=enabled;current.revision++;sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(current))}
+  return current
+ }).immediate()
 }
 export function activeEmployeeCount(account:number):number{
  const table=sql.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='members'").get()
@@ -136,6 +148,9 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
    if(old.plans.some(p=>!c.plans.some(q=>q.id===p.id)))return {status:400 as const,message:'Оставьте хотя бы один доступный тариф. Ненужные тарифы можно скрыть.'}
    const removedSystemOption=old.options.find(option=>protectedOptionIds.has(option.id)&&!c.options.some(next=>next.id===option.id))
    if(removedSystemOption)return {status:400 as const,message:'Системную опцию «'+removedSystemOption.name+'» удалить нельзя.'}
+   const trafficOption=old.options.find(option=>option.id==='smstraffic')
+   const submittedTrafficOption=c.options.find(option=>option.id==='smstraffic')
+   if(trafficOption&&submittedTrafficOption&&trafficOption.enabled!==submittedTrafficOption.enabled)return {status:400 as const,message:'Доступность общего аккаунта SMS Traffic управляется переключателем «Глобально включить общий аккаунт SMS Traffic» в разделе SMS Traffic.'}
    const organizations=sql.prepare("SELECT owners.id AS account,COALESCE(subscriptions.plan,'start') AS plan FROM owners LEFT JOIN subscriptions ON subscriptions.account=owners.id").all() as {account:number,plan:string}[]
    for(const organization of organizations){
     const target=c.plans.find(p=>p.id===organization.plan)
