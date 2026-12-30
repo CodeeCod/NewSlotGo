@@ -58,8 +58,8 @@ export function queueSmsTraffic(account: number, eventType: string, eventKey: st
   try {
     const resolved = resolveAccount(account)
     if (!resolved.available || (resolved.scope === 'platform' && !hasOption(account, 'smstraffic'))) return false
-    const phone = recipient.replace(/\\D/g, '')
-    if (!/^\\d{11,14}$/.test(phone) || !message.trim() || !eventKey.trim()) return false
+    const phone = recipient.replace(/\D/g, '')
+    if (!/^\d{11,14}$/.test(phone) || !message.trim() || !eventKey.trim()) return false
     const now = Date.now()
     const login = resolved.apiKey.split('/')[0]
     const result = sql.prepare(`INSERT OR IGNORE INTO smstraffic_outbox(
@@ -156,7 +156,7 @@ registerSmsProvider({
 export function registerSmsTrafficRoutes(app: Express, audit: (event: string, detail?: string) => void) {
   startSmsTrafficWorker()
   app.post('/api/smstraffic/webhook', (req, res) => {
-    const payload = z.array(z.object({ login:z.string().max(120),sms_id:z.string().regex(/^\\d{1,40}$/),tracking_data:z.string().max(40),status:z.string().max(80),delivery_date:z.string().max(80).optional(),error_code:z.number().optional(),err_code:z.number().optional() }).passthrough()).max(50).safeParse(req.body)
+    const payload = z.array(z.object({ login:z.string().max(120),sms_id:z.string().regex(/^\d{1,40}$/),tracking_data:z.string().max(40),status:z.string().max(80),delivery_date:z.string().max(80).optional(),error_code:z.number().optional(),err_code:z.number().optional() }).passthrough()).max(50).safeParse(req.body)
     if (!payload.success) { res.status(400).send('Invalid callback'); return }
     const update = sql.prepare(\"UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND tracking_data=? AND account_login=? AND status IN ('accepted','sending')\")
     for (const item of payload.data) {
