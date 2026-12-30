@@ -24,16 +24,20 @@ test('SMS Traffic documentation describes the current Superadmin and owner setti
   assert.match(routes, /\/api\/private\/smstraffic\/test/)
 })
 
-test('SMS Traffic callback setup is documented and matches the runtime secret contract', () => {
+test('SMS Traffic callback setup is documented and uses the encrypted admin setting', () => {
   const docs = read('docs/SMSTRAFFIC.md')
   const env = read('.env.example')
+  const admin = read('client/src/SmsTrafficSettings.tsx')
   const routes = read('server/smstraffic.ts')
 
-  assert.match(docs, /SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET/)
+  assert.match(docs, /секрет callback не задаётся в `\.env`/i)
   assert.match(docs, /не короче 32 символов/)
   assert.match(docs, /X-SMSTRAFFIC-SECRET/)
-  assert.match(env, /SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET=/)
-  assert.match(routes, /process\.env\.SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET/)
+  assert.doesNotMatch(env, /SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET/)
+  assert.doesNotMatch(routes, /process\.env\.SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET/)
+  assert.match(routes, /callback_secret/)
+  assert.match(routes, /encryptPlatformSecret\(parsed\.data\.callbackSecret\)/)
+  assert.match(admin, /Сохранить секрет callback/)
   assert.match(routes, /res\.status\(503\)/)
   assert.match(routes, /res\.status\(401\)/)
 })
