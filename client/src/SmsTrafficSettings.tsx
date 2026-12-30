@@ -72,12 +72,13 @@ export function SmsTrafficOwnerSettings({ token }: { token: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [history, setHistory] = useState<any[]>([])
   async function load() {
-    const [value, provider] = await Promise.all([call('private/smstraffic/settings', token), call('private/sms/provider', token)])
-    setSettings(value); setMode(value.mode); setSender(value.sender || ''); setProviderId(provider.override || 'platform')
+    const [value, provider, rows] = await Promise.all([call('private/smstraffic/settings', token), call('private/sms/provider', token), call('private/smstraffic/history', token)])
+    setSettings(value); setMode(value.mode); setSender(value.sender || ''); setProviderId(provider.override || 'platform'); setHistory(rows.rows || [])
   }
   useEffect(() => { load().catch(e => setError(e.message)) }, [token])
-  async function save(e: React.FormEvent) {
+  async function save(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError(''); setNotice('')
     try {
       const value = await call('private/smstraffic/settings', token, 'PUT', { mode, sender, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) })
