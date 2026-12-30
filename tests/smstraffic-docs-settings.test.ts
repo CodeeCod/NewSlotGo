@@ -42,7 +42,7 @@ test('SMS Traffic docs distinguish platform tariff entitlement from organization
   const docs = read('docs/SMSTRAFFIC.md')
   const routes = read('server/smstraffic.ts')
 
-  assert.match(docs, /тарифной опции/)
+  assert.match(docs, /системной опции/)
   assert.match(docs, /не зависит от переключателя общего аккаунта/)
   assert.match(docs, /глобальным выключателем модуля/)
   assert.match(routes, /hasOption\(account, 'smstraffic'\)/)
