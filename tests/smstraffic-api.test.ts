@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey, normalizeSmsTrafficDeliveryDate } from '../server/smstraffic-api'
+import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey, normalizeSmsTrafficDeliveryDate, calculateSmsTrafficSegments } from '../server/smstraffic-api'
 
 test('SMS Traffic account reads balance from v2/account', async () => {
   const originalFetch = globalThis.fetch
@@ -225,4 +225,52 @@ test('SMS Traffic surfaces backup-node 5xx as a retryable upstream failure', asy
   await assert.rejects(smsTrafficRequest('123/token', '/v2/account', { fetchImpl }), (error: any) =>
     error.httpStatus === 503 && error.node === 'https://api2.smstraffic.ru')
   assert.equal(calls, 2)
+})
+
+test('SMS Traffic GSM-7 uses 160 septets for one part and 153 for concatenated parts', () => {
+  assert.deepEqual(calculateSmsTrafficSegments('A'.repeat(160)), {
+    encoding: 'GSM-7', units: 160, parts: 1, singlePartLimit: 160, multipartPartLimit: 153,
+  })
+  assert.equal(calculateSmsTrafficSegments('A'.repeat(161)).parts, 2)
+  assert.equal(calculateSmsTrafficSegments('A'.repeat(306)).parts, 2)
+  assert.equal(calculateSmsTrafficSegments('A'.repeat(307)).parts, 3)
+})
+
+test('SMS Traffic GSM-7 extension-table characters consume two septets each', () => {
+  assert.deepEqual(calculateSmsTrafficSegments('^'.repeat(80)), {
+    encoding: 'GSM-7', units: 160, parts: 1, singlePartLimit: 160, multipartPartLimit: 153,
+  })
+  assert.equal(calculateSmsTrafficSegments('^'.repeat(81)).units, 162)
+  assert.equal(calculateSmsTrafficSegments('^'.repeat(81)).parts, 2)
+  assert.equal(calculateSmsTrafficSegments('A'.repeat(152) + '^' + 'A'.repeat(152)).parts, 3)
+})
+
+test('SMS Traffic Cyrillic and other non-GSM characters use UCS-2 limits', () => {
+  assert.deepEqual(calculateSmsTrafficSegments('Я'.repeat(70)), {
+    encoding: 'UCS-2', units: 70, parts: 1, singlePartLimit: 70, multipartPartLimit: 67,
+  })
+  assert.equal(calculateSmsTrafficSegments('Я'.repeat(71)).parts, 2)
+  assert.equal(calculateSmsTrafficSegments('Я'.repeat(134)).parts, 2)
+  assert.equal(calculateSmsTrafficSegments('Я'.repeat(135)).parts, 3)
+})
+
+test('SMS Traffic UCS-2 counts UTF-16 surrogate pairs without splitting a character', () => {
+  assert.deepEqual(calculateSmsTrafficSegments('😀'.repeat(35)), {
+    encoding: 'UCS-2', units: 70, parts: 1, singlePartLimit: 70, multipartPartLimit: 67,
+  })
+  assert.equal(calculateSmsTrafficSegments('😀'.repeat(36)).parts, 2)
+  assert.equal(calculateSmsTrafficSegments('Я'.repeat(66) + '😀'.repeat(3)).parts, 2)
+})
+
+test('SMS Traffic send rejects messages exceeding ten encoded parts before making a request', async () => {
+  let calls = 0
+  const fetchImpl = (async () => {
+    calls++
+    return new Response(JSON.stringify({ success: true, destinations: [{ phone: 78000000001, id: '123456789' }] }), { status: 200 })
+  }) as typeof fetch
+  await assert.rejects(
+    sendSmsTrafficMessage('123/token', { recipient: '+78000000001', message: 'Я'.repeat(671), idempotencyKey: 'segment-limit-001', fetchImpl }),
+    (error: any) => error.httpStatus === 400 && error.segmentation.parts === 11,
+  )
+  assert.equal(calls, 0)
 })

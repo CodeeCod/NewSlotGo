@@ -144,6 +144,51 @@ export function buildSmsTrafficRequestHash(input: {
   ])).digest('hex')
 }
 
+export type SmsTrafficEncoding = 'GSM-7' | 'UCS-2'
+export type SmsTrafficSegmentation = {
+  encoding: SmsTrafficEncoding
+  units: number
+  parts: number
+  singlePartLimit: number
+  multipartPartLimit: number
+}
+
+// GSM 03.38 default alphabet. Characters in the extension table consume
+// two septets (ESC + character); all other Unicode text uses UCS-2/UTF-16 units.
+const GSM7_BASIC = new Set(Array.from(
+  "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà",
+))
+const GSM7_EXTENSION = new Set(Array.from("\f^{}\\[~]|€"))
+
+export function calculateSmsTrafficSegments(message: string): SmsTrafficSegmentation {
+  const characters = Array.from(message)
+  const isGsm7 = characters.every(character => GSM7_BASIC.has(character) || GSM7_EXTENSION.has(character))
+  const encoding: SmsTrafficEncoding = isGsm7 ? 'GSM-7' : 'UCS-2'
+  const unitsPerCharacter = isGsm7
+    ? characters.map(character => GSM7_EXTENSION.has(character) ? 2 : 1)
+    : characters.map(character => character.length)
+  const units = unitsPerCharacter.reduce((total, value) => total + value, 0)
+  const singlePartLimit = isGsm7 ? 160 : 70
+  const multipartPartLimit = isGsm7 ? 153 : 67
+
+  if (units <= singlePartLimit) {
+    return { encoding, units, parts: 1, singlePartLimit, multipartPartLimit }
+  }
+
+  // Pack whole characters into concatenated segments. This matters for GSM-7
+  // extension pairs and UTF-16 surrogate pairs near a segment boundary.
+  let parts = 1
+  let usedInPart = 0
+  for (const characterUnits of unitsPerCharacter) {
+    if (usedInPart + characterUnits > multipartPartLimit) {
+      parts++
+      usedInPart = 0
+    }
+    usedInPart += characterUnits
+  }
+  return { encoding, units, parts, singlePartLimit, multipartPartLimit }
+}
+
 export function normalizeSmsTrafficIdempotencyKey(value: string): string {
   if (/^[A-Za-z0-9_-]{8,36}$/.test(value)) return value
   return createHash('sha256').update(value).digest('hex').slice(0, 36)
@@ -154,7 +199,13 @@ export async function sendSmsTrafficMessage(apiKey: string, input: {
 }) {
   const phone = input.recipient.replace(/^\+/, '')
   if (!/^\d{8,15}$/.test(phone)) throw new Error('Номер получателя SMS Traffic должен содержать 8–15 цифр без знака +.')
-  if (!input.message.trim() || input.message.length > 1000) throw new Error('Некорректный текст SMS.')
+  if (!input.message.trim()) throw new Error('Некорректный текст SMS.')
+  const segmentation = calculateSmsTrafficSegments(input.message)
+  if (segmentation.parts > 10) {
+    throw Object.assign(new Error(`SMS Traffic: сообщение занимает ${segmentation.parts} частей ${segmentation.encoding}; максимально допустимо 10.`), {
+      httpStatus: 400, segmentation,
+    })
+  }
   if (!input.idempotencyKey || input.idempotencyKey.length > 128) throw new Error('Некорректный ключ идемпотентности SMS Traffic.')
   const restrictiveId = normalizeSmsTrafficIdempotencyKey(input.idempotencyKey)
   const result = await smsTrafficRequest(apiKey, '/v2/send', {

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
-import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey, normalizeSmsTrafficDeliveryDate, buildSmsTrafficEventKey, buildSmsTrafficRequestHash } from './smstraffic-api'
+import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey, normalizeSmsTrafficDeliveryDate, buildSmsTrafficEventKey, buildSmsTrafficRequestHash, calculateSmsTrafficSegments } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
 
@@ -64,7 +64,7 @@ export function queueSmsTraffic(account: number, eventType: string, eventKey: st
     const resolved = resolveAccount(account)
     if (!resolved.available || (resolved.scope === 'platform' && !hasOption(account, 'smstraffic'))) return false
     const phone = recipient.replace(/\D/g, '')
-    if (!/^\d{8,15}$/.test(phone) || !message.trim() || message.length > 1000) return false
+    if (!/^\d{8,15}$/.test(phone) || !message.trim() || calculateSmsTrafficSegments(message).parts > 10) return false
     const namespacedEventKey = buildSmsTrafficEventKey(eventType, eventKey)
     const requestHash = buildSmsTrafficRequestHash({
       eventType, recipient: phone, message, sender: resolved.sender, accountScope: resolved.scope,
