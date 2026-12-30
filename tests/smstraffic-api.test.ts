@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest } from '../server/smstraffic-api'
+import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff } from '../server/smstraffic-api'
 
 test('SMS Traffic account reads balance from v2/account', async () => {
   const originalFetch = globalThis.fetch
@@ -92,4 +92,21 @@ test('SMS Traffic webhook secret requires a configured 32-character secret and c
   assert.equal(verifySmsTrafficWebhookSecret(secret, secret), true)
   assert.equal(verifySmsTrafficWebhookSecret(secret, 'b'.repeat(64)), false)
   assert.equal(verifySmsTrafficWebhookSecret(secret, secret.slice(1)), false)
+})
+
+
+test('SMS Traffic Retry-After supports both delta seconds and HTTP dates with bounded delays', () => {
+  const now = Date.parse('2026-12-30T10:00:00.000Z')
+  assert.equal(smsTrafficRetryDelayMs('30', now), 30_000)
+  assert.equal(smsTrafficRetryDelayMs('Wed, 30 Dec 2026 10:00:45 GMT', now), 45_000)
+  assert.equal(smsTrafficRetryDelayMs('0', now), 1_000)
+  assert.equal(smsTrafficRetryDelayMs('99999', now), 3_600_000)
+  assert.equal(smsTrafficRetryDelayMs('invalid', now), 60_000)
+})
+
+test('SMS Traffic stale sending lease expires into reconciliation window, not automatic resend', () => {
+  const now = Date.parse('2026-12-30T10:00:00.000Z')
+  assert.equal(smsTrafficStaleSendCutoff(now), now - 120_000)
+  assert.equal(smsTrafficStaleSendCutoff(now, 300_000), now - 300_000)
+  assert.equal(smsTrafficStaleSendCutoff(now, 1_000), now - 30_000)
 })
