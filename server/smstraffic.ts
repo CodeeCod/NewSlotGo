@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
-import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId } from './smstraffic-api'
+import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
 
@@ -213,8 +213,9 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
       const matches = (item.tracking_data
         ? findWithTracking.all(smsId,item.tracking_data,item.login,phone)
         : findByMessageId.all(smsId,item.login,phone)) as {id:number}[]
-      if (matches.length !== 1) continue
-      updateCallbackStatus.run(mapped,errorCode?('SMS Traffic callback error '+errorCode):null,Date.now(),matches[0].id)
+      const match=findUniqueSmsTrafficCallbackMatch(matches)
+      if (!match) continue
+      updateCallbackStatus.run(mapped,errorCode?('SMS Traffic callback error '+errorCode):null,Date.now(),match.id)
     }
     res.status(200).send('OK')
   })
