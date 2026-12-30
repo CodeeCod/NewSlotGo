@@ -2,8 +2,6 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 const API_NODES = ['https://api.smstraffic.ru', 'https://api2.smstraffic.ru'] as const
 
 export type SmsTrafficResult = Record<string, unknown>
-export type SmsTrafficRequestOptions = { method?: 'GET' | 'POST'; body?: unknown; fetchImpl?: typeof fetch }
-
 function safeError(value: unknown) {
   if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>
