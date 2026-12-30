@@ -1,0 +1,47 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const read = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
+
+test('SMS Traffic documentation describes the current Superadmin and owner settings', () => {
+  const docs = read('docs/SMSTRAFFIC.md')
+  const admin = read('client/src/SmsTrafficSettings.tsx')
+  const routes = read('server/smstraffic.ts')
+
+  assert.match(docs, /Superadmin → SMS Traffic/)
+  assert.match(docs, /Кабинет владельца → Уведомления → SMS через SMS Traffic/)
+  assert.match(docs, /Тарифы и опции/)
+  assert.match(docs, /последние 100 операций/)
+  assert.match(admin, /Глобальный аккаунт SlotGo/)
+  assert.match(admin, /Основной SMS-провайдер/)
+  assert.match(admin, /Тестовое SMS/)
+  assert.match(routes, /\/api\/admin\/smstraffic\/settings/)
+  assert.match(routes, /\/api\/private\/smstraffic\/settings/)
+  assert.match(routes, /\/api\/private\/smstraffic\/history/)
+  assert.match(routes, /\/api\/private\/smstraffic\/test/)
+})
+
+test('SMS Traffic callback setup is documented and matches the runtime secret contract', () => {
+  const docs = read('docs/SMSTRAFFIC.md')
+  const env = read('.env.example')
+  const routes = read('server/smstraffic.ts')
+
+  assert.match(docs, /SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET/)
+  assert.match(docs, /не короче 32 символов/)
+  assert.match(docs, /X-SMSTRAFFIC-SECRET/)
+  assert.match(env, /SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET=/)
+  assert.match(routes, /process\.env\.SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET/)
+  assert.match(routes, /res\.status\(503\)/)
+  assert.match(routes, /res\.status\(401\)/)
+})
+
+test('SMS Traffic docs distinguish platform tariff entitlement from organization-owned accounts', () => {
+  const docs = read('docs/SMSTRAFFIC.md')
+  const routes = read('server/smstraffic.ts')
+
+  assert.match(docs, /тарифной опции/)
+  assert.match(docs, /не зависит от глобального переключателя/)
+  assert.match(routes, /hasOption\(account, 'smstraffic'\)/)
+  assert.match(routes, /Собственный аккаунт организации не зависит/)
+})
