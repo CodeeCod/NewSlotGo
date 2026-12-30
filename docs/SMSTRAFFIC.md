@@ -15,9 +15,13 @@ API keys are encrypted with the existing AES-256-GCM secret storage. API credent
 - `GET /v2/account` — account balance.
 - `POST /v2/send` — send one SMS with `restrictiveId` and `trackingData`.
 - `POST /v2/statuses/list` — delivery status polling (subsequent worker stage).
-- Automatic status callback is available after SMS Traffic enables it for the account.
+- Automatic JSON status callback is available after SMS Traffic enables it for the account. SlotGo receives it at `/api/smstraffic/webhook`; callback rows are matched to the stored provider message ID, account login and, when present, trackingData. The callback accepts both `error_code` and `err_code` because the provider documentation uses both spellings.
 
 The primary and backup HTTP nodes are `api.smstraffic.ru` and `api2.smstraffic.ru`. Failover is limited to network errors and transient server errors. HTTP 4xx responses, including 429, are not retried automatically. A 429 response preserves the provider's Retry-After hint.
+
+## Notification routing
+
+Owners can select GreenSMS or SMS Traffic as the active SMS provider, or inherit the platform-wide provider selection. Booking-created, booking-changed, cancellation and reminder notifications continue to use the existing SlotGo message templates. SMS Traffic notifications are queued separately from GreenSMS so disabling one provider does not disable the other. The SMS Traffic worker sends queued messages, stores provider IDs and polls delivery statuses; the callback can update them earlier. Polling is throttled and respects the provider rate limit response.
 
 ## Delivery safety
 
