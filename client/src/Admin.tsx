@@ -1,6 +1,6 @@
 import {useState,useEffect} from 'react'
 declare const __SLOTGO_BUILD_VERSION__: string
-import {ArrowLeft,Building2,Users,Tags,Mail,History,LogOut,ShieldCheck,ChevronRight,RefreshCw,X,Send,Plug,Search,Bell,Activity,Smartphone,FileText,Bot,CreditCard} from 'lucide-react'
+import {ArrowLeft,Building2,Users,Tags,Mail,History,LogOut,ShieldCheck,ChevronRight,RefreshCw,X,Send,Plug,Search,Bell,Activity,Smartphone,FileText,Bot,CreditCard,MessageSquare} from 'lucide-react'
 import {request} from './Owner'
 import {Services} from './Services'
 import {profiles} from "@shared/model"
@@ -12,11 +12,12 @@ import {Layers,Crown} from 'lucide-react'
 import {CeoPanel} from './Ceo'
 import {Rates} from './Rates'
 import type {Pricing} from '@shared/plans'
-const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram','Haskimail API','GreenSMS','Шаблоны сообщений','MAX','Диагностика','Платежи · YooKassa']
-const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send,Plug,Smartphone,FileText,Bot,Activity,CreditCard]
+const tabs=['Организации','Пользователи','Услуги','Почта SMTP','Журнал','Тарифы и опции','CEO','Push-уведомления','Telegram','Haskimail API','GreenSMS','SMS Traffic','Шаблоны сообщений','MAX','Диагностика','Платежи · YooKassa']
+const icons=[Building2,Users,Tags,Mail,History,Layers,Crown,Bell,Send,Plug,Smartphone,MessageSquare,FileText,Bot,Activity,CreditCard]
 import {Brand} from './Site'
 import {DiagnosticsPanel} from './Diagnostics'
 import {GreenSmsAdminPanel} from './GreenSmsSettings'
+import {SmsTrafficAdminPanel} from './SmsTrafficSettings'
 import {MessageTemplatesAdmin} from './MessageTemplates'
 import {MaxAdminSettings} from './MaxAdminSettings'
 import {YooKassaAdminPanel} from './YooKassaAdmin'
@@ -100,9 +101,9 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  {tab===7&&<PushAdminPanel token={token}/>}
  {tab===8&&<TelegramAdminPanel token={token}/>}
  {tab===9&&<HaskimailAdminPanel token={token}/>}
- {tab===10&&<GreenSmsAdminPanel token={token}/>}
-  {tab===11&&<MessageTemplatesAdmin token={token}/>}
- {tab===12&&<MaxAdminSettings token={token}/>}{tab===13&&<DiagnosticsPanel token={token}/>}{tab===14&&<YooKassaAdminPanel token={token}/>}
+ {tab===10&&<GreenSmsAdminPanel token={token}/>}{tab===11&&<SmsTrafficAdminPanel token={token}/>}
+  {tab===12&&<MessageTemplatesAdmin token={token}/>}
+ {tab===13&&<MaxAdminSettings token={token}/>}{tab===14&&<DiagnosticsPanel token={token}/>}{tab===15&&<YooKassaAdminPanel token={token}/>}
  {tab===4&&<div className="registry log">{data.log.map(l=><div key={l.id}><small>{new Date(l.stamp).toLocaleString('ru',{timeZone:'Europe/Moscow'})} МСК</small><b>{l.event}</b><span>{l.detail}</span></div>)}</div>}
  </main></div>
  {modal&&o&&<div className="veil"><article role="dialog"><div className="row"><h2>{modal}</h2><button aria-label="Закрыть" onClick={()=>M('')}><X/></button></div><p>{o.company} · № {o.id}</p>

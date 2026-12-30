@@ -12,6 +12,8 @@ import { getMessageTemplate, type MessageEvent } from './message-templates'
 import { getGreenSmsCallCostSummary, registerGreenSmsCallRoutes } from './greensms-call'
 import { registerSmsProvider } from './sms-provider'
 import { recordClientInteraction } from './client-interactions'
+import { getSmsProviderId } from './sms-provider-settings'
+import { queueSmsTraffic } from './smstraffic'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
@@ -372,13 +374,19 @@ export function queueGreenSms(
   templateValues: Record<string,string|number|null|undefined> = {},
 ) {
   try {
-    if (!isGreenSmsModuleEnabled() || !eventEnabled(account, eventType)) return false
-    const resolved = resolveGreenSmsAccount(account)
-    if (!resolved.available || (resolved.scope === 'platform' && !hasOption(account, 'sms'))) return false
+    if (!eventEnabled(account, eventType)) return false
     const phone = recipient.replace(/\D/g, '')
     if (!/^\d{11,14}$/.test(phone) || !message.trim()) return false
     const channelSettings = readChannelSettings(account)
     const channel = channelSettings.eventChannels[eventType] || channelSettings.preferredChannel
+    if (channel === 'sms' && getSmsProviderId(account) === 'smstraffic') {
+      const templateEvent: MessageEvent = eventType === 'created' ? 'booking_created' : eventType === 'changed' ? 'booking_changed' : eventType === 'cancelled' ? 'booking_cancelled' : eventType === 'reminder24h' ? 'reminder_24h' : 'reminder_2h'
+      const selectedTemplate = getMessageTemplate(account,templateEvent,'sms',templateValues)
+      return queueSmsTraffic(account,eventType,eventKey,phone,selectedTemplate?.body || message)
+    }
+    if (!isGreenSmsModuleEnabled()) return false
+    const resolved = resolveGreenSmsAccount(account)
+    if (!resolved.available || (resolved.scope === 'platform' && !hasOption(account, 'sms'))) return false
     if (resolved.scope === 'platform') {
       const platformChannels = readPlatformChannels()
       if (channel === 'viber' && !platformChannels.viberEnabled) return false
