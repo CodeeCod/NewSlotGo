@@ -1076,7 +1076,15 @@ export function registerGreenSmsRoutes(app: Express, audit: Audit) {
     const account = Number(res.locals.id)
     if (!hasOption(account, 'sms')) { sendApiErrorResponse(res,403,{ error: 'GreenSMS не входит в ваш тариф.' }); return }
     const resolved = resolveGreenSmsAccount(account)
-    if (!resolved.available) { sendApiErrorResponse(res,409,{ error: 'Выбранный аккаунт GreenSMS недоступен.' }); return }
+    if (!resolved.available) {
+      const messages: Record<typeof resolved.reason, string> = {
+        disabled: 'Использование GreenSMS отключено в настройках организации.',
+        organization_not_configured: 'Собственный аккаунт GreenSMS ещё не настроен. Укажите API Token или выберите общий аккаунт SlotGo.',
+        platform_unavailable: 'Общий аккаунт GreenSMS SlotGo пока не настроен или временно отключён.',
+      }
+      res.json({ available: false, reason: resolved.reason, message: messages[resolved.reason] })
+      return
+    }
     try {
       const overview = await getGreenSmsAccountOverview(resolved.token)
       const balance = overview.balance?.ok ? overview.balance.data : null
