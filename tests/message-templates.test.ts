@@ -27,3 +27,11 @@ test('default message pack covers all booking lifecycle and reminder channels', 
   assert.ok(DEFAULT_MESSAGE_TEMPLATES.every((item) => item.enabled && item.language === 'ru'))
   assert.ok(DEFAULT_MESSAGE_TEMPLATES.every((item) => item.channel !== 'whatsapp'))
 })
+
+test('organization template mode defaults to system and accepts only supported modes', async () => {
+  const { resolveOrganizationTemplateMode } = await import('../server/message-templates')
+  assert.equal(resolveOrganizationTemplateMode(undefined), 'system')
+  assert.equal(resolveOrganizationTemplateMode('system'), 'system')
+  assert.equal(resolveOrganizationTemplateMode('organization'), 'organization')
+  assert.equal(resolveOrganizationTemplateMode('invalid'), 'system')
+})

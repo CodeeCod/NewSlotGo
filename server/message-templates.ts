@@ -32,6 +32,14 @@ sql.exec(`
   CREATE INDEX IF NOT EXISTS message_template_versions_lookup ON message_template_versions(scope,account,template_id,id DESC);
 `)
 
+sql.exec(`
+  CREATE TABLE IF NOT EXISTS message_template_preferences (
+    account INTEGER PRIMARY KEY,
+    mode TEXT NOT NULL DEFAULT 'system' CHECK(mode IN ('system','organization')),
+    updated_at INTEGER NOT NULL
+  );
+`)
+
 
 export type DefaultMessageTemplate = {
   event: MessageEvent; channel: MessageChannel; language: 'ru'; name: string; subject: string; body: string; enabled: true
@@ -98,6 +106,32 @@ function list(scope: 'system'|'organization', account: number) {
   return sql.prepare(`SELECT id,event,channel,language,name,subject,body,enabled,updated_at AS updatedAt
     FROM message_templates WHERE scope=? AND account=? ORDER BY event,channel,language`).all(scope,account)
 }
+
+export type OrganizationTemplateMode = 'system' | 'organization'
+export function resolveOrganizationTemplateMode(value: unknown): OrganizationTemplateMode {
+  return value === 'organization' ? 'organization' : 'system'
+}
+export function getOrganizationTemplateMode(account: number): OrganizationTemplateMode {
+  const row = sql.prepare('SELECT mode FROM message_template_preferences WHERE account=?').get(account) as {mode:unknown}|undefined
+  return resolveOrganizationTemplateMode(row?.mode)
+}
+function activateOrganizationTemplates(account: number) {
+  const now = Date.now()
+  sql.transaction(() => {
+    sql.prepare(`INSERT OR IGNORE INTO message_templates
+      (scope,account,event,channel,language,name,subject,body,enabled,updated_at,updated_by)
+      SELECT 'organization',?,event,channel,language,name,subject,body,enabled,?,'organization-default-pack'
+      FROM message_templates WHERE scope='system' AND account=0`).run(account,now)
+    sql.prepare(`INSERT INTO message_template_preferences(account,mode,updated_at) VALUES(?,'organization',?)
+      ON CONFLICT(account) DO UPDATE SET mode='organization',updated_at=excluded.updated_at`).run(account,now)
+  })()
+}
+function setOrganizationTemplateMode(account: number, mode: OrganizationTemplateMode) {
+  const now=Date.now()
+  if(mode==='organization') { activateOrganizationTemplates(account); return }
+  sql.prepare(`INSERT INTO message_template_preferences(account,mode,updated_at) VALUES(?,'system',?)
+    ON CONFLICT(account) DO UPDATE SET mode='system',updated_at=excluded.updated_at`).run(account,now)
+}
 function save(scope: 'system'|'organization', account: number, input: unknown, actor: string) {
   const parsed = schema.safeParse(input)
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message || 'Проверьте шаблон сообщения.')
@@ -158,7 +192,15 @@ export function adminMessageTemplateRoutes(app: Express, audit: (event:string,de
 export function ownerMessageTemplateRoutes(app: Express, audit: (event:string,detail?:string)=>void) {
   app.get('/api/private/message-templates', (_req,res) => {
     const account=Number(res.locals.id)
-    res.json({rows:list('organization',account),systemRows:list('system',0)})
+    res.json({rows:list('organization',account),systemRows:list('system',0),mode:getOrganizationTemplateMode(account)})
+  })
+  app.post('/api/private/message-templates/mode', (req,res) => {
+    const account=Number(res.locals.id)
+    const mode=req.body?.mode
+    if(mode!=='system'&&mode!=='organization'){sendApiErrorResponse(res,400,{error:'Выберите системные или собственные шаблоны.'});return}
+    setOrganizationTemplateMode(account,mode)
+    audit('Изменён режим шаблонов сообщений','Организация № '+account+' · '+mode)
+    res.json({ok:true,mode,rows:list('organization',account)})
   })
   app.post('/api/private/message-templates', (req,res) => {
     const account=Number(res.locals.id)
@@ -188,9 +230,9 @@ export function getSystemMessageTemplate(event: MessageEvent, channel: MessageCh
 }
 
 export function getMessageTemplate(account: number, event: MessageEvent, channel: MessageChannel, values: Record<string,string|number|null|undefined>) {
+  if(getOrganizationTemplateMode(account)==='system') return getSystemMessageTemplate(event,channel,values)
   const row=sql.prepare(`SELECT subject,body FROM message_templates
     WHERE scope='organization' AND account=? AND event=? AND channel=? AND language='ru' AND enabled=1`)
     .get(account,event,channel) as {subject:string;body:string}|undefined
-  if(row)return {subject:renderMessageTemplate(row.subject,values),body:renderMessageTemplate(row.body,values)}
-  return getSystemMessageTemplate(event,channel,values)
+  return row ? {subject:renderMessageTemplate(row.subject,values),body:renderMessageTemplate(row.body,values)} : null
 }
