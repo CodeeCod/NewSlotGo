@@ -105,17 +105,22 @@ async function pollSmsTrafficStatuses() {
   const rows = sql.prepare("SELECT id,provider_message_id,tracking_data,secret_snapshot,status FROM smstraffic_outbox WHERE status IN ('accepted','unknown') AND updated_at<=? ORDER BY updated_at LIMIT 100").all(Date.now()-60_000) as any[]
   const groups = new Map<string,any[]>()
   for (const row of rows) {
-    const list=groups.get(row.secret_snapshot)||[]
-    list.push(row)
-    groups.set(row.secret_snapshot,list)
+    try {
+      const apiKey = decryptPlatformSecret(row.secret_snapshot)
+      const list=groups.get(apiKey)||[]
+      list.push(row)
+      groups.set(apiKey,list)
+    } catch {
+      sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status IN ('accepted','unknown')").run(Date.now(),row.id)
+    }
   }
   const tasks: Promise<void>[] = []
-  groups.forEach((items: any[], secret: string) => {
+  groups.forEach((items: any[], apiKey: string) => {
     tasks.push((async () => {
       try {
         const ids=items.filter((item: any)=>item.provider_message_id).map((item: any)=>item.provider_message_id)
         const trackingData=items.filter((item: any)=>item.status==='unknown' && item.tracking_data).map((item: any)=>item.tracking_data)
-        const result = await smsTrafficRequest(decryptPlatformSecret(secret),'/v2/statuses/list',{
+        const result = await smsTrafficRequest(apiKey,'/v2/statuses/list',{
           method:'POST',body:{...(ids.length?{ids}:{}),...(trackingData.length?{trackingData}:{}),extendedInfo:true},
         })
         for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status IN ('accepted','unknown')").run(Date.now(),item.id)
