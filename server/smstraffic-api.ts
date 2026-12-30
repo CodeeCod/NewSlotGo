@@ -93,7 +93,7 @@ export function buildSmsTrafficRequestHash(input: {
 }): string {
   return createHash('sha256').update(JSON.stringify([
     input.eventType.trim().toLowerCase(),
-    input.recipient.replace(/\\D/g, ''),
+    input.recipient.replace(/\D/g, ''),
     input.message,
     input.sender,
     input.accountScope,
