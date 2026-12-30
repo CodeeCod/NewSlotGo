@@ -113,6 +113,34 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal(restored.status, 200, await restored.text())
   })
 
+  await t.test('superadmin can globally enable and disable SMS through GreenSMS as a tariff option', async () => {
+    const current = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    const sms = current.options.find((option: {id:string}) => option.id === 'sms')
+    assert.ok(sms, 'SMS through GreenSMS must be a built-in tariff option')
+    assert.equal(sms.enabled, true)
+    current.plans.find((plan: {id:string}) => plan.id === 'professional').options.push('sms')
+    const assigned = await pricingApi('/api/admin/pricing', json(current))
+    assert.equal(assigned.status, 200, await assigned.text())
+    sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(1,'professional')").run()
+    assert.equal((await api('/api/private/greensms/test-send', { ...json({phone:'+79990000000',message:'Проверка'}), headers })).status, 409,
+      'with the global option enabled, the request passes the entitlement check and reaches provider availability')
+
+    const disabledDocument = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    disabledDocument.options.find((option: {id:string}) => option.id === 'sms').enabled = false
+    const disabled = await pricingApi('/api/admin/pricing', json(disabledDocument))
+    assert.equal(disabled.status, 200, await disabled.text())
+    assert.equal((await api('/api/private/greensms/test-send', { ...json({phone:'+79990000000',message:'Проверка'}), headers })).status, 403)
+    const publicDocument = await (await api('/api/plans')).json() as {options:Array<{id:string}>;plans:Array<{options:string[]}>}
+    assert.equal(publicDocument.options.some(option => option.id === 'sms'), false)
+    assert.equal(publicDocument.plans.some(plan => plan.options.includes('sms')), false)
+
+    const restoredDocument = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+    restoredDocument.options.find((option: {id:string}) => option.id === 'sms').enabled = true
+    const restored = await pricingApi('/api/admin/pricing', json(restoredDocument))
+    assert.equal(restored.status, 200, await restored.text())
+    assert.equal((await api('/api/private/greensms/test-send', { ...json({phone:'+79990000000',message:'Проверка'}), headers })).status, 409)
+  })
+
   await t.test('superadmin can globally disable and restore the CRM tariff option', async () => {
     const current = JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
     const crm = current.options.find((option: {id:string}) => option.id === 'crm')
