@@ -22,6 +22,7 @@ const systemOptions = [
  {id:'telegram',name:'Telegram-бот SlotGo'},
  {id:'vk',name:'Уведомления через VK'},
  {id:'sms',name:'SMS через GreenSMS'},
+ {id:'smstraffic',name:'SMS через SMS Traffic'},
  {id:'crm',name:'CRM и история клиентов',enabled:true}
 ]
 const missingOptions = systemOptions.filter(option=>!storedDocument.options.some(item=>item.id===option.id))
@@ -57,7 +58,7 @@ for(const required of requiredPlans){
 const professionalPlan=storedDocument.plans.find(plan=>plan.id==='professional')
 if(crmOptionWasAdded&&professionalPlan&&!professionalPlan.options.includes('crm')){professionalPlan.options.push('crm');plansMigrated=true}
 if(plansMigrated){storedDocument.revision++;sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(storedDocument))}
-const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram','vk','sms','crm'])
+const protectedOptionIds = new Set(['calendar','services','branches','reports','push','telegram','vk','sms','smstraffic','crm'])
 export function pricing():Pricing{
  return JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
 }
