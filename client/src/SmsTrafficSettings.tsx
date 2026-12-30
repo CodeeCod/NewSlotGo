@@ -61,6 +61,7 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
 export function SmsTrafficOwnerSettings({ token }: { token: string }) {
   const [settings, setSettings] = useState<any>(null)
   const [mode, setMode] = useState<'platform' | 'organization' | 'disabled'>('platform')
+  const [providerId, setProviderId] = useState('greensms')
   const [apiKey, setApiKey] = useState('')
   const [sender, setSender] = useState('')
   const [phone, setPhone] = useState('')
@@ -69,14 +70,15 @@ export function SmsTrafficOwnerSettings({ token }: { token: string }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   async function load() {
-    const value = await call('private/smstraffic/settings', token)
-    setSettings(value); setMode(value.mode); setSender(value.sender || '')
+    const [value, provider] = await Promise.all([call('private/smstraffic/settings', token), call('private/sms/provider', token)])
+    setSettings(value); setMode(value.mode); setSender(value.sender || ''); setProviderId(provider.override || 'platform')
   }
   useEffect(() => { load().catch(e => setError(e.message)) }, [token])
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError(''); setNotice('')
     try {
       const value = await call('private/smstraffic/settings', token, 'PUT', { mode, sender, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) })
+      await call('private/sms/provider', token, 'PUT', { providerId: providerId === 'platform' ? null : providerId })
       setSettings((old: any) => ({ ...old, ...value, mode, sender, configured: value.configured || old?.configured }))
       setApiKey('')
       setNotice('Настройки SMS Traffic сохранены.')
@@ -95,6 +97,13 @@ export function SmsTrafficOwnerSettings({ token }: { token: string }) {
     <div className="settingsHeading"><div><h2>SMS через SMS Traffic</h2><p>Можно использовать общий аккаунт SlotGo или подключить собственный аккаунт SMS Traffic.</p></div></div>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {settings && <form onSubmit={save}>
+      <label>Основной SMS-провайдер
+        <select value={providerId} onChange={e => setProviderId(e.target.value)}>
+          <option value="platform">Системный выбор SlotGo</option>
+          <option value="greensms">GreenSMS</option>
+          <option value="smstraffic">SMS Traffic</option>
+        </select>
+      </label>
       <label>Источник SMS
         <select value={mode} onChange={e => setMode(e.target.value as any)}>
           <option value="platform" disabled={!settings.platformEntitled}>Общий аккаунт SlotGo{settings.platformEntitled ? '' : ' — не входит в тариф'}</option>
