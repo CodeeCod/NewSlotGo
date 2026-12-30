@@ -76,55 +76,27 @@ test('SMS Traffic queue and OTP are idempotent across retries, concurrency and e
     assert.equal(rows[1].event_type, 'booking')
     assert.equal(rows[2].event_type, 'reminder')
     assert.ok(rows.every(row => row.request_hash.length === 64))
-  } finally {
-    globalThis.fetch = previousFetch
-    try { db?.close?.() } catch {}
-    if (previousDb === undefined) delete process.env.SLOTGO_DB
-    else process.env.SLOTGO_DB = previousDb
-    if (previousKey === undefined) delete process.env.SLOTGO_KEY_FILE
-    else process.env.SLOTGO_KEY_FILE = previousKey
-    if (previousNodeEnv === undefined) delete process.env.NODE_ENV
-    else process.env.NODE_ENV = previousNodeEnv
-    await rm(directory, { recursive: true, force: true })
-  }
-})
-
-test('SMS Traffic never resends an OTP after an uncertain provider response', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'slotgo-smstraffic-unknown-'))
-  const previousDb = process.env.SLOTGO_DB
-  const previousKey = process.env.SLOTGO_KEY_FILE
-  const previousNodeEnv = process.env.NODE_ENV
-  const previousFetch = globalThis.fetch
-  process.env.SLOTGO_DB = join(directory, 'smstraffic.sqlite')
-  process.env.SLOTGO_KEY_FILE = join(directory, 'slotgo-key')
-  process.env.NODE_ENV = 'test'
-  let db: any
-  try {
-    const storage = await import('../server/storage')
-    db = storage.sql
-    const { encryptPlatformSecret } = await import('../server/secret-storage')
-    const { sendSms } = await import('../server/sms-provider')
-    await import('../server/smstraffic')
+    // A network timeout leaves the OTP in unknown state. Retrying the same key
+    // must be rejected without issuing another provider request.
     db.prepare("INSERT INTO smstraffic_organization_settings(account,mode,sender,secret,updated_at) VALUES(72,'organization','SlotGo',?,?)")
       .run(encryptPlatformSecret('123/test-secret'), Date.now())
-
-    let fetchCalls = 0
+    let uncertainCalls = 0
     globalThis.fetch = (async () => {
-      fetchCalls++
+      uncertainCalls++
       throw new Error('network unavailable')
     }) as typeof fetch
-    const input = {
+    const uncertainInput = {
       providerId: 'smstraffic', account: 72, recipient: '+79990000003',
       message: 'Ваш код: 112233', idempotencyKey: 'otp-uncertain-key-001',
     }
-    await assert.rejects(sendSms(input))
-    assert.equal(fetchCalls, 2) // primary + backup node; never a second submission
-    const row = db.prepare("SELECT status,provider_message_id FROM smstraffic_outbox WHERE account=72 AND event_type='otp'").get() as any
-    assert.equal(row.status, 'unknown')
-    assert.equal(row.provider_message_id, null)
+    await assert.rejects(sendSms(uncertainInput))
+    assert.equal(uncertainCalls, 2) // primary + backup node
+    const uncertainRow = db.prepare("SELECT status,provider_message_id FROM smstraffic_outbox WHERE account=72 AND event_type='otp'").get() as any
+    assert.equal(uncertainRow.status, 'unknown')
+    assert.equal(uncertainRow.provider_message_id, null)
+    await assert.rejects(sendSms(uncertainInput), (error: any) => error.httpStatus === 409)
+    assert.equal(uncertainCalls, 2)
 
-    await assert.rejects(sendSms(input), (error: any) => error.httpStatus === 409)
-    assert.equal(fetchCalls, 2)
   } finally {
     globalThis.fetch = previousFetch
     try { db?.close?.() } catch {}
