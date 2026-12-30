@@ -133,7 +133,7 @@ registerSmsProvider({
       throw Object.assign(new Error('SMS Traffic не входит в тариф организации.'), { httpStatus: 403 })
     }
     const now = Date.now()
-    const trackingData = idempotencyKey.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)
+    const trackingData = idempotencyKey.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)
     const existing = sql.prepare('SELECT provider_message_id,status FROM smstraffic_outbox WHERE account=? AND tracking_data=?').get(account, trackingData) as { provider_message_id: string | null; status: string } | undefined
     if (existing) {
       if (existing.provider_message_id && existing.status !== 'unknown') return { providerId: 'smstraffic', providerMessageId: existing.provider_message_id, status: 'accepted' as const }
@@ -144,10 +144,10 @@ registerSmsProvider({
     const rowId = Number(inserted.lastInsertRowid)
     try {
       const sent = await sendSmsTrafficMessage(resolved.apiKey, { recipient, message, sender: resolved.sender, idempotencyKey })
-      sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status='accepted',updated_at=? WHERE id=?").run(sent.providerMessageId, Date.now(), rowId)
+      sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status='accepted',updated_at=? WHERE id=? AND status='sending'").run(sent.providerMessageId, Date.now(), rowId)
       return { providerId: 'smstraffic', providerMessageId: sent.providerMessageId, status: 'accepted' as const }
     } catch (error) {
-      sql.prepare("UPDATE smstraffic_outbox SET status='unknown',error=?,updated_at=? WHERE id=?").run((error instanceof Error ? error.message : 'Неизвестная ошибка').slice(0, 240), Date.now(), rowId)
+      sql.prepare("UPDATE smstraffic_outbox SET status='unknown',error=?,updated_at=? WHERE id=? AND status='sending'").run((error instanceof Error ? error.message : 'Неизвестная ошибка').slice(0, 240), Date.now(), rowId)
       throw error
     }
   },
@@ -251,10 +251,10 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
       .run(account,resolved.scope,parsed.data.phone,trackingData,now,now,parsed.data.message,resolved.sender,encryptPlatformSecret(resolved.apiKey),'test','test-'+trackingData,resolved.apiKey.split('/')[0],now)
     try {
       const sent = await sendSmsTrafficMessage(resolved.apiKey, { recipient: parsed.data.phone, message: parsed.data.message, sender: resolved.sender, idempotencyKey: trackingData })
-      sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status='accepted',updated_at=? WHERE id=?").run(sent.providerMessageId,Date.now(),Number(inserted.lastInsertRowid))
+      sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status='accepted',updated_at=? WHERE id=? AND status='sending'").run(sent.providerMessageId,Date.now(),Number(inserted.lastInsertRowid))
       res.json({ ok: true, providerMessageId: sent.providerMessageId, status: 'accepted' })
     } catch (error) {
-      sql.prepare("UPDATE smstraffic_outbox SET status='unknown',error=?,updated_at=? WHERE id=?").run((error instanceof Error?error.message:'Неизвестная ошибка').slice(0,240),Date.now(),Number(inserted.lastInsertRowid))
+      sql.prepare("UPDATE smstraffic_outbox SET status='unknown',error=?,updated_at=? WHERE id=? AND status='sending'").run((error instanceof Error?error.message:'Неизвестная ошибка').slice(0,240),Date.now(),Number(inserted.lastInsertRowid))
       sendApiError(res, 502, error instanceof Error ? error.message : 'Тестовое SMS не отправлено.')
     }
   })
