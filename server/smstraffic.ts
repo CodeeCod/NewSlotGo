@@ -89,9 +89,10 @@ async function sendQueuedSmsTraffic() {
       sql.prepare("UPDATE smstraffic_outbox SET status='queued',next_attempt=?,error=?,updated_at=? WHERE id=? AND status='sending'")
         .run(Date.now()+seconds*1000,(error instanceof Error?error.message:'Rate limited').slice(0,240),Date.now(),row.id)
     } else {
-      const definitiveRejection = Boolean(details.providerRejected) || [400,401,402,403,404,409,422].includes(details.httpStatus || 0)
+      const providerRejected = Boolean(details.providerRejected)
+      const definitiveHttpFailure = [400,401,402,403,404,409,422].includes(details.httpStatus || 0)
       sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='sending'")
-        .run(definitiveRejection ? 'undelivered' : 'unknown',
+        .run(providerRejected ? 'undelivered' : definitiveHttpFailure ? 'failed' : 'unknown',
           (error instanceof Error?error.message:'Неизвестная ошибка').slice(0,240),Date.now(),row.id)
     }
   }
@@ -161,9 +162,10 @@ registerSmsProvider({
       return { providerId: 'smstraffic', providerMessageId: sent.providerMessageId, status: 'accepted' as const }
     } catch (error) {
       const details = error as Error & { httpStatus?: number; providerRejected?: boolean }
-      const definitiveRejection = Boolean(details.providerRejected) || [400,401,402,403,404,409,422].includes(details.httpStatus || 0)
+      const providerRejected = Boolean(details.providerRejected)
+      const definitiveHttpFailure = [400,401,402,403,404,409,422,429].includes(details.httpStatus || 0)
       sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='sending'")
-        .run(definitiveRejection ? 'undelivered' : 'unknown',
+        .run(providerRejected ? 'undelivered' : definitiveHttpFailure ? 'failed' : 'unknown',
           (error instanceof Error ? error.message : 'Неизвестная ошибка').slice(0, 240), Date.now(), rowId)
       throw error
     }
