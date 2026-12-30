@@ -259,7 +259,7 @@ test('SMS Traffic UCS-2 counts UTF-16 surrogate pairs without splitting a charac
     encoding: 'UCS-2', units: 70, parts: 1, singlePartLimit: 70, multipartPartLimit: 67,
   })
   assert.equal(calculateSmsTrafficSegments('😀'.repeat(36)).parts, 2)
-  assert.equal(calculateSmsTrafficSegments('Я'.repeat(66) + '😀').parts, 2)
+  assert.equal(calculateSmsTrafficSegments('Я'.repeat(66) + '😀'.repeat(3)).parts, 2)
 })
 
 test('SMS Traffic send rejects messages exceeding ten encoded parts before making a request', async () => {
