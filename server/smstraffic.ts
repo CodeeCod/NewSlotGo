@@ -222,9 +222,9 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
       delivery_date:z.string().max(80).optional(), error_code:z.number().optional(), err_code:z.number().optional(),
     }).passthrough()).max(50).safeParse(req.body)
     if (!payload.success) { res.status(400).send('Invalid callback'); return }
-    const findWithTracking = sql.prepare("SELECT id FROM smstraffic_outbox WHERE provider_message_id=? AND tracking_data=? AND account_login=? AND recipient=? AND status IN ('accepted','sending')")
-    const findByMessageId = sql.prepare("SELECT id FROM smstraffic_outbox WHERE provider_message_id=? AND account_login=? AND recipient=? AND status IN ('accepted','sending')")
-    const updateCallbackStatus = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,delivered_at=COALESCE(?,delivered_at),updated_at=? WHERE id=? AND status IN ('accepted','sending')")
+    const findWithTracking = sql.prepare("SELECT id FROM smstraffic_outbox WHERE tracking_data=? AND account_login=? AND recipient=? AND (provider_message_id IS NULL OR provider_message_id=?) AND status IN ('accepted','sending','unknown')")
+    const findByMessageId = sql.prepare("SELECT id FROM smstraffic_outbox WHERE provider_message_id=? AND account_login=? AND recipient=? AND status IN ('accepted','sending','unknown')")
+    const updateCallbackStatus = sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=COALESCE(provider_message_id,?),status=?,error=?,delivered_at=COALESCE(?,delivered_at),updated_at=? WHERE id=? AND status IN ('accepted','sending','unknown')")
     for (const item of payload.data) {
       const mapped=normalizeSmsTrafficStatus(item.status)
       if (mapped==='unknown'||mapped==='pending') continue
@@ -233,12 +233,12 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
       const errorCode=item.error_code ?? item.err_code ?? 0
       const phone=item.phone_number.replace(/\D/g,'')
       const matches = (item.tracking_data
-        ? findWithTracking.all(smsId,item.tracking_data,item.login,phone)
+        ? findWithTracking.all(item.tracking_data,item.login,phone,smsId)
         : findByMessageId.all(smsId,item.login,phone)) as {id:number}[]
       const match=findUniqueSmsTrafficCallbackMatch(matches)
       if (!match) continue
       const deliveredAt = mapped === 'delivered' ? normalizeSmsTrafficDeliveryDate(item.delivery_date) : null
-      updateCallbackStatus.run(mapped,errorCode?('SMS Traffic callback error '+errorCode):null,deliveredAt,Date.now(),match.id)
+      updateCallbackStatus.run(smsId,mapped,errorCode?('SMS Traffic callback error '+errorCode):null,deliveredAt,Date.now(),match.id)
     }
     res.status(200).send('OK')
   })
