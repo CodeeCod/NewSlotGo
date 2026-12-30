@@ -374,16 +374,17 @@ export function queueGreenSms(
   templateValues: Record<string,string|number|null|undefined> = {},
 ) {
   try {
-    if (!isGreenSmsModuleEnabled() || !eventEnabled(account, eventType)) return false
-    const resolved = resolveGreenSmsAccount(account)
-    if (!resolved.available || (resolved.scope === 'platform' && !hasOption(account, 'sms'))) return false
-    const phone = recipient.replace(/\D/g, '')
-    if (!/^\d{11,14}$/.test(phone) || !message.trim()) return false
+    if (!eventEnabled(account, eventType)) return false
+    const phone = recipient.replace(/\\D/g, '')
+    if (!/^\\d{11,14}$/.test(phone) || !message.trim()) return false
     const channelSettings = readChannelSettings(account)
     const channel = channelSettings.eventChannels[eventType] || channelSettings.preferredChannel
     if (channel === 'sms' && getSmsProviderId(account) === 'smstraffic') {
       return queueSmsTraffic(account,eventType,eventKey,phone,message)
     }
+    if (!isGreenSmsModuleEnabled()) return false
+    const resolved = resolveGreenSmsAccount(account)
+    if (!resolved.available || (resolved.scope === 'platform' && !hasOption(account, 'sms'))) return false
     if (resolved.scope === 'platform') {
       const platformChannels = readPlatformChannels()
       if (channel === 'viber' && !platformChannels.viberEnabled) return false
