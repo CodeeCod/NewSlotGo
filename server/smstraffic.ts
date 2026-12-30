@@ -362,9 +362,66 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     audit(parsed.data.enabled ? 'Включён глобальный SMS Traffic' : 'Отключён глобальный SMS Traffic', 'Настройки сохранены; собственные аккаунты организаций не затронуты.')
     res.json({ ok: true, enabled: parsed.data.enabled, configured: !!apiKey, updatedAt: now })
   })
-  app.get('/api/admin/smstraffic/summary', (_req,res) => {
-    const rows=sql.prepare("SELECT status,account_scope AS scope,COUNT(*) AS count FROM smstraffic_outbox WHERE created_at>=? GROUP BY status,account_scope").all(Date.now()-30*24*60*60_000) as any[]
-    res.json({days:30,rows,total:rows.reduce((sum,row)=>sum+Number(row.count),0)})
+  app.get('/api/admin/smstraffic/summary', (req,res) => {
+    const parsedDays = Number(req.query?.days || 30)
+    const days = [7,30,90].includes(parsedDays) ? parsedDays : 30
+    const rows=sql.prepare("SELECT status,account_scope AS scope,COUNT(*) AS count FROM smstraffic_outbox WHERE created_at>=? GROUP BY status,account_scope ORDER BY status,account_scope").all(Date.now()-days*24*60*60_000) as any[]
+    res.json({days,rows,total:rows.reduce((sum,row)=>sum+Number(row.count),0)})
+  })
+  app.get('/api/admin/smstraffic/analytics', (req,res) => {
+    const parsedDays = Number(req.query?.days || 30)
+    const days = [7,30,90].includes(parsedDays) ? parsedDays : 30
+    const since = Date.now()-days*24*60*60_000
+    const daily = sql.prepare("SELECT date(created_at/1000,'unixepoch') AS day,COUNT(*) AS total,SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,SUM(CASE WHEN status='undelivered' THEN 1 ELSE 0 END) AS undelivered,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS unknown,SUM(CASE WHEN status IN ('queued','sending','accepted') THEN 1 ELSE 0 END) AS pending FROM smstraffic_outbox WHERE created_at>=? GROUP BY day ORDER BY day").all(since)
+    const byScope = sql.prepare("SELECT account_scope AS scope,COUNT(*) AS total,SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered,SUM(CASE WHEN status IN ('undelivered','failed') THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS unknown FROM smstraffic_outbox WHERE created_at>=? GROUP BY account_scope").all(since)
+    const statusRows = sql.prepare("SELECT status,COUNT(*) AS count FROM smstraffic_outbox WHERE created_at>=? GROUP BY status ORDER BY status").all(since)
+    res.json({days,daily,byScope,statusRows,total:statusRows.reduce((sum:any,row:any)=>sum+Number(row.count),0)})
+  })
+  app.get('/api/admin/smstraffic/messages', (req,res) => {
+    const status = typeof req.query?.status === 'string' ? req.query.status.trim().slice(0,40) : ''
+    const scope = typeof req.query?.scope === 'string' ? req.query.scope : ''
+    const search = typeof req.query?.q === 'string' ? req.query.q.trim().slice(0,100) : ''
+    const limitValue = Number(req.query?.limit || 250)
+    const limit = Number.isFinite(limitValue) ? Math.max(1,Math.min(500,Math.floor(limitValue))) : 250
+    const clauses:string[]=[]
+    const params:any[]=[]
+    if (status) { clauses.push('status=?'); params.push(status) }
+    if (scope==='platform'||scope==='organization') { clauses.push('account_scope=?'); params.push(scope) }
+    if (search) { clauses.push("(recipient LIKE ? OR provider_message_id LIKE ? OR message LIKE ? OR error LIKE ? OR CAST(account AS TEXT)=?)"); const q='%'+search+'%'; params.push(q,q,q,q,search) }
+    const where=clauses.length?' WHERE '+clauses.join(' AND '):''
+    const rows=sql.prepare("SELECT id,account,account_scope AS scope,recipient,provider_message_id AS providerMessageId,tracking_data AS trackingData,status,error,created_at AS createdAt,updated_at AS updatedAt,delivered_at AS deliveredAt,event_type AS eventType,message,sender,attempts,next_attempt AS nextAttempt FROM smstraffic_outbox"+where+" ORDER BY id DESC LIMIT ?").all(...params,limit)
+    res.json({rows,total:rows.length,limit})
+  })
+  app.get('/api/admin/smstraffic/reliability', (_req,res) => {
+    const counts=sql.prepare("SELECT status,COUNT(*) AS count FROM smstraffic_outbox GROUP BY status").all() as any[]
+    const now=Date.now()
+    const staleSending=sql.prepare("SELECT COUNT(*) AS count FROM smstraffic_outbox WHERE status='sending' AND updated_at<?").get(now-2*60*1000) as any
+    const staleAccepted=sql.prepare("SELECT COUNT(*) AS count FROM smstraffic_outbox WHERE status='accepted' AND updated_at<?").get(now-10*60*1000) as any
+    const oldestQueued=sql.prepare("SELECT MIN(created_at) AS value FROM smstraffic_outbox WHERE status='queued'").get() as any
+    const retrying=sql.prepare("SELECT COUNT(*) AS count FROM smstraffic_outbox WHERE status='queued' AND next_attempt>?").get(now) as any
+    res.json({counts,staleSending:Number(staleSending?.count||0),staleAccepted:Number(staleAccepted?.count||0),oldestQueuedAt:oldestQueued?.value??null,retrying:Number(retrying?.count||0),checkedAt:now,moduleEnabled:moduleEnabled()})
+  })
+  app.post('/api/admin/smstraffic/test-send', async (req,res) => {
+    if (!moduleEnabled()) { sendApiError(res,503,'Модуль SMS Traffic глобально отключён суперадминистратором.'); return }
+    const parsed=z.object({phone:z.string().trim().min(8).max(22),message:z.string().trim().min(1).max(400)}).strict().safeParse(req.body)
+    if (!parsed.success) { sendApiError(res,400,'Укажите номер и текст тестового SMS.'); return }
+    const platform=platformSettings()
+    if (!platform.enabled||!platform.secret) { sendApiError(res,409,'Сначала настройте и включите общий аккаунт SMS Traffic.'); return }
+    const apiKey=decryptPlatformSecret(platform.secret)
+    const trackingData=randomUUID()
+    const now=Date.now()
+    const inserted=sql.prepare("INSERT INTO smstraffic_outbox(account,account_scope,recipient,tracking_data,status,created_at,updated_at,message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt) VALUES(0,'platform',?,?,'sending',?,?,?,?,?,'test',?,?,0,?)")
+      .run(parsed.data.phone.replace(/\\D/g,''),trackingData,now,now,parsed.data.message,platform.sender,encryptPlatformSecret(apiKey),'admin-test-'+trackingData,apiKey.split('/')[0],now)
+    try {
+      const sent=await sendSmsTrafficMessage(apiKey,{recipient:parsed.data.phone,message:parsed.data.message,sender:platform.sender,idempotencyKey:trackingData})
+      sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status='accepted',updated_at=? WHERE id=? AND status='sending'").run(sent.providerMessageId,Date.now(),Number(inserted.lastInsertRowid))
+      res.json({ok:true,id:Number(inserted.lastInsertRowid),providerMessageId:sent.providerMessageId,status:'accepted',recipient:parsed.data.phone})
+    } catch(error) {
+      const details=error as Error & {httpStatus?:number;providerRejected?:boolean}
+      const status=details.providerRejected?'undelivered':[400,401,402,403,404,409,422,429].includes(details.httpStatus||0)?'failed':'unknown'
+      sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='sending'").run(status,error instanceof Error?error.message:'Неизвестная ошибка',Date.now(),Number(inserted.lastInsertRowid))
+      sendApiError(res,502,error instanceof Error?error.message:'Тестовое SMS не отправлено.')
+    }
   })
   app.get('/api/admin/smstraffic/account-info', async (_req, res) => {
     const value = platformSettings()
