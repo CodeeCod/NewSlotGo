@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 const API_NODES = ['https://api.smstraffic.ru', 'https://api2.smstraffic.ru'] as const
 
 export type SmsTrafficResult = Record<string, unknown>
@@ -77,14 +77,19 @@ export async function checkSmsTrafficAccount(apiKey: string) {
   return { balance, currency: 'RUB' }
 }
 
+export function normalizeSmsTrafficIdempotencyKey(value: string): string {
+  if (/^[A-Za-z0-9_-]{8,36}$/.test(value)) return value
+  return createHash('sha256').update(value).digest('hex').slice(0, 36)
+}
+
 export async function sendSmsTrafficMessage(apiKey: string, input: {
   recipient: string; message: string; sender?: string; idempotencyKey: string
 }) {
   const phone = input.recipient.replace(/^\+/, '')
   if (!/^\d{8,15}$/.test(phone)) throw new Error('Номер получателя SMS Traffic должен содержать 8–15 цифр без знака +.')
   if (!input.message.trim() || input.message.length > 1000) throw new Error('Некорректный текст SMS.')
-  const restrictiveId = input.idempotencyKey.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)
-  if (restrictiveId.length < 8) throw new Error('Некорректный ключ идемпотентности SMS Traffic.')
+  if (!input.idempotencyKey || input.idempotencyKey.length > 128) throw new Error('Некорректный ключ идемпотентности SMS Traffic.')
+  const restrictiveId = normalizeSmsTrafficIdempotencyKey(input.idempotencyKey)
   const result = await smsTrafficRequest(apiKey, '/v2/send', {
     method: 'POST',
     body: {
