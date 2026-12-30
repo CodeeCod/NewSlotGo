@@ -122,6 +122,11 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     const assigned = await pricingApi('/api/admin/pricing', json(current))
     assert.equal(assigned.status, 200, await assigned.text())
     sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(1,'professional')").run()
+    const platformUnavailable = await (await api('/api/private/greensms', { headers })).json() as {channelsAvailable:boolean}
+    assert.equal(platformUnavailable.channelsAvailable, false, 'platform channels are unavailable without shared credentials')
+    assert.equal((await api('/api/private/greensms/channels', { headers })).status, 409)
+    const validChannels = { preferredChannel:'sms', eventChannels:{}, viberSender:'', viberCascade:'', whatsappSender:'', whatsappTemplates:{} }
+    assert.equal((await api('/api/private/greensms/channels', { ...json(validChannels), headers })).status, 409)
     assert.equal((await api('/api/private/greensms/test-send', { ...json({phone:'+79990000000',message:'Проверка'}), headers })).status, 409,
       'with the global option enabled, the request passes the entitlement check and reaches provider availability')
 
@@ -141,10 +146,22 @@ test('assigned plan options and limits are enforced by owner APIs', async t => {
     assert.equal(ownSettings.mode, 'organization')
     assert.equal(ownSettings.planAvailable, false)
     assert.equal(ownSettings.organizationAvailable, true)
+    assert.equal((ownSettings as any).channelsAvailable, true, 'own credentials enable channels independently of the global SMS option')
     assert.equal((await api('/api/private/greensms/channels', { headers })).status, 200,
       'organization-owned GreenSMS channel settings remain accessible')
     assert.equal(queueGreenSms(1, 'created', 'own-account-global-option-off', '+79990000000', 'Проверка собственного GreenSMS'), true,
       'automatic notifications can be queued using the organization-owned account')
+
+    sql.prepare("UPDATE greensms_organization_settings SET mode='disabled' WHERE account=1").run()
+    const disabledSettings = await (await api('/api/private/greensms', { headers })).json() as {channelsAvailable:boolean}
+    assert.equal(disabledSettings.channelsAvailable, false)
+    assert.equal((await api('/api/private/greensms/channels', { headers })).status, 403)
+    assert.equal((await api('/api/private/greensms/channels', { ...json(validChannels), headers })).status, 403)
+    sql.prepare("UPDATE greensms_organization_settings SET mode='organization',secret='' WHERE account=1").run()
+    const missingOwnCredentials = await (await api('/api/private/greensms', { headers })).json() as {channelsAvailable:boolean}
+    assert.equal(missingOwnCredentials.channelsAvailable, false)
+    assert.equal((await api('/api/private/greensms/channels', { headers })).status, 409)
+    sql.prepare("UPDATE greensms_organization_settings SET secret=? WHERE account=1").run(encryptPlatformSecret('own-greensms-test-token'))
 
     sql.prepare("UPDATE greensms_organization_settings SET mode='platform' WHERE account=1").run()
     assert.equal((await api('/api/private/greensms/channels', { headers })).status, 403,
