@@ -122,7 +122,7 @@ async function pollSmsTrafficStatuses() {
           if (!row || typeof status.status!=='string') continue
           const mapped=normalizeSmsTrafficStatus(status.status)
           if (mapped==='unknown') continue
-          const providerMessageId=typeof status.smsId==='string' && /^\\d{1,40}$/.test(status.smsId) ? status.smsId : row.provider_message_id
+          const providerMessageId=typeof status.smsId==='string' && /^\d{1,40}$/.test(status.smsId) ? status.smsId : row.provider_message_id
           if (!providerMessageId) continue
           sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status=?,error=?,updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
             .run(providerMessageId,mapped==='pending'?'accepted':mapped,status.statusExtended?.description||null,Date.now(),row.id)
