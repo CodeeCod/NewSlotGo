@@ -130,3 +130,23 @@ export function smsTrafficRetryDelayMs(retryAfter: string | null | undefined, no
 export function smsTrafficStaleSendCutoff(now = Date.now(), leaseMs = 120_000): number {
   return now - Math.max(30_000, leaseMs)
 }
+
+export function normalizeSmsTrafficMessageId(value: unknown): string | null {
+  if (typeof value === 'string' && /^\\d{1,40}$/.test(value)) return value
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value)
+  return null
+}
+
+export function findUniqueSmsTrafficStatusMatch<T extends { provider_message_id?: string | null; tracking_data?: string; status?: string }>(
+  items: T[],
+  status: { smsId?: unknown; trackingData?: unknown },
+): T | null {
+  const messageId = normalizeSmsTrafficMessageId(status.smsId)
+  const trackingData = typeof status.trackingData === 'string' ? status.trackingData : ''
+  const candidates = messageId
+    ? items.filter(item => item.provider_message_id === messageId)
+    : trackingData
+      ? items.filter(item => item.status === 'unknown' && item.tracking_data === trackingData)
+      : []
+  return candidates.length === 1 ? candidates[0] : null
+}
