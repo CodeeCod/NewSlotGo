@@ -192,8 +192,9 @@ registerSmsProvider({
     const requestHash = buildSmsTrafficRequestHash({
       eventType: 'otp', recipient: phone, message, sender: resolved.sender, accountScope: resolved.scope,
     })
-    const legacy = sql.prepare("SELECT provider_message_id,status,request_hash,recipient,message,sender,account_scope FROM smstraffic_outbox WHERE account=? AND event_type='otp' AND tracking_data=? ORDER BY id DESC LIMIT 1")
-      .get(account,trackingData) as any
+    const legacyTrackingData = idempotencyKey.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)
+    const legacy = sql.prepare("SELECT provider_message_id,status,request_hash,recipient,message,sender,account_scope FROM smstraffic_outbox WHERE account=? AND event_type='otp' AND tracking_data IN (?,?) ORDER BY CASE WHEN tracking_data=? THEN 0 ELSE 1 END,id DESC LIMIT 1")
+      .get(account,trackingData,legacyTrackingData,trackingData) as any
     const existing = legacy || sql.prepare("SELECT provider_message_id,status,request_hash,recipient,message,sender,account_scope FROM smstraffic_outbox WHERE account=? AND event_type='otp' AND event_key=?")
       .get(account,eventKey) as any
     if (existing) {
