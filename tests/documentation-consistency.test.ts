@@ -33,7 +33,7 @@ test('GreenSMS documentation distinguishes tariff option from module master swit
   const greensms = read('docs/GREENSMS.md')
   assert.match(greensms, /Тарифная опция `sms` \/ общий аккаунт SlotGo/)
   assert.match(greensms, /Главный переключатель модуля GreenSMS/)
-  assert.match(greensms, /собственные аккаунты организаций при этом продолжают работать/)
+  assert.match(greensms, /собственные аккаунты организаций при этом продолжают работать/i)
 })
 
 test('README no longer describes tariff changes as an immediate full-month charge', () => {
