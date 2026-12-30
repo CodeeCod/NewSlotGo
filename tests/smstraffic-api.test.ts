@@ -42,3 +42,31 @@ test('SMS Traffic status normalization maps only terminal delivery states', () =
   assert.equal(normalizeSmsTrafficStatus('Enroute'), 'pending')
   assert.equal(normalizeSmsTrafficStatus('provider-new-state'), 'unknown')
 })
+
+test('SMS Traffic sends JSON v2 request with idempotency key and parses the provider message id', async () => {
+  const originalFetch = globalThis.fetch
+  let body: any = null
+  let authorization = ''
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    body = JSON.parse(String(init?.body || '{}'))
+    authorization = new Headers(init?.headers).get('Authorization') || ''
+    return new Response(JSON.stringify({ success: true, destinations: [{ phone: 78000000001, id: '1046379029789147161', trackingData: body.destinations[0].trackingData }] }), { status: 200 })
+  }) as typeof fetch
+  try {
+    const result = await sendSmsTrafficMessage('123/secret', { recipient: '+78000000001', message: 'Hello', sender: 'SlotGo', idempotencyKey: 'request-key-00001' })
+    assert.equal(result.providerMessageId, '1046379029789147161')
+    assert.equal(authorization, 'Bearer 123/secret')
+    assert.equal(body.channels.sms.message, 'Hello')
+    assert.equal(body.destinations[0].to, 78000000001)
+    assert.equal(body.restrictiveId, 'request-key-00001')
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('SMS Traffic maps documented terminal failures and buffered state', () => {
+  assert.equal(normalizeSmsTrafficStatus('Rejected'), 'undelivered')
+  assert.equal(normalizeSmsTrafficStatus('Expired'), 'undelivered')
+  assert.equal(normalizeSmsTrafficStatus('Deleted'), 'undelivered')
+  assert.equal(normalizeSmsTrafficStatus('Unknown status'), 'undelivered')
+  assert.equal(normalizeSmsTrafficStatus('Buffered SMSC'), 'pending')
+  assert.equal(normalizeSmsTrafficStatus(''), 'pending')
+})
