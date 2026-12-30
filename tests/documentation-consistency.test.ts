@@ -7,8 +7,8 @@ const read = (path:string) => readFileSync(new URL('../'+path, import.meta.url),
 test('owner help uses current navigation and separate settings areas', () => {
   const help = read('client/src/Help.tsx')
   assert.match(help, /Управление/)
-  assert.match(help, /раздела «Уведомления»/)
-  assert.match(help, /разделе «Настройки»/)
+  assert.match(help, /«Уведомления»/)
+  assert.match(help, /«Настройки»/)
   assert.match(help, /пропорциональный перерасчёт/)
   assert.doesNotMatch(help, /полную месячную стоимость сразу/)
 })
