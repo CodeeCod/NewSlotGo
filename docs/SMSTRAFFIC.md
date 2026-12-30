@@ -17,7 +17,7 @@ API keys are encrypted with the existing AES-256-GCM secret storage. API credent
 - `POST /v2/statuses/list` — delivery status polling (background worker).
 - Automatic JSON status callback is available after SMS Traffic enables it for the account. SlotGo receives it at `/api/smstraffic/webhook`; callback rows are matched by provider message ID, exact account login, recipient phone and, when present, trackingData; an update is applied only when exactly one outbox row matches. Numeric callback IDs are accepted only when JavaScript can represent them safely. The callback accepts both `error_code` and `err_code` because the provider documentation uses both spellings.
 
-The primary and backup HTTP nodes are `api.smstraffic.ru` and `api2.smstraffic.ru`. Failover is limited to network errors and transient server errors. HTTP 4xx responses, including 429, are not retried automatically. A 429 response preserves the provider's Retry-After hint (both delta-seconds and HTTP-date forms are supported and bounded to one hour).
+The primary and backup HTTP nodes are `api.smstraffic.ru` and `api2.smstraffic.ru`. Failover to the backup node is limited to network errors and transient server errors; HTTP 4xx responses, including 429, are never replayed against the backup node. For queued notification sends, 429 is rescheduled on the same durable outbox item after the provider's `Retry-After` delay. Polling also honors `Retry-After` before the next status request. Both delta-seconds and HTTP-date forms are supported and bounded to one hour.
 
 ## Notification routing
 
