@@ -1,0 +1,43 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const read = (path:string) => readFileSync(new URL('../'+path, import.meta.url), 'utf8')
+
+test('owner help uses current navigation and separate settings areas', () => {
+  const help = read('client/src/Help.tsx')
+  assert.match(help, /Управление/)
+  assert.match(help, /«Уведомления»/)
+  assert.match(help, /«Настройки»/)
+  assert.match(help, /пропорциональный перерасчёт/)
+  assert.doesNotMatch(help, /полную месячную стоимость сразу/)
+})
+
+test('owner guides describe current navigation, VK and tariff proration', () => {
+  for (const path of ['docs/USER-GUIDE-OWNER.md', 'client/public/docs/USER-GUIDE-OWNER.md']) {
+    const guide = read(path)
+    assert.match(guide, /\*\*Управление\*\*/)
+    assert.match(guide, /\*\*Уведомления\*\*/)
+    assert.match(guide, /VK — уведомления владельцу/)
+    assert.match(guide, /пропорциональным перерасчётом/)
+  }
+})
+
+test('VK client history flow is marked implemented while live community validation remains manual', () => {
+  const flows = read('FLOWS.md')
+  assert.match(flows, /\[x\] Клиент может запросить список будущих записей/)
+  assert.match(flows, /\[ \] Проверить Callback API, права сообщений и реальную доставку/)
+})
+
+test('GreenSMS documentation distinguishes tariff option from module master switch', () => {
+  const greensms = read('docs/GREENSMS.md')
+  assert.match(greensms, /Тарифная опция `sms` \/ общий аккаунт SlotGo/)
+  assert.match(greensms, /Главный переключатель модуля GreenSMS/)
+  assert.match(greensms, /собственные аккаунты организаций при этом продолжают работать/i)
+})
+
+test('README no longer describes tariff changes as an immediate full-month charge', () => {
+  const readme = read('README.md')
+  assert.match(readme, /пропорциональным перерасчётом стоимости оставшейся части текущего периода/)
+  assert.doesNotMatch(readme, /сразу списывается полная месячная стоимость выбранного тарифа/)
+})
