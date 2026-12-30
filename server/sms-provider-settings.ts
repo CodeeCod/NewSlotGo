@@ -5,6 +5,13 @@ import { listSmsProviders } from './sms-provider'
 import { hasOption } from './plans'
 import { sendApiError } from './api-error'
 
+function canConfigureSms(account: number) {
+  if (hasOption(account, 'crm') || hasOption(account, 'sms') || hasOption(account, 'smstraffic')) return true
+  const green = sql.prepare("SELECT 1 AS ok FROM greensms_organization_settings WHERE account=? AND mode='organization' AND secret<>''").get(account)
+  const traffic = sql.prepare("SELECT 1 AS ok FROM smstraffic_organization_settings WHERE account=? AND mode='organization' AND secret<>''").get(account)
+  return !!green || !!traffic
+}
+
 sql.exec(`
   CREATE TABLE IF NOT EXISTS sms_provider_settings(
     id INTEGER PRIMARY KEY CHECK(id=1),
@@ -45,7 +52,7 @@ export function registerSmsProviderSettingsRoutes(app: Express, audit: (event: s
   })
   app.get('/api/private/sms/provider', (_req, res) => {
     const account = Number(res.locals.id)
-    if (!hasOption(account, 'crm')) { sendApiError(res,403,'Настройки SMS-провайдера доступны при включённой CRM.'); return }
+    if (!canConfigureSms(account)) { sendApiError(res,403,'Для выбора SMS-провайдера подключите SMS-опцию или собственный SMS-аккаунт.'); return }
     const row = sql.prepare('SELECT provider_id AS providerId,updated_at AS updatedAt FROM sms_organization_provider_settings WHERE account=?').get(account) as { providerId: string | null; updatedAt: number } | undefined
     res.json({ providers: listSmsProviders(), providerId: getSmsProviderId(account), override: row?.providerId ?? null, updatedAt: row?.updatedAt ?? 0 })
   })
@@ -56,7 +63,7 @@ export function registerSmsProviderSettingsRoutes(app: Express, audit: (event: s
       return
     }
     const account = Number(res.locals.id), now = Date.now()
-    if (!hasOption(account, 'crm')) { res.status(403).send('Настройки SMS-провайдера доступны при включённой CRM.'); return }
+    if (!canConfigureSms(account)) { res.status(403).send('Для выбора SMS-провайдера подключите SMS-опцию или собственный SMS-аккаунт.'); return }
     if (parsed.data.providerId === null) {
       sql.prepare('DELETE FROM sms_organization_provider_settings WHERE account=?').run(account)
     } else {
