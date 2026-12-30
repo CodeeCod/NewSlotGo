@@ -17,7 +17,7 @@ API keys are encrypted with the existing AES-256-GCM secret storage. API credent
 - `POST /v2/statuses/list` — delivery status polling (background worker).
 - Automatic JSON status callback is available after SMS Traffic enables it for the account. SlotGo receives it at `/api/smstraffic/webhook`; callback rows are matched by provider message ID, exact account login, recipient phone and, when present, trackingData. The callback accepts both `error_code` and `err_code` because the provider documentation uses both spellings.
 
-The primary and backup HTTP nodes are `api.smstraffic.ru` and `api2.smstraffic.ru`. Failover is limited to network errors and transient server errors. HTTP 4xx responses, including 429, are not retried automatically. A 429 response preserves the provider's Retry-After hint.
+The primary and backup HTTP nodes are `api.smstraffic.ru` and `api2.smstraffic.ru`. Failover is limited to network errors and transient server errors. HTTP 4xx responses, including 429, are not retried automatically. A 429 response preserves the provider's Retry-After hint (both delta-seconds and HTTP-date forms are supported and bounded to one hour).
 
 ## Notification routing
 
@@ -25,7 +25,7 @@ Owners can select GreenSMS or SMS Traffic as the active SMS provider, or inherit
 
 ## Delivery safety
 
-A per-recipient error in `destinations[]` is a failed submission even if the overall response has `success: true`. Explicit per-recipient rejection is stored as `undelivered`; definitive API 4xx failures are stored as `failed`. Ambiguous send outcomes are stored as `unknown` and must not be blindly resubmitted. HTTP 429 is retried only by the durable notification worker after the provider's `Retry-After` delay; a synchronous OTP submission records it as `failed`. SMS Traffic's `restrictiveId` deduplicates requests for one hour.
+A per-recipient error in `destinations[]` is a failed submission even if the overall response has `success: true`. Explicit per-recipient rejection is stored as `undelivered`; definitive API 4xx failures are stored as `failed`. Ambiguous send outcomes are stored as `unknown` and must not be blindly resubmitted. If the process stops while a row is `sending`, rows older than the two-minute send lease are recovered as `unknown` and reconciled by `trackingData`; they are never automatically resent. HTTP 429 is retried only by the durable notification worker after the provider's `Retry-After` delay; a synchronous OTP submission records it as `failed`. SMS Traffic's `restrictiveId` deduplicates requests for one hour.
 
 ## Callback enablement
 
