@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
-import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret } from './smstraffic-api'
+import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
 
@@ -85,9 +85,9 @@ async function sendQueuedSmsTraffic() {
   } catch (error) {
     const details = error as Error & { httpStatus?: number; retryAfter?: string | null; providerRejected?: boolean }
     if (details.httpStatus === 429) {
-      const seconds = Math.max(1,Math.min(3600,Number(details.retryAfter)||60))
+      const retryDelayMs = smsTrafficRetryDelayMs(details.retryAfter)
       sql.prepare("UPDATE smstraffic_outbox SET status='queued',next_attempt=?,error=?,updated_at=? WHERE id=? AND status='sending'")
-        .run(Date.now()+seconds*1000,(error instanceof Error?error.message:'Rate limited').slice(0,240),Date.now(),row.id)
+        .run(Date.now()+retryDelayMs,(error instanceof Error?error.message:'Rate limited').slice(0,240),Date.now(),row.id)
     } else {
       const providerRejected = Boolean(details.providerRejected)
       const definitiveHttpFailure = [400,401,402,403,404,409,422].includes(details.httpStatus || 0)
@@ -99,6 +99,9 @@ async function sendQueuedSmsTraffic() {
 }
 
 async function pollSmsTrafficStatuses() {
+  const recoveryNow = Date.now()
+  sql.prepare("UPDATE smstraffic_outbox SET status='unknown',error=COALESCE(error,?),updated_at=? WHERE status='sending' AND updated_at<=?")
+    .run('Процесс отправки прервался до подтверждения SMS; выполняется сверка статуса без повторной отправки.', recoveryNow, smsTrafficStaleSendCutoff(recoveryNow))
   const rows = sql.prepare("SELECT id,provider_message_id,tracking_data,secret_snapshot,status FROM smstraffic_outbox WHERE status IN ('accepted','unknown') AND updated_at<=? ORDER BY updated_at LIMIT 100").all(Date.now()-60_000) as any[]
   const groups = new Map<string,any[]>()
   for (const row of rows) {
