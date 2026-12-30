@@ -57,7 +57,7 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
     {balance && <p role="status">Баланс SMS Traffic: <strong>{balance.balance} {balance.currency}</strong> · проверено {new Date(balance.checkedAt || Date.now()).toLocaleString('ru-RU')}</p>}
     <p className="muted">Тарифная опция «SMS через SMS Traffic» управляется в разделе «Тарифы и опции».</p>
     <section className="greenSmsAnalytics"><h3>Операции за последние 30 дней</h3><p><strong>{summary?.total ?? '—'}</strong> сообщений</p>{summary?.rows?.length ? <div className="tableWrap"><table><thead><tr><th>Статус</th><th>Источник</th><th>Количество</th></tr></thead><tbody>{summary.rows.map((row:any,i:number)=><tr key={i}><td>{row.status}</td><td>{row.scope==='platform'?'Общий SlotGo':'Аккаунт организации'}</td><td>{row.count}</td></tr>)}</tbody></table></div> : <p>Операций пока нет.</p>}</section>
-    <p className="muted">Адрес callback для включения автоматических статусов: <code>/api/smstraffic/webhook</code>. SMS Traffic должен активировать JSON callback для API-аккаунта.</p>
+    <p className="muted">Автоматические статусы включаются поддержкой SMS Traffic. Сначала задайте в Amvera секрет <code>SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET</code> (не менее 32 символов), затем передайте поддержке URL <code>/api/smstraffic/webhook?token=***</code> с вашим секретом вместо звёздочек. Без корректного секрета callback отклоняется; резервный polling статусов продолжит работать.</p>
   </section>
 }
 
