@@ -59,7 +59,7 @@ export function queueSmsTraffic(account: number, eventType: string, eventKey: st
     const resolved = resolveAccount(account)
     if (!resolved.available || (resolved.scope === 'platform' && !hasOption(account, 'smstraffic'))) return false
     const phone = recipient.replace(/\D/g, '')
-    if (!/^\d{11,14}$/.test(phone) || !message.trim() || !eventKey.trim()) return false
+    if (!/^\d{8,15}$/.test(phone) || !message.trim() || !eventKey.trim()) return false
     const now = Date.now()
     const login = resolved.apiKey.split('/')[0]
     const result = sql.prepare(`INSERT OR IGNORE INTO smstraffic_outbox(
