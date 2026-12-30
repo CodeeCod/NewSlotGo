@@ -17,14 +17,15 @@ test('global SMS Traffic switch blocks every account while preserving configurat
     const storage = await import('../server/storage')
     db = storage.sql
     const traffic = await import('../server/smstraffic')
+    const secrets = await import('../server/secret-storage')
     assert.equal(traffic.isSmsTrafficAvailable(7), false, 'unconfigured platform account is unavailable by default')
 
-    db.prepare("INSERT INTO smstraffic_organization_settings(account,mode,sender,secret,updated_at) VALUES(7,'organization','OwnSender','encrypted-secret',?)").run(Date.now())
+    db.prepare("INSERT INTO smstraffic_organization_settings(account,mode,sender,secret,updated_at) VALUES(7,'organization','OwnSender',?,?)").run(secrets.encryptPlatformSecret('owner-login/owner-secret'), Date.now())
     const now = Date.now()
     db.prepare(`INSERT INTO smstraffic_outbox(
       account,account_scope,recipient,tracking_data,status,created_at,updated_at,
       message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt
-    ) VALUES(7,'organization','79990000000','module-switch-test','queued',?,?, 'test','OwnSender','encrypted-secret','created','module-switch-test','owner-login',0,?)`).run(now, now, now)
+    ) VALUES(7,'organization','79990000000','module-switch-test','queued',?,?, 'test','OwnSender',?,'created','module-switch-test','owner-login',0,?)`).run(now, now, secrets.encryptPlatformSecret('owner-login/owner-secret'), now)
 
     const handlers = new Map<string, Function>()
     const app = {
