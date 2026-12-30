@@ -83,7 +83,7 @@ async function sendQueuedSmsTraffic() {
     sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status='accepted',error=NULL,updated_at=? WHERE id=? AND status='sending'")
       .run(sent.providerMessageId,Date.now(),row.id)
   } catch (error) {
-    const details = error as Error & { httpStatus?: number; retryAfter?: string | null }
+    const details = error as Error & { httpStatus?: number; retryAfter?: string | null; providerRejected?: boolean }
     if (details.httpStatus === 429) {
       const seconds = Math.max(1,Math.min(3600,Number(details.retryAfter)||60))
       sql.prepare("UPDATE smstraffic_outbox SET status='queued',next_attempt=?,error=?,updated_at=? WHERE id=? AND status='sending'")
