@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
-import { hasOption, setOptionGloballyEnabled } from './plans'
+import { hasOption, isOptionGloballyEnabled } from './plans'
 import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey, normalizeSmsTrafficDeliveryDate, buildSmsTrafficEventKey, buildSmsTrafficRequestHash, calculateSmsTrafficSegments } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
@@ -47,8 +47,8 @@ function moduleEnabled() {
   return row ? !!row.enabled : true
 }
 function platformSettings(): Settings {
-  const row = sql.prepare('SELECT enabled,sender,secret,callback_secret AS callbackSecret,updated_at AS updatedAt FROM smstraffic_platform_settings WHERE id=1').get() as any
-  return row ? { enabled: !!row.enabled, sender: row.sender, secret: row.secret, callbackSecret: row.callbackSecret || '', updatedAt: Number(row.updatedAt) } : { enabled: false, sender: '', secret: '', callbackSecret: '', updatedAt: 0 }
+  const row = sql.prepare('SELECT sender,secret,callback_secret AS callbackSecret,updated_at AS updatedAt FROM smstraffic_platform_settings WHERE id=1').get() as any
+  return row ? { enabled: isOptionGloballyEnabled('smstraffic'), sender: row.sender, secret: row.secret, callbackSecret: row.callbackSecret || '', updatedAt: Number(row.updatedAt) } : { enabled: isOptionGloballyEnabled('smstraffic'), sender: '', secret: '', callbackSecret: '', updatedAt: 0 }
 }
 function organizationSettings(account: number) {
   const row = sql.prepare('SELECT mode,sender,secret,updated_at AS updatedAt FROM smstraffic_organization_settings WHERE account=?').get(account) as any
@@ -351,11 +351,10 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     res.json({ enabled: value.enabled, moduleEnabled: moduleEnabled(), sender: value.sender, configured: !!value.secret, callbackConfigured: !!value.callbackSecret, callbackToken: value.callbackSecret ? decryptPlatformSecret(value.callbackSecret) : '', updatedAt: value.updatedAt })
   })
   app.put('/api/admin/smstraffic/settings', async (req, res) => {
-    const parsed = z.object({ enabled: z.boolean(), sender: z.string().trim().max(11).default(''), apiKey: z.string().trim().max(200).optional(), callbackSecret: z.string().trim().min(32).max(256).optional() }).strict().safeParse(req.body)
+    const parsed = z.object({ sender: z.string().trim().max(11).default(''), apiKey: z.string().trim().max(200).optional(), callbackSecret: z.string().trim().min(32).max(256).optional() }).strict().safeParse(req.body)
     if (!parsed.success) { sendApiError(res, 400, 'Проверьте настройки SMS Traffic.'); return }
     const previous = platformSettings()
     const apiKey = parsed.data.apiKey || (previous.secret ? decryptPlatformSecret(previous.secret) : '')
-    if (parsed.data.enabled && !apiKey) { sendApiError(res, 409, 'Для включения SMS Traffic сначала укажите API Key.'); return }
     if (parsed.data.apiKey) {
       try { await checkSmsTrafficAccount(parsed.data.apiKey) }
       catch (error) { sendApiError(res, 400, error instanceof Error ? error.message : 'Не удалось проверить API Key SMS Traffic.'); return }
@@ -363,13 +362,8 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     const now = Date.now()
     const callbackSecret = parsed.data.callbackSecret ? encryptPlatformSecret(parsed.data.callbackSecret) : previous.callbackSecret
     sql.prepare('INSERT INTO smstraffic_platform_settings(id,enabled,sender,secret,callback_secret,updated_at) VALUES(1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,sender=excluded.sender,secret=excluded.secret,callback_secret=excluded.callback_secret,updated_at=excluded.updated_at')
-      .run(+parsed.data.enabled, parsed.data.sender, apiKey ? encryptPlatformSecret(apiKey) : '', callbackSecret, now)
-    // The shared-account switch also controls whether SMS Traffic is offered as a tariff option.
-    // The protected option remains stored in plans and reappears when the shared account is re-enabled.
-    setOptionGloballyEnabled('smstraffic', parsed.data.enabled)
-    audit(parsed.data.enabled ? 'Глобально включён общий аккаунт SMS Traffic' : 'Глобально отключён общий аккаунт SMS Traffic', parsed.data.enabled
-      ? 'Общий аккаунт снова доступен организациям согласно назначенным тарифам; собственные аккаунты и GreenSMS не затронуты.'
-      : 'Общий аккаунт скрыт из тарифов и недоступен организациям; настройки, токены и история сохранены, собственные аккаунты и GreenSMS не затронуты.')
+      .run(+previous.enabled, parsed.data.sender, apiKey ? encryptPlatformSecret(apiKey) : '', callbackSecret, now)
+    audit('Обновлены настройки общего аккаунта SMS Traffic', 'API Key и имя отправителя сохранены; глобальная доступность управляется в разделе «Тарифы и опции».')
     res.json({ ok: true, enabled: parsed.data.enabled, configured: !!apiKey, callbackConfigured: !!callbackSecret, callbackToken: callbackSecret ? decryptPlatformSecret(callbackSecret) : '', updatedAt: now })
   })
   app.get('/api/admin/smstraffic/summary', (req,res) => {
