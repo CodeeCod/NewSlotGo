@@ -134,7 +134,7 @@ function Calendar({a,manage,home}:{a:Account|null,manage:(s?:boolean)=>void,home
  {dialog==='Фильтры'&&<button className="primary wide" onClick={()=>A('')}>Готово</button>}</aside>
  return <><header className="calendarTop">{a?<Brand/>:<button style={{padding:0}} aria-label="На главную" onClick={home}><Brand/></button>}
  <nav><button className="selected" onClick={()=>{go(today());L(false)}}><CalendarDays/>Календарь</button><button onClick={()=>open('Онлайн-запись')}><CalendarPlus/>Онлайн-запись</button></nav>
- {a?<div className="shop company"><UserRound/>{a.company}</div>:<div className="shop">{biz>0&&biz<4?<Car/>:<Scissors/>}{businesses[biz]}<ChevronDown/><select aria-label="Организация" value={biz} onChange={e=>{B(+e.target.value);F(ids)}}>{businesses.map((n,i)=><option key={i} value={i}>{n}</option>)}</select></div>}<button className="ownerButton" onClick={()=>manage()}><UserRound/>{a?'Моя команда':'Кабинет владельца'}</button></header>
+ {a?<div className="shop company"><UserRound/>{a.company}</div>:<div className="shop">{biz>0&&biz<4?<Car/>:<Scissors/>}{businesses[biz]}<ChevronDown/><select aria-label="Организация" value={biz} onChange={e=>{B(+e.target.value);F(ids)}}>{businesses.map((n,i)=><option key={i} value={i}>{n}</option>)}</select></div>}<button className="ownerButton" onClick={()=>manage()}><UserRound/>{a?'Управление':'Кабинет владельца'}</button></header>
  <main>{filters}<section>
  <div className="toolbar"><button className="border" onClick={()=>go(today())}>Сегодня</button>{arrows(n=>go(shift(day,n)))}<h1 onClick={()=>mobile&&A('Фильтры')}>{dateLabel(day)}<span>, {fmt(day,{weekday:'long'})}</span></h1>
  <button className="mobile" aria-label="Дата и специалисты" onClick={()=>A('Фильтры')}><UsersRound/></button>
