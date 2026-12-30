@@ -90,6 +90,8 @@ export function SmsTrafficOwnerSettings({ token }: { token: string }) {
     try {
       const value = await call('private/smstraffic/test', token, 'POST', { phone, message })
       setNotice('Тестовое SMS принято провайдером. ID: ' + value.providerMessageId + '. Фактическая доставка будет подтверждена отдельно.')
+      const rows = await call('private/smstraffic/history', token)
+      setHistory(rows.rows || [])
     } catch (e: any) { setError(e.message || 'Не удалось отправить тестовое SMS.') }
     finally { setBusy(false) }
   }
@@ -126,5 +128,9 @@ export function SmsTrafficOwnerSettings({ token }: { token: string }) {
       <label>Текст сообщения<input value={message} onChange={e => setMessage(e.target.value)} maxLength={400}/></label>
       <button type="button" className="border" disabled={busy || !phone.trim() || !message.trim()} onClick={test}>{busy ? 'Отправка…' : 'Отправить тестовое SMS'}</button>
     </div>}
+    <section className="greenSmsAnalytics" data-testid="smstraffic-history">
+      <h3>История SMS Traffic</h3>
+      {!history.length ? <p>Сообщений пока нет.</p> : <div className="tableWrap"><table><thead><tr><th>Дата</th><th>Получатель</th><th>ID провайдера</th><th>Статус</th><th>Причина</th></tr></thead><tbody>{history.map(row => <tr key={row.id}><td>{new Date(row.createdAt).toLocaleString('ru-RU')}</td><td>{row.recipient}</td><td>{row.providerMessageId || '—'}</td><td>{row.status}</td><td>{row.error || '—'}</td></tr>)}</tbody></table></div>}
+    </section>
   </article>
 }
