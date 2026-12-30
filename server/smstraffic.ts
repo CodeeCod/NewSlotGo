@@ -99,7 +99,7 @@ async function sendQueuedSmsTraffic() {
 }
 
 async function pollSmsTrafficStatuses() {
-  const rows = sql.prepare("SELECT id,provider_message_id,tracking_data,secret_snapshot FROM smstraffic_outbox WHERE status='accepted' AND provider_message_id IS NOT NULL AND updated_at<=? ORDER BY updated_at LIMIT 100").all(Date.now()-60_000) as any[]
+  const rows = sql.prepare("SELECT id,provider_message_id,tracking_data,secret_snapshot,status FROM smstraffic_outbox WHERE status IN ('accepted','unknown') AND updated_at<=? ORDER BY updated_at LIMIT 100").all(Date.now()-60_000) as any[]
   const groups = new Map<string,any[]>()
   for (const row of rows) {
     const list=groups.get(row.secret_snapshot)||[]
@@ -110,21 +110,25 @@ async function pollSmsTrafficStatuses() {
   groups.forEach((items: any[], secret: string) => {
     tasks.push((async () => {
       try {
+        const ids=items.filter((item: any)=>item.provider_message_id).map((item: any)=>item.provider_message_id)
+        const trackingData=items.filter((item: any)=>item.status==='unknown' && item.tracking_data).map((item: any)=>item.tracking_data)
         const result = await smsTrafficRequest(decryptPlatformSecret(secret),'/v2/statuses/list',{
-          method:'POST',body:{ids:items.map((item: any)=>item.provider_message_id),extendedInfo:true},
+          method:'POST',body:{...(ids.length?{ids}:{}),...(trackingData.length?{trackingData}:{}),extendedInfo:true},
         })
-        for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status='accepted'").run(Date.now(),item.id)
+        for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status IN ('accepted','unknown')").run(Date.now(),item.id)
         const data = Array.isArray(result.data) ? result.data as any[] : []
         for (const status of data) {
-          const row=items.find((item: any)=>item.provider_message_id===String(status.smsId))
+          const row=items.find((item: any)=>(item.provider_message_id && item.provider_message_id===String(status.smsId)) || (item.status==='unknown' && item.tracking_data && item.tracking_data===String(status.trackingData)))
           if (!row || typeof status.status!=='string') continue
           const mapped=normalizeSmsTrafficStatus(status.status)
           if (mapped==='unknown') continue
-          sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='accepted'")
-            .run(mapped==='pending'?'accepted':mapped,status.statusExtended?.description||null,Date.now(),row.id)
+          const providerMessageId=typeof status.smsId==='string' && /^\\d{1,40}$/.test(status.smsId) ? status.smsId : row.provider_message_id
+          if (!providerMessageId) continue
+          sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status=?,error=?,updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
+            .run(providerMessageId,mapped==='pending'?'accepted':mapped,status.statusExtended?.description||null,Date.now(),row.id)
         }
       } catch {
-        for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status='accepted'").run(Date.now(),item.id)
+        for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status IN ('accepted','unknown')").run(Date.now(),item.id)
       }
     })())
   })
