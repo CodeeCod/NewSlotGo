@@ -312,7 +312,12 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
       sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status='accepted',updated_at=? WHERE id=? AND status='sending'").run(sent.providerMessageId,Date.now(),Number(inserted.lastInsertRowid))
       res.json({ ok: true, providerMessageId: sent.providerMessageId, status: 'accepted' })
     } catch (error) {
-      sql.prepare("UPDATE smstraffic_outbox SET status='unknown',error=?,updated_at=? WHERE id=? AND status='sending'").run((error instanceof Error?error.message:'Неизвестная ошибка').slice(0,240),Date.now(),Number(inserted.lastInsertRowid))
+      const details = error as Error & { httpStatus?: number; providerRejected?: boolean }
+      const providerRejected = Boolean(details.providerRejected)
+      const definitiveHttpFailure = [400,401,402,403,404,409,422,429].includes(details.httpStatus || 0)
+      const status = providerRejected ? 'undelivered' : definitiveHttpFailure ? 'failed' : 'unknown'
+      sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='sending'")
+        .run(status,(error instanceof Error?error.message:'Неизвестная ошибка').slice(0,240),Date.now(),Number(inserted.lastInsertRowid))
       sendApiError(res, 502, error instanceof Error ? error.message : 'Тестовое SMS не отправлено.')
     }
   })
