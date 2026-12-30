@@ -104,6 +104,7 @@ async function pollSmsTrafficStatuses() {
       const result = await smsTrafficRequest(decryptPlatformSecret(secret),'/v2/statuses/list',{
         method:'POST',body:{ids:items.map(item=>item.provider_message_id),extendedInfo:true},
       })
+      for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status='accepted'").run(Date.now(),item.id)
       const data = Array.isArray(result.data) ? result.data as any[] : []
       for (const status of data) {
         const row=items.find(item=>item.provider_message_id===String(status.smsId))
@@ -113,7 +114,9 @@ async function pollSmsTrafficStatuses() {
         sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status='accepted'")
           .run(mapped==='pending'?'accepted':mapped,status.statusExtended?.description||null,Date.now(),row.id)
       }
-    } catch { /* status polling is best-effort; the next cycle will retry */ }
+    } catch {
+      for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status='accepted'").run(Date.now(),item.id)
+    }
   }
 }
 
