@@ -148,8 +148,9 @@ export function findUniqueSmsTrafficStatusMatch<T extends { provider_message_id?
 ): T | null {
   const messageId = normalizeSmsTrafficMessageId(status.smsId)
   const trackingData = typeof status.trackingData === 'string' ? status.trackingData : ''
-  const candidates = messageId
-    ? items.filter(item => item.provider_message_id === messageId)
+  const byId = messageId ? items.filter(item => item.provider_message_id === messageId) : []
+  const candidates = byId.length
+    ? trackingData ? byId.filter(item => item.tracking_data === trackingData) : byId
     : trackingData
       ? items.filter(item => item.status === 'unknown' && item.tracking_data === trackingData)
       : []
