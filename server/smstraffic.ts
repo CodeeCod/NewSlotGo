@@ -140,8 +140,13 @@ async function pollSmsTrafficStatuses() {
           sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status=?,error=?,delivered_at=COALESCE(?,delivered_at),updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
             .run(providerMessageId,mapped==='pending'?'accepted':mapped,status.statusExtended?.description||null,deliveredAt,Date.now(),row.id)
         }
-      } catch {
-        for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status IN ('accepted','unknown')").run(Date.now(),item.id)
+      } catch (error) {
+        const details = error as Error & { httpStatus?: number; retryAfter?: string | null }
+        const now = Date.now()
+        const retryAt = details.httpStatus === 429
+          ? now + Math.max(0, smsTrafficRetryDelayMs(details.retryAfter) - 60_000)
+          : now
+        for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status IN ('accepted','unknown')").run(retryAt,item.id)
       }
     })())
   })
