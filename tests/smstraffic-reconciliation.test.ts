@@ -10,16 +10,17 @@ test('SMS Traffic callback reconciles unknown sends, stores provider ID and deli
   const previousDb = process.env.SLOTGO_DB
   const previousKey = process.env.SLOTGO_KEY_FILE
   const previousNodeEnv = process.env.NODE_ENV
-  const previousWebhookSecret = process.env.SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET
   const secret = 'smstraffic-webhook-test-secret-0123456789'
   process.env.SLOTGO_DB = join(directory, 'smstraffic.sqlite')
   process.env.SLOTGO_KEY_FILE = join(directory, 'slotgo-key')
   process.env.NODE_ENV = 'test'
-  process.env.SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET = secret
   let db: any
   try {
     const storage = await import('../server/storage')
     db = storage.sql
+    const { encryptPlatformSecret } = await import('../server/secret-storage')
+    db.prepare('INSERT INTO smstraffic_platform_settings(id,enabled,sender,secret,callback_secret,updated_at) VALUES(1,0,\'\',\'\',?,?)')
+      .run(encryptPlatformSecret(secret), Date.now())
     const { registerSmsTrafficRoutes } = await import('../server/smstraffic')
     let callback: ((req: any, res: any) => void) | undefined
     const app = {
@@ -89,8 +90,6 @@ test('SMS Traffic callback reconciles unknown sends, stores provider ID and deli
     else process.env.SLOTGO_KEY_FILE = previousKey
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV
     else process.env.NODE_ENV = previousNodeEnv
-    if (previousWebhookSecret === undefined) delete process.env.SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET
-    else process.env.SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET = previousWebhookSecret
     await rm(directory, { recursive: true, force: true })
   }
 })
