@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
-import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey, normalizeSmsTrafficDeliveryDate } from './smstraffic-api'
+import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey, normalizeSmsTrafficDeliveryDate, buildSmsTrafficEventKey, buildSmsTrafficRequestHash } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
 
@@ -31,6 +31,7 @@ sql.exec(`
 `)
 const smstrafficOutboxColumns = new Set((sql.pragma('table_info(smstraffic_outbox)') as { name: string }[]).map(column => column.name))
 if (!smstrafficOutboxColumns.has('delivered_at')) sql.exec('ALTER TABLE smstraffic_outbox ADD COLUMN delivered_at INTEGER')
+if (!smstrafficOutboxColumns.has('request_hash')) sql.exec("ALTER TABLE smstraffic_outbox ADD COLUMN request_hash TEXT NOT NULL DEFAULT ''")
 
 function platformSettings(): Settings {
   const row = sql.prepare('SELECT enabled,sender,secret,updated_at AS updatedAt FROM smstraffic_platform_settings WHERE id=1').get() as any
@@ -61,15 +62,21 @@ export function queueSmsTraffic(account: number, eventType: string, eventKey: st
     const resolved = resolveAccount(account)
     if (!resolved.available || (resolved.scope === 'platform' && !hasOption(account, 'smstraffic'))) return false
     const phone = recipient.replace(/\D/g, '')
-    if (!/^\d{8,15}$/.test(phone) || !message.trim() || message.length > 1000 || !eventKey.trim()) return false
+    if (!/^\d{8,15}$/.test(phone) || !message.trim() || message.length > 1000) return false
+    const namespacedEventKey = buildSmsTrafficEventKey(eventType, eventKey)
+    const requestHash = buildSmsTrafficRequestHash({
+      eventType, recipient: phone, message, sender: resolved.sender, accountScope: resolved.scope,
+    })
     const now = Date.now()
     const login = resolved.apiKey.split('/')[0]
     const result = sql.prepare(`INSERT OR IGNORE INTO smstraffic_outbox(
       account,account_scope,recipient,tracking_data,status,error,created_at,updated_at,
-      message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt
-    ) VALUES(?,?,?,?,'queued',NULL,?,?,?,?,?,?,?,?,0,?)`)
-      .run(account,resolved.scope,phone,randomUUID(),now,now,message.slice(0,4000),resolved.sender,encryptPlatformSecret(resolved.apiKey),eventType,eventKey,login,now)
-    return result.changes === 1
+      message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt,request_hash
+    ) VALUES(?,?,?,?,'queued',NULL,?,?,?,?,?,?,?,?,0,?,?)`)
+      .run(account,resolved.scope,phone,randomUUID(),now,now,message.slice(0,4000),resolved.sender,encryptPlatformSecret(resolved.apiKey),eventType,namespacedEventKey,login,now,requestHash)
+    if (result.changes === 1) return true
+    const existing = sql.prepare('SELECT request_hash FROM smstraffic_outbox WHERE account=? AND event_key=?').get(account,namespacedEventKey) as { request_hash: string } | undefined
+    return Boolean(existing && existing.request_hash && existing.request_hash === requestHash)
   } catch { return false }
 }
 
@@ -172,22 +179,43 @@ registerSmsProvider({
       throw Object.assign(new Error('Некорректный ключ идемпотентности SMS Traffic.'), { httpStatus: 400 })
     }
     const now = Date.now()
+    const eventKey = buildSmsTrafficEventKey('otp', idempotencyKey)
     const trackingData = normalizeSmsTrafficIdempotencyKey(idempotencyKey)
-    const legacyTrackingData = idempotencyKey.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)
-    const existing = sql.prepare('SELECT provider_message_id,status FROM smstraffic_outbox WHERE account=? AND tracking_data IN (?,?) ORDER BY CASE WHEN tracking_data=? THEN 0 ELSE 1 END LIMIT 1').get(account, trackingData, legacyTrackingData, trackingData) as { provider_message_id: string | null; status: string } | undefined
+    const phone = recipient.replace(/\D/g, '')
+    const requestHash = buildSmsTrafficRequestHash({
+      eventType: 'otp', recipient: phone, message, sender: resolved.sender, accountScope: resolved.scope,
+    })
+    const legacy = sql.prepare("SELECT provider_message_id,status,request_hash,recipient,message,sender,account_scope FROM smstraffic_outbox WHERE account=? AND event_type='otp' AND tracking_data=? ORDER BY id DESC LIMIT 1")
+      .get(account,trackingData) as any
+    const existing = legacy || sql.prepare("SELECT provider_message_id,status,request_hash,recipient,message,sender,account_scope FROM smstraffic_outbox WHERE account=? AND event_type='otp' AND event_key=?")
+      .get(account,eventKey) as any
     if (existing) {
-      if (existing.provider_message_id && existing.status !== 'unknown') return { providerId: 'smstraffic', providerMessageId: existing.provider_message_id, status: 'accepted' as const }
-      throw Object.assign(new Error('Результат предыдущей отправки SMS Traffic не подтверждён; повторная отправка запрещена.'), { httpStatus: 409 })
+      const existingHash = existing.request_hash || buildSmsTrafficRequestHash({
+        eventType: 'otp', recipient: existing.recipient, message: existing.message,
+        sender: existing.sender, accountScope: existing.account_scope,
+      })
+      if (existingHash !== requestHash) {
+        throw Object.assign(new Error('Ключ OTP уже использован для другого SMS-запроса.'), { httpStatus: 409 })
+      }
+      if (existing.provider_message_id && existing.status === 'accepted') {
+        return { providerId: 'smstraffic', providerMessageId: existing.provider_message_id, status: 'accepted' as const }
+      }
+      throw Object.assign(new Error('Результат предыдущей отправки OTP не подтверждён; повторная отправка запрещена.'), { httpStatus: 409 })
     }
-    const inserted = sql.prepare("INSERT OR IGNORE INTO smstraffic_outbox(account,account_scope,recipient,tracking_data,status,created_at,updated_at,message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt) VALUES(?,?,?,?,'sending',?,?,?,?,?,?,?,?,0,?)")
-      .run(account,resolved.scope,recipient.replace(/\D/g,''),trackingData,now,now,message.slice(0,4000),resolved.sender,encryptPlatformSecret(resolved.apiKey),'otp',idempotencyKey,resolved.apiKey.split('/')[0],now)
+    const inserted = sql.prepare("INSERT OR IGNORE INTO smstraffic_outbox(account,account_scope,recipient,tracking_data,status,created_at,updated_at,message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt,request_hash) VALUES(?,?,?,?,'sending',?,?,?,?,?,?,?,?,0,?,?)")
+      .run(account,resolved.scope,phone,trackingData,now,now,message.slice(0,4000),resolved.sender,encryptPlatformSecret(resolved.apiKey),'otp',eventKey,resolved.apiKey.split('/')[0],now,requestHash)
     if (!inserted.changes) {
-      throw Object.assign(new Error('Запрос с таким ключом идемпотентности уже обрабатывается или был обработан.'), { httpStatus: 409 })
+      const raced = sql.prepare("SELECT provider_message_id,status,request_hash FROM smstraffic_outbox WHERE account=? AND event_key=?").get(account,eventKey) as any
+      if (raced?.request_hash === requestHash && raced.provider_message_id && raced.status === 'accepted') {
+        return { providerId: 'smstraffic', providerMessageId: raced.provider_message_id, status: 'accepted' as const }
+      }
+      throw Object.assign(new Error('Запрос OTP с таким ключом уже обрабатывается или был обработан.'), { httpStatus: 409 })
     }
     const rowId = Number(inserted.lastInsertRowid)
     try {
       const sent = await sendSmsTrafficMessage(resolved.apiKey, { recipient, message, sender: resolved.sender, idempotencyKey })
-      sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status='accepted',updated_at=? WHERE id=? AND status='sending'").run(sent.providerMessageId, Date.now(), rowId)
+      sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status='accepted',updated_at=? WHERE id=? AND status='sending'")
+        .run(sent.providerMessageId, Date.now(), rowId)
       return { providerId: 'smstraffic', providerMessageId: sent.providerMessageId, status: 'accepted' as const }
     } catch (error) {
       const details = error as Error & { httpStatus?: number; providerRejected?: boolean }
