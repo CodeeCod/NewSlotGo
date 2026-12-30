@@ -22,9 +22,10 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [summary, setSummary] = useState<any>(null)
   async function load() {
-    const value = await call('admin/smstraffic/settings', token)
-    setSettings(value); setEnabled(!!value.enabled); setSender(value.sender || '')
+    const [value, stats] = await Promise.all([call('admin/smstraffic/settings', token), call('admin/smstraffic/summary', token)])
+    setSettings(value); setEnabled(!!value.enabled); setSender(value.sender || ''); setSummary(stats)
   }
   useEffect(() => { load().catch(e => setError(e.message)) }, [token])
   async function save(e: FormEvent) {
@@ -55,6 +56,8 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
     <button type="button" className="border" disabled={busy || !settings?.configured} onClick={refreshBalance}>Проверить баланс</button>
     {balance && <p role="status">Баланс SMS Traffic: <strong>{balance.balance} {balance.currency}</strong> · проверено {new Date(balance.checkedAt || Date.now()).toLocaleString('ru-RU')}</p>}
     <p className="muted">Тарифная опция «SMS через SMS Traffic» управляется в разделе «Тарифы и опции».</p>
+    <section className="greenSmsAnalytics"><h3>Операции за последние 30 дней</h3><p><strong>{summary?.total ?? '—'}</strong> сообщений</p>{summary?.rows?.length ? <div className="tableWrap"><table><thead><tr><th>Статус</th><th>Источник</th><th>Количество</th></tr></thead><tbody>{summary.rows.map((row:any,i:number)=><tr key={i}><td>{row.status}</td><td>{row.scope==='platform'?'Общий SlotGo':'Аккаунт организации'}</td><td>{row.count}</td></tr>)}</tbody></table></div> : <p>Операций пока нет.</p>}</section>
+    <p className="muted">Адрес callback для включения автоматических статусов: <code>/api/smstraffic/webhook</code>. SMS Traffic должен активировать JSON callback для API-аккаунта.</p>
   </section>
 }
 
