@@ -18,10 +18,10 @@ test('SMS Traffic callback reconciles unknown sends, stores provider ID and deli
   try {
     const storage = await import('../server/storage')
     db = storage.sql
-    const { encryptPlatformSecret } = await import('../server/secret-storage')
-    db.prepare('INSERT INTO smstraffic_platform_settings(id,enabled,sender,secret,callback_secret,updated_at) VALUES(1,0,\'\',\'\',?,?)')
-      .run(encryptPlatformSecret(secret), Date.now())
     const { registerSmsTrafficRoutes } = await import('../server/smstraffic')
+    const { encryptPlatformSecret } = await import('../server/secret-storage')
+    db.prepare("INSERT INTO smstraffic_platform_settings(id,enabled,sender,secret,callback_secret,updated_at) VALUES(1,0,'','',?,?)")
+      .run(encryptPlatformSecret(secret), Date.now())
     let callback: ((req: any, res: any) => void) | undefined
     const app = {
       post(path: string, handler: (req: any, res: any) => void) {
