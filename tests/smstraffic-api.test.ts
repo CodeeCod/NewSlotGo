@@ -119,6 +119,9 @@ test('SMS Traffic status reconciliation accepts only unique provider ID or track
   assert.equal(findUniqueSmsTrafficStatusMatch([accepted, unknown], { trackingData: 'track-b' }), unknown)
   assert.equal(findUniqueSmsTrafficStatusMatch([unknown, { ...unknown }], { trackingData: 'track-b' }), null)
   assert.equal(findUniqueSmsTrafficStatusMatch([accepted], { smsId: '999999999' }), null)
+  assert.equal(findUniqueSmsTrafficStatusMatch([unknown], { smsId: '999999999', trackingData: 'track-b' }), unknown)
+  const duplicateId = { ...accepted, tracking_data: 'track-b' }
+  assert.equal(findUniqueSmsTrafficStatusMatch([accepted, duplicateId], { smsId: '123456789', trackingData: 'track-b' }), duplicateId)
 })
 
 test('SMS Traffic provider message IDs normalize strings and safe numeric values only', () => {
