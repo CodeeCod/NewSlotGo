@@ -132,7 +132,7 @@ export function smsTrafficStaleSendCutoff(now = Date.now(), leaseMs = 120_000): 
 }
 
 export function normalizeSmsTrafficMessageId(value: unknown): string | null {
-  if (typeof value === 'string' && /^\\d{1,40}$/.test(value)) return value
+  if (typeof value === 'string' && /^[0-9]{1,40}$/.test(value)) return value
   if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value)
   return null
 }
