@@ -375,8 +375,8 @@ export function queueGreenSms(
 ) {
   try {
     if (!eventEnabled(account, eventType)) return false
-    const phone = recipient.replace(/\\D/g, '')
-    if (!/^\\d{11,14}$/.test(phone) || !message.trim()) return false
+    const phone = recipient.replace(/\D/g, '')
+    if (!/^\d{11,14}$/.test(phone) || !message.trim()) return false
     const channelSettings = readChannelSettings(account)
     const channel = channelSettings.eventChannels[eventType] || channelSettings.preferredChannel
     if (channel === 'sms' && getSmsProviderId(account) === 'smstraffic') {
