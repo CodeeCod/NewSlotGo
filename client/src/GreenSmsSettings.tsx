@@ -946,7 +946,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
     const [value, history, stats, costs, budget] = await Promise.all([request('private/greensms', token), request('private/greensms/messages', token), request('private/greensms/analytics?days=' + days, token), request('private/greensms/costs?days=' + days, token), request('private/greensms/cost-settings', token)])
     setMessages(history.rows || []); setAnalytics(stats); setCostAnalytics(costs); setCostSettings(budget); setBudgetInput(budget.monthlyLimitMinor === null ? '' : String(budget.monthlyLimitMinor / 100)); setBudgetCurrency(budget.currency || 'RUB'); setWarningPercent(budget.warningPercent || 80); setSettings(value); setMode(value.mode); setSender(value.sender || '')
     setEvents({ ...DEFAULT_EVENTS, ...(value.events || {}) })
-    if (value.planAvailable) setChannels(await request('private/greensms/channels', token))
+    if (value.planAvailable || value.mode === 'organization') setChannels(await request('private/greensms/channels', token))
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить настройки GreenSMS.')) }, [token, days])
   async function save(event: FormEvent) {
@@ -1021,23 +1021,23 @@ export function GreenSmsSettings({ token }: { token: string }) {
   return <article className="settingsCard">
     <div className="settingsHeading"><Plug/><div><h2>SMS через GreenSMS</h2><p>Выберите аккаунт для будущих сообщений. SlotGo не переключает плательщика автоматически.</p></div></div>
     {settings.moduleEnabled === false && <div className="greenSmsSection" role="alert"><strong>Модуль GreenSMS отключён суперадминистратором.</strong><p>Все отправки и запросы к провайдеру временно заблокированы. Настройки организации и история сохраняются.</p></div>}
-    {settings.moduleEnabled !== false && settings.planAvailable && mode !== 'disabled' && <GreenSmsAccountOverview token={token}/>}
+    {settings.moduleEnabled !== false && (settings.planAvailable || mode === 'organization') && mode !== 'disabled' && <GreenSmsAccountOverview token={token}/>}
     <form onSubmit={save}>
       <label>Источник отправки<select value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
         <option value="platform" disabled={!settings.planAvailable}>Общий аккаунт SlotGo {settings.platformAvailable ? '(доступен)' : '(пока недоступен)'}</option>
-        <option value="organization" disabled={!settings.planAvailable}>Мой аккаунт GreenSMS</option>
+        <option value="organization">Мой аккаунт GreenSMS</option>
         <option value="disabled">Отключить GreenSMS</option>
       </select></label>
       {mode === 'organization' && <label>API Token собственного аккаунта<input type="password" autoComplete="new-password" value={apiToken} onChange={e => setApiToken(e.target.value)} placeholder={settings.tokenSaved ? 'Токен сохранён — пустое поле оставит его без изменений' : 'Вставьте API Token GreenSMS'}/></label>}
       {mode === 'organization' && <label>Имя отправителя SMS<input value={sender} maxLength={11} onChange={e => setSender(e.target.value)} placeholder="Согласованное имя отправителя"/></label>}
-      {!settings.planAvailable && <p role="alert">Опция SMS через GreenSMS не включена в ваш тариф. Настроить её может суперадминистратор SlotGo.</p>}
+      {mode === 'platform' && !settings.planAvailable && <p role="alert">Общий аккаунт GreenSMS не входит в ваш тариф. Вы можете подключить собственный аккаунт GreenSMS.</p>}
       {mode === 'organization' && <p>Расходы на сообщения оплачиваются непосредственно из вашего аккаунта GreenSMS.</p>}
       {mode === 'platform' && <p>{settings.platformAvailable ? 'Общий аккаунт оплачивает SlotGo. Доступность SMS определяется опцией вашего тарифа.' : 'Общий аккаунт пока не включён администратором SlotGo.'}</p>}
       <EventSelector value={events} onChange={setEvents}/>
-      <button className="primary" disabled={busy || (mode !== 'disabled' && !settings.planAvailable) || (mode === 'platform' && !settings.platformAvailable)}>{busy ? 'Сохранение…' : 'Сохранить настройки'}</button>
-      <button type="button" className="border" disabled={busy || settings.moduleEnabled === false || mode === 'disabled' || !settings.planAvailable || (mode === 'platform' && !settings.platformAvailable)} onClick={testBalance}>Проверить подключение и баланс</button>
+      <button className="primary" disabled={busy || (mode === 'platform' && (!settings.planAvailable || !settings.platformAvailable))}>{busy ? 'Сохранение…' : 'Сохранить настройки'}</button>
+      <button type="button" className="border" disabled={busy || settings.moduleEnabled === false || mode === 'disabled' || (mode === 'platform' && (!settings.planAvailable || !settings.platformAvailable))} onClick={testBalance}>Проверить подключение и баланс</button>
     </form>
-    {settings.planAvailable && <section className="greenSmsChannels">
+    {(settings.planAvailable || mode === 'organization') && <section className="greenSmsChannels">
       <h3>Каналы уведомлений</h3>
       <p>Выбранный канал используется для новых автоматических уведомлений. SlotGo не переключает плательщика или канал автоматически. При отсутствии обязательного согласия или шаблона сообщение не ставится в очередь.</p>
       <label>Основной канал<select value={channels.preferredChannel} onChange={e => setChannels((old: any) => ({ ...old, preferredChannel: e.target.value }))}>
@@ -1089,7 +1089,7 @@ export function GreenSmsSettings({ token }: { token: string }) {
     </section>}
     <TestSmsForm phone={testPhone} setPhone={setTestPhone} message={testMessage} setMessage={setTestMessage} onSend={testSend} busy={busy} disabled={settings.moduleEnabled === false}/>
 
-    {settings.planAvailable && <section className="greenSmsTest">
+    {(settings.planAvailable || mode === 'organization') && <section className="greenSmsTest">
       <h3>Тестовая отправка Viber и WhatsApp</h3>
       <p>Отправка реальная и платная. Результат появится в общей истории и расходах GreenSMS. Получатель должен заранее дать согласие, зарегистрированное ниже для выбранного канала.</p>
       <label>Канал тестирования<select value={testChannel} onChange={e => setTestChannel(e.target.value as 'viber' | 'whatsapp')}>
