@@ -74,7 +74,7 @@ export function SmsTrafficOwnerSettings({ token }: { token: string }) {
   const [notice, setNotice] = useState('')
   const [history, setHistory] = useState<any[]>([])
   async function load() {
-    const [value, provider, rows] = await Promise.all([call('private/smstraffic/settings', token), call('private/sms/provider', token), call('private/smstraffic/history', token)])
+    const [value, provider, rows] = await Promise.all([call('private/smstraffic/settings', token), call('private/sms/provider', token).catch(() => ({ override: null })), call('private/smstraffic/history', token)])
     setSettings(value); setMode(value.mode); setSender(value.sender || ''); setProviderId(provider.override || 'platform'); setHistory(rows.rows || [])
   }
   useEffect(() => { load().catch(e => setError(e.message)) }, [token])
