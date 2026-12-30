@@ -7,6 +7,7 @@ import {all,save} from './storage'
 import {ownerRoutes} from './owners'
 import {pushRoutes} from './push'
 import {registerGreenSmsRoutes} from './greensms'
+import {registerSmsTrafficRoutes} from './smstraffic'
 import {registerMaxRoutes} from './max'
 import {registerGreenSmsAdvancedAnalyticsRoutes} from './greensms-advanced-analytics'
 import {registerGreenSmsFinancialRoutes} from './greensms-financial'
@@ -21,6 +22,7 @@ export async function registerRoutes(server:Server,app:Express){
  registerYooKassaWebhookRoutes(app)
  registerMaxRoutes(app,audit)
  registerGreenSmsRoutes(app,audit)
+ registerSmsTrafficRoutes(app,audit)
  registerSmsProviderSettingsRoutes(app,audit)
  registerGreenSmsAdvancedAnalyticsRoutes(app)
  registerGreenSmsFinancialRoutes(app)
