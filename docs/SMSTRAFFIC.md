@@ -37,3 +37,6 @@ Automatic JSON status delivery must be enabled by SMS Traffic support. Set `SLOT
 2. Configure `SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET` in Amvera and ask support to enable JSON delivery callbacks using the secret callback URL. Confirm that SMS Traffic preserves the query string when calling the URL.
 3. Confirm approved sender name and destination country/operator rules.
 4. Test using an organization-owned account before enabling the global account.
+
+
+The outbox stores the provider-confirmed delivery timestamp separately from the last status update time. Existing databases are upgraded additively with a nullable `delivered_at` column; messages without a provider delivery date show no delivery time rather than an inferred timestamp.
