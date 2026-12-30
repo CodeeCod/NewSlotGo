@@ -17,6 +17,28 @@ test('SMS Traffic admin analytics, journal filters and reliability endpoints exp
     const storage = await import('../server/storage')
     db = storage.sql
     const traffic = await import('../server/smstraffic')
+    const plans = await import('../server/plans')
+    const planConfig = plans.pricing()
+    const startPlan = planConfig.plans.find((plan: any) => plan.id === 'start')!
+    startPlan.options.push('smstraffic')
+    db.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(planConfig))
+    assert.equal(plans.hasOption(777, 'smstraffic'), true)
+    plans.setOptionGloballyEnabled('smstraffic', false)
+    assert.equal(plans.isOptionGloballyEnabled('smstraffic'), false)
+    assert.equal(plans.hasOption(777, 'smstraffic'), false)
+    assert.equal(plans.pricing().plans.find((plan: any) => plan.id === 'start')!.options.includes('smstraffic'), true)
+
+    // An organization-owned SMS Traffic account must remain available even
+    // while the shared-account tariff option is globally disabled.
+    const secrets = await import('../server/secret-storage')
+    db.prepare(`INSERT INTO smstraffic_organization_settings(account,mode,sender,secret,updated_at)
+      VALUES(?,?,?,?,?)`).run(777,'organization','OwnSender',secrets.encryptPlatformSecret('own-login/own-secret'),Date.now())
+    assert.equal(traffic.isSmsTrafficAvailable(777), true)
+    assert.equal(plans.hasOption(777, 'smstraffic'), false)
+
+    plans.setOptionGloballyEnabled('smstraffic', true)
+    assert.equal(plans.isOptionGloballyEnabled('smstraffic'), true)
+    assert.equal(plans.hasOption(777, 'smstraffic'), true)
     const now = Date.now()
     const insert = db.prepare(`INSERT INTO smstraffic_outbox(
       account,account_scope,recipient,tracking_data,status,created_at,updated_at,

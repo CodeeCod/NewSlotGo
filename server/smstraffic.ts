@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
-import { hasOption } from './plans'
+import { hasOption, setOptionGloballyEnabled } from './plans'
 import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey, normalizeSmsTrafficDeliveryDate, buildSmsTrafficEventKey, buildSmsTrafficRequestHash, calculateSmsTrafficSegments } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
@@ -359,7 +359,12 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     const now = Date.now()
     sql.prepare('INSERT INTO smstraffic_platform_settings(id,enabled,sender,secret,updated_at) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,sender=excluded.sender,secret=excluded.secret,updated_at=excluded.updated_at')
       .run(+parsed.data.enabled, parsed.data.sender, apiKey ? encryptPlatformSecret(apiKey) : '', now)
-    audit(parsed.data.enabled ? 'Включён глобальный SMS Traffic' : 'Отключён глобальный SMS Traffic', 'Настройки сохранены; собственные аккаунты организаций не затронуты.')
+    // The shared-account switch also controls whether SMS Traffic is offered as a tariff option.
+    // The protected option remains stored in plans and reappears when the shared account is re-enabled.
+    setOptionGloballyEnabled('smstraffic', parsed.data.enabled)
+    audit(parsed.data.enabled ? 'Глобально включён общий аккаунт SMS Traffic' : 'Глобально отключён общий аккаунт SMS Traffic', parsed.data.enabled
+      ? 'Общий аккаунт снова доступен организациям согласно назначенным тарифам; собственные аккаунты и GreenSMS не затронуты.'
+      : 'Общий аккаунт скрыт из тарифов и недоступен организациям; настройки, токены и история сохранены, собственные аккаунты и GreenSMS не затронуты.')
     res.json({ ok: true, enabled: parsed.data.enabled, configured: !!apiKey, updatedAt: now })
   })
   app.get('/api/admin/smstraffic/summary', (req,res) => {
