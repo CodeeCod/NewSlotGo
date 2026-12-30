@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
-import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey } from './smstraffic-api'
+import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey, normalizeSmsTrafficDeliveryDate } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
 
@@ -29,6 +29,8 @@ sql.exec(`
   CREATE INDEX IF NOT EXISTS smstraffic_outbox_status_idx ON smstraffic_outbox(status,next_attempt,created_at);
   CREATE UNIQUE INDEX IF NOT EXISTS smstraffic_outbox_event_key_idx ON smstraffic_outbox(account,event_key) WHERE event_key<>'';
 `)
+const smstrafficOutboxColumns = new Set((sql.pragma('table_info(smstraffic_outbox)') as { name: string }[]).map(column => column.name))
+if (!smstrafficOutboxColumns.has('delivered_at')) sql.exec('ALTER TABLE smstraffic_outbox ADD COLUMN delivered_at INTEGER')
 
 function platformSettings(): Settings {
   const row = sql.prepare('SELECT enabled,sender,secret,updated_at AS updatedAt FROM smstraffic_platform_settings WHERE id=1').get() as any
@@ -132,8 +134,11 @@ async function pollSmsTrafficStatuses() {
           if (mapped==='unknown') continue
           const providerMessageId=normalizeSmsTrafficMessageId(status.smsId) || row.provider_message_id
           if (!providerMessageId && mapped==='pending') continue
-          sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status=?,error=?,updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
-            .run(providerMessageId,mapped==='pending'?'accepted':mapped,status.statusExtended?.description||null,Date.now(),row.id)
+          const deliveredAt = mapped === 'delivered'
+            ? normalizeSmsTrafficDeliveryDate(status.deliveryDate ?? status.delivery_date)
+            : null
+          sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status=?,error=?,delivered_at=COALESCE(?,delivered_at),updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
+            .run(providerMessageId,mapped==='pending'?'accepted':mapped,status.statusExtended?.description||null,deliveredAt,Date.now(),row.id)
         }
       } catch {
         for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status IN ('accepted','unknown')").run(Date.now(),item.id)
@@ -214,7 +219,7 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     if (!payload.success) { res.status(400).send('Invalid callback'); return }
     const findWithTracking = sql.prepare("SELECT id FROM smstraffic_outbox WHERE provider_message_id=? AND tracking_data=? AND account_login=? AND recipient=? AND status IN ('accepted','sending')")
     const findByMessageId = sql.prepare("SELECT id FROM smstraffic_outbox WHERE provider_message_id=? AND account_login=? AND recipient=? AND status IN ('accepted','sending')")
-    const updateCallbackStatus = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE id=? AND status IN ('accepted','sending')")
+    const updateCallbackStatus = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,delivered_at=COALESCE(?,delivered_at),updated_at=? WHERE id=? AND status IN ('accepted','sending')")
     for (const item of payload.data) {
       const mapped=normalizeSmsTrafficStatus(item.status)
       if (mapped==='unknown'||mapped==='pending') continue
@@ -227,7 +232,8 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
         : findByMessageId.all(smsId,item.login,phone)) as {id:number}[]
       const match=findUniqueSmsTrafficCallbackMatch(matches)
       if (!match) continue
-      updateCallbackStatus.run(mapped,errorCode?('SMS Traffic callback error '+errorCode):null,Date.now(),match.id)
+      const deliveredAt = mapped === 'delivered' ? normalizeSmsTrafficDeliveryDate(item.delivery_date) : null
+      updateCallbackStatus.run(mapped,errorCode?('SMS Traffic callback error '+errorCode):null,deliveredAt,Date.now(),match.id)
     }
     res.status(200).send('OK')
   })
@@ -297,7 +303,7 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
   })
   app.get('/api/private/smstraffic/history', (_req,res) => {
     const account=Number(res.locals.id)
-    const rows=sql.prepare('SELECT id,recipient,provider_message_id,status,error,created_at AS createdAt,updated_at AS updatedAt,event_type AS eventType FROM smstraffic_outbox WHERE account=? ORDER BY id DESC LIMIT 100').all(account)
+    const rows=sql.prepare('SELECT id,recipient,provider_message_id,status,error,created_at AS createdAt,updated_at AS updatedAt,delivered_at AS deliveredAt,event_type AS eventType FROM smstraffic_outbox WHERE account=? ORDER BY id DESC LIMIT 100').all(account)
     res.json({rows})
   })
   app.post('/api/private/smstraffic/test', async (req, res) => {
