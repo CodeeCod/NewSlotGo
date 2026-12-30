@@ -8,7 +8,7 @@ function safeError(value: unknown) {
     const record = value as Record<string, unknown>
     const message = typeof record.message === 'string' ? record.message : 'Неизвестная ошибка SMS Traffic.'
     const code = typeof record.code === 'number' ? record.code : undefined
-    return { message: message.replace(/[\\r\\n\\t<>]/g, ' ').slice(0, 220), code }
+    return { message: message.replace(/[\r\n\t<>]/g, ' ').slice(0, 220), code }
   }
   return { message: 'Неизвестная ошибка SMS Traffic.', code: undefined }
 }
@@ -19,7 +19,7 @@ export async function smsTrafficRequest(
   options: SmsTrafficRequestOptions = {},
 ): Promise<SmsTrafficResult> {
   if (!apiKey.trim() || !apiKey.includes('/')) throw new Error('Укажите API Key SMS Traffic в формате login/secret.')
-  if (!/^\\/v2\\/[a-z0-9/_-]+$/i.test(path)) throw new Error('Некорректный метод SMS Traffic API.')
+  if (!/^\/v2\/[a-z0-9/_-]+$/i.test(path)) throw new Error('Некорректный метод SMS Traffic API.')
   const method = options.method || 'GET'
   const fetchImpl = options.fetchImpl || fetch
   let lastError: Error | null = null
@@ -79,8 +79,8 @@ export async function checkSmsTrafficAccount(apiKey: string) {
 export async function sendSmsTrafficMessage(apiKey: string, input: {
   recipient: string; message: string; sender?: string; idempotencyKey: string
 }) {
-  const phone = input.recipient.replace(/^\\+/, '')
-  if (!/^\\d{8,15}$/.test(phone)) throw new Error('Номер получателя SMS Traffic должен содержать 8–15 цифр без знака +.')
+  const phone = input.recipient.replace(/^\+/, '')
+  if (!/^\d{8,15}$/.test(phone)) throw new Error('Номер получателя SMS Traffic должен содержать 8–15 цифр без знака +.')
   if (!input.message.trim() || input.message.length > 1000) throw new Error('Некорректный текст SMS.')
   const restrictiveId = input.idempotencyKey.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)
   if (restrictiveId.length < 8) throw new Error('Некорректный ключ идемпотентности SMS Traffic.')
@@ -95,7 +95,7 @@ export async function sendSmsTrafficMessage(apiKey: string, input: {
   })
   const destinations = Array.isArray(result.destinations) ? result.destinations as Record<string, unknown>[] : []
   const destination = destinations.find(item => String(item.phone) === phone) || destinations[0]
-  if (!destination || destination.error || typeof destination.id !== 'string' || !/^\\d{1,40}$/.test(destination.id)) {
+  if (!destination || destination.error || typeof destination.id !== 'string' || !/^\d{1,40}$/.test(destination.id)) {
     const error = destination?.error && typeof destination.error === 'object' ? safeError(destination.error) : { message: 'SMS Traffic не подтвердил приём сообщения.' }
     throw Object.assign(new Error('SMS Traffic: ' + error.message), { httpStatus: 502, providerCode: 'code' in error ? error.code : undefined })
   }
