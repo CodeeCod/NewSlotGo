@@ -43,5 +43,6 @@ test('SMS Traffic docs distinguish platform tariff entitlement from organization
   assert.match(docs, /тарифной опции/)
   assert.match(docs, /не зависит от глобального переключателя/)
   assert.match(routes, /hasOption\(account, 'smstraffic'\)/)
-  assert.match(routes, /Собственный аккаунт организации не зависит/)
+  assert.match(routes, /own\.mode === 'organization' \? !!own\.secret/)
+  assert.match(routes, /own\.mode === 'platform' && hasOption\(account, 'smstraffic'\)/)
 })
