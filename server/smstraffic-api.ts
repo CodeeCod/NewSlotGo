@@ -1,0 +1,111 @@
+const API_NODES = ['https://api.smstraffic.ru', 'https://api2.smstraffic.ru'] as const
+
+export type SmsTrafficResult = Record<string, unknown>
+export type SmsTrafficRequestOptions = { method?: 'GET' | 'POST'; body?: unknown; fetchImpl?: typeof fetch }
+
+function safeError(value: unknown) {
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    const message = typeof record.message === 'string' ? record.message : 'Неизвестная ошибка SMS Traffic.'
+    const code = typeof record.code === 'number' ? record.code : undefined
+    return { message: message.replace(/[\\r\\n\\t<>]/g, ' ').slice(0, 220), code }
+  }
+  return { message: 'Неизвестная ошибка SMS Traffic.', code: undefined }
+}
+
+export async function smsTrafficRequest(
+  apiKey: string,
+  path: string,
+  options: SmsTrafficRequestOptions = {},
+): Promise<SmsTrafficResult> {
+  if (!apiKey.trim() || !apiKey.includes('/')) throw new Error('Укажите API Key SMS Traffic в формате login/secret.')
+  if (!/^\\/v2\\/[a-z0-9/_-]+$/i.test(path)) throw new Error('Некорректный метод SMS Traffic API.')
+  const method = options.method || 'GET'
+  const fetchImpl = options.fetchImpl || fetch
+  let lastError: Error | null = null
+  for (let index = 0; index < API_NODES.length; index++) {
+    let response: Response
+    try {
+      response = await fetchImpl(API_NODES[index] + path, {
+        method,
+        headers: {
+          Authorization: 'Bearer ' + apiKey,
+          Accept: 'application/json',
+          ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(method === 'POST' ? { body: JSON.stringify(options.body ?? {}) } : {}),
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+      })
+    } catch (error) {
+      lastError = new Error('SMS Traffic: не удалось связаться с API.')
+      if (index === API_NODES.length - 1) throw lastError
+      continue
+    }
+    if ((response.status >= 500 || response.status === 408) && index < API_NODES.length - 1) continue
+    if (response.status === 429) {
+      const retryAfter = response.headers.get('Retry-After')
+      const error = new Error('SMS Traffic: превышен лимит запросов.' + (retryAfter ? ' Повторите через ' + retryAfter + ' сек.' : ''))
+      Object.assign(error, { httpStatus: 429, retryAfter })
+      throw error
+    }
+    const raw = response.status === 204 ? '' : await response.text()
+    let result: SmsTrafficResult = {}
+    if (raw) {
+      try { result = JSON.parse(raw) as SmsTrafficResult }
+      catch { throw Object.assign(new Error('SMS Traffic API вернул некорректный JSON (HTTP ' + response.status + ').'), { httpStatus: response.status }) }
+    }
+    if (!response.ok) {
+      const detail = safeError(result.error || result)
+      throw Object.assign(new Error('SMS Traffic: ' + detail.message), { httpStatus: response.status, providerCode: detail.code })
+    }
+    if (result.success === false) {
+      const detail = safeError(result.error)
+      throw Object.assign(new Error('SMS Traffic: ' + detail.message), { providerCode: detail.code, httpStatus: 502 })
+    }
+    return result
+  }
+  throw lastError || new Error('SMS Traffic API временно недоступен.')
+}
+
+export async function checkSmsTrafficAccount(apiKey: string) {
+  const result = await smsTrafficRequest(apiKey, '/v2/account')
+  const data = result.data && typeof result.data === 'object' ? result.data as Record<string, unknown> : {}
+  const balance = typeof data.account === 'string' || typeof data.account === 'number' ? String(data.account) : null
+  if (balance === null || !Number.isFinite(Number(balance))) throw new Error('SMS Traffic не вернул корректный баланс аккаунта.')
+  return { balance, currency: 'RUB' }
+}
+
+export async function sendSmsTrafficMessage(apiKey: string, input: {
+  recipient: string; message: string; sender?: string; idempotencyKey: string
+}) {
+  const phone = input.recipient.replace(/^\\+/, '')
+  if (!/^\\d{8,15}$/.test(phone)) throw new Error('Номер получателя SMS Traffic должен содержать 8–15 цифр без знака +.')
+  if (!input.message.trim() || input.message.length > 1000) throw new Error('Некорректный текст SMS.')
+  const restrictiveId = input.idempotencyKey.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)
+  if (restrictiveId.length < 8) throw new Error('Некорректный ключ идемпотентности SMS Traffic.')
+  const result = await smsTrafficRequest(apiKey, '/v2/send', {
+    method: 'POST',
+    body: {
+      channels: { sms: { message: input.message, transliterate: false, maxParts: 10 } },
+      destinations: [{ to: Number(phone), trackingData: restrictiveId }],
+      ...(input.sender ? { originator: input.sender } : {}),
+      restrictiveId,
+    },
+  })
+  const destinations = Array.isArray(result.destinations) ? result.destinations as Record<string, unknown>[] : []
+  const destination = destinations.find(item => String(item.phone) === phone) || destinations[0]
+  if (!destination || destination.error || typeof destination.id !== 'string' || !/^\\d{1,40}$/.test(destination.id)) {
+    const error = destination?.error && typeof destination.error === 'object' ? safeError(destination.error) : { message: 'SMS Traffic не подтвердил приём сообщения.' }
+    throw Object.assign(new Error('SMS Traffic: ' + error.message), { httpStatus: 502, providerCode: 'code' in error ? error.code : undefined })
+  }
+  return { providerMessageId: destination.id, trackingData: typeof destination.trackingData === 'string' ? destination.trackingData : restrictiveId, raw: destination }
+}
+
+export function normalizeSmsTrafficStatus(status: string): 'delivered' | 'undelivered' | 'pending' | 'unknown' {
+  const value = status.trim().toLowerCase().replace(/[ _-]+/g, ' ')
+  if (value === 'delivered' || value === 'read') return 'delivered'
+  if (value === 'non delivered' || value === 'not delivered' || value === 'undelivered') return 'undelivered'
+  if (['accepted', 'queued', 'sent', 'sending', 'submitted', 'enroute', 'en route', 'pending'].includes(value)) return 'pending'
+  return 'unknown'
+}
