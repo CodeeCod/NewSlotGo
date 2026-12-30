@@ -31,7 +31,7 @@ test('SMS Traffic callback setup is documented and uses the encrypted admin sett
   const routes = read('server/smstraffic.ts')
 
   assert.match(docs, /секрет callback не задаётся в `\.env`/i)
-  assert.match(docs, /не короче 32 символов/)
+  assert.match(docs, /не менее 32 символов/)
   assert.match(docs, /X-SMSTRAFFIC-SECRET/)
   assert.doesNotMatch(env, /SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET/)
   assert.doesNotMatch(routes, /process\.env\.SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET/)
