@@ -152,7 +152,7 @@ export function normalizeSmsTrafficIdempotencyKey(value: string): string {
 }
 
 export async function sendSmsTrafficMessage(apiKey: string, input: {
-  recipient: string; message: string; sender?: string; idempotencyKey: string
+  recipient: string; message: string; sender?: string; idempotencyKey: string; fetchImpl?: typeof fetch
 }) {
   const phone = input.recipient.replace(/^\+/, '')
   if (!/^\d{8,15}$/.test(phone)) throw new Error('Номер получателя SMS Traffic должен содержать 8–15 цифр без знака +.')
@@ -161,6 +161,7 @@ export async function sendSmsTrafficMessage(apiKey: string, input: {
   const restrictiveId = normalizeSmsTrafficIdempotencyKey(input.idempotencyKey)
   const result = await smsTrafficRequest(apiKey, '/v2/send', {
     method: 'POST',
+    fetchImpl: input.fetchImpl,
     body: {
       channels: { sms: { message: input.message, transliterate: false, maxParts: 10 } },
       destinations: [{ to: Number(phone), trackingData: restrictiveId }],

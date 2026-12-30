@@ -194,7 +194,7 @@ test('SMS Traffic retries POST on backup after 5xx while preserving idempotency 
     return new Response(JSON.stringify({ success: true, destinations: [{ phone: 78000000001, id: '123456789' }] }), { status: 200 })
   }) as typeof fetch
   const result = await sendSmsTrafficMessage('123/token', {
-    recipient: '+78000000001', message: 'Retry safely', idempotencyKey: 'same-request-key-0001',
+    recipient: '+78000000001', message: 'Retry safely', idempotencyKey: 'same-request-key-0001', fetchImpl,
   })
   assert.equal(result.providerMessageId, '123456789')
   assert.equal(requests.length, 2)
