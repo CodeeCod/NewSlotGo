@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto'
 const API_NODES = ['https://api.smstraffic.ru', 'https://api2.smstraffic.ru'] as const
 
 export type SmsTrafficResult = Record<string, unknown>
@@ -108,4 +109,11 @@ export function normalizeSmsTrafficStatus(status: string): 'delivered' | 'undeli
   if (['non delivered','not delivered','undelivered','rejected','expired','deleted','unknown status'].includes(value)) return 'undelivered'
   if (['', 'accepted', 'queued', 'sent', 'sending', 'submitted', 'enroute', 'en route', 'pending', 'buffered smsc'].includes(value)) return 'pending'
   return 'unknown'
+}
+
+export function verifySmsTrafficWebhookSecret(configuredSecret: string | undefined, suppliedSecret: string): boolean {
+  if (!configuredSecret || configuredSecret.length < 32) return false
+  const expected = Buffer.from(configuredSecret, 'utf8')
+  const supplied = Buffer.from(suppliedSecret, 'utf8')
+  return expected.length === supplied.length && timingSafeEqual(expected, supplied)
 }
