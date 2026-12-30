@@ -108,11 +108,11 @@ test('SMS Traffic queue and OTP are idempotent across retries, concurrency and e
     assert.equal(queueSmsTraffic(71, 'booking', otpInput.idempotencyKey, otpInput.recipient, 'Другой текст'), false)
     assert.equal(queueSmsTraffic(71, 'reminder', otpInput.idempotencyKey, otpInput.recipient, 'Напоминание'), true)
     const rows = db.prepare('SELECT event_type,event_key,request_hash,status FROM smstraffic_outbox ORDER BY id').all() as any[]
-    assert.equal(rows.length, 3)
-    assert.equal(rows[0].event_type, 'otp')
-    assert.equal(rows[1].event_type, 'booking')
-    assert.equal(rows[2].event_type, 'reminder')
-    assert.ok(rows.every(row => row.request_hash.length === 64))
+    assert.equal(rows.length, 5)
+    assert.deepEqual(rows.map(row => row.event_type), ['otp','legacy','otp','booking','reminder'])
+    assert.equal(rows[0].request_hash, '')
+    assert.equal(rows[1].request_hash, '')
+    assert.ok(rows.slice(2).every(row => row.request_hash.length === 64))
     // A network timeout leaves the OTP in unknown state. Retrying the same key
     // must be rejected without issuing another provider request.
     db.prepare("INSERT INTO smstraffic_organization_settings(account,mode,sender,secret,updated_at) VALUES(72,'organization','SlotGo',?,?)")
