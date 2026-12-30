@@ -1,5 +1,5 @@
 import type { Express } from 'express'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
@@ -175,21 +175,35 @@ registerSmsProvider({
 export function registerSmsTrafficRoutes(app: Express, audit: (event: string, detail?: string) => void) {
   startSmsTrafficWorker()
   app.post('/api/smstraffic/webhook', (req, res) => {
+    const configuredSecret = process.env.SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET || ''
+    if (configuredSecret.length < 32) {
+      res.status(503).send('SMS Traffic callback authentication is not configured')
+      return
+    }
+    const suppliedSecret = typeof req.query.token === 'string' ? req.query.token : req.get('x-smstraffic-secret') || ''
+    const expected = Buffer.from(configuredSecret, 'utf8')
+    const supplied = Buffer.from(suppliedSecret, 'utf8')
+    if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+      res.status(401).send('Unauthorized')
+      return
+    }
     const payload = z.array(z.object({
-      login:z.string().max(120), sms_id:z.string().regex(/^\d{1,40}$/),
+      login:z.string().min(1).max(120), sms_id:z.string().regex(/^\\d{1,40}$/),
+      phone_number:z.string().min(8).max(22), channel:z.literal('sms'),
       tracking_data:z.string().max(40).optional(), status:z.string().max(80),
       delivery_date:z.string().max(80).optional(), error_code:z.number().optional(), err_code:z.number().optional(),
     }).passthrough()).max(50).safeParse(req.body)
     if (!payload.success) { res.status(400).send('Invalid callback'); return }
-    const withTracking = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND tracking_data=? AND account_login=? AND status IN ('accepted','sending')")
-    const byMessageId = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND account_login=? AND status IN ('accepted','sending')")
+    const withTracking = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND tracking_data=? AND account_login=? AND recipient=? AND status IN ('accepted','sending')")
+    const byMessageId = sql.prepare("UPDATE smstraffic_outbox SET status=?,error=?,updated_at=? WHERE provider_message_id=? AND account_login=? AND recipient=? AND status IN ('accepted','sending')")
     for (const item of payload.data) {
       const mapped=normalizeSmsTrafficStatus(item.status)
       if (mapped==='unknown'||mapped==='pending') continue
       const errorCode=item.error_code ?? item.err_code ?? 0
+      const phone=item.phone_number.replace(/\\D/g,'')
       const args=[mapped,errorCode?('SMS Traffic callback error '+errorCode):null,Date.now(),item.sms_id]
-      if (item.tracking_data) withTracking.run(...args,item.tracking_data,item.login.split(':')[0])
-      else byMessageId.run(...args,item.login.split(':')[0])
+      if (item.tracking_data) withTracking.run(...args,item.tracking_data,item.login,phone)
+      else byMessageId.run(...args,item.login,phone)
     }
     res.status(200).send('OK')
   })
