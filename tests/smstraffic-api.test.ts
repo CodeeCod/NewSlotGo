@@ -83,3 +83,13 @@ test('SMS Traffic 429 response is surfaced with Retry-After and is not retried o
   )
   assert.equal(calls,1)
 })
+
+test('SMS Traffic webhook secret requires a configured 32-character secret and compares safely', async () => {
+  const { verifySmsTrafficWebhookSecret } = await import('../server/smstraffic-api')
+  const secret = 'a'.repeat(64)
+  assert.equal(verifySmsTrafficWebhookSecret(undefined, secret), false)
+  assert.equal(verifySmsTrafficWebhookSecret('short', 'short'), false)
+  assert.equal(verifySmsTrafficWebhookSecret(secret, secret), true)
+  assert.equal(verifySmsTrafficWebhookSecret(secret, 'b'.repeat(64)), false)
+  assert.equal(verifySmsTrafficWebhookSecret(secret, secret.slice(1)), false)
+})
