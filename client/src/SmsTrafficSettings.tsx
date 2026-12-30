@@ -73,7 +73,7 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
     try {
       const value = await call('admin/smstraffic/module', token, 'PUT', { enabled: next })
       setModuleEnabled(!!value.enabled)
-      setNotice(next ? 'Модуль SMS Traffic включён для всех аккаунтов.' : 'SMS Traffic глобально отключён. Настройки, ключи, очередь и callback сохранены.')
+      setNotice(next ? 'Модуль SMS Traffic включён для всех аккаунтов.' : 'Модуль SMS Traffic отключён. Настройки, ключи, очередь и callback сохранены. GreenSMS продолжает работать независимо.')
       await load()
     } catch (e: any) { setError(e.message || 'Не удалось изменить состояние модуля.') }
     finally { setModuleBusy(false) }
@@ -241,15 +241,15 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
       <div hidden={activeSection !== 'settings'} id="smstraffic-settings">
         <section className="greenSmsSection" data-testid="smstraffic-global-toggle">
           <h3>Глобальное управление модулем</h3>
-          <p>Полное отключение блокирует отправку и polling через все аккаунты SMS Traffic, включая собственные аккаунты организаций. Ключи, настройки, очередь и история сохраняются. Callback продолжает принимать статусы уже отправленных SMS.</p>
+          <p>Полное отключение интеграции SMS Traffic блокирует отправку и polling через все аккаунты SMS Traffic, включая собственные аккаунты организаций. Ключи, настройки, очередь и история сохраняются. Callback продолжает принимать статусы уже отправленных SMS. Интеграция GreenSMS управляется отдельно и этой настройкой не затрагивается.</p>
           <label><input type="checkbox" checked={moduleEnabled} disabled={moduleBusy} onChange={e => void saveModuleEnabled(e.target.checked)}/> Модуль SMS Traffic включён</label>
           {!moduleEnabled && <p role="alert">SMS Traffic глобально отключён. Очередь сохранена и возобновится после включения; входящие callback продолжают обновлять статусы.</p>}
         </section>
         <section className="greenSmsSection">
           <h3>Общий аккаунт SlotGo</h3>
-          <p>Общий аккаунт доступен организациям только при включённой тарифной опции «SMS через SMS Traffic». Отключение общего аккаунта не отключает собственные аккаунты организаций.</p>
+          <p>Этот переключатель управляет доступностью общего аккаунта SMS Traffic для всех организаций. При отключении системная опция «SMS через SMS Traffic» автоматически исчезает из тарифов; сохранённые назначения тарифов, настройки, токены и история отправок не удаляются. Владельцы могут продолжать использовать собственные аккаунты GreenSMS независимо от этой настройки.</p>
           <form onSubmit={save}>
-            <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/> Разрешить использование общего аккаунта SMS Traffic</label>
+            <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/> Глобально включить общий аккаунт SMS Traffic</label>
             <label>API Key<input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={settings?.configured ? 'Ключ сохранён; оставьте пустым без изменений' : 'login/secret'} maxLength={200}/></label>
             <label>Имя отправителя<input value={sender} onChange={e => setSender(e.target.value)} maxLength={11} placeholder="SlotGo"/></label>
             <button className="primary" disabled={busy}>{busy ? 'Сохранение…' : 'Сохранить настройки общего аккаунта'}</button>
@@ -266,9 +266,9 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
           <p>Для аутентификации задайте в Amvera переменную <code>SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET</code> длиной не менее 32 символов. Затем передайте поддержке SMS Traffic URL вида <code>{callbackUrl}?token=***</code> через согласованный приватный канал. Никогда не публикуйте URL с секретом.</p>
           <p>Callback обрабатывает подтверждённые статусы уже отправленных SMS. Если callback недоступен, SlotGo использует резервный polling. После включения callback провайдером отправьте тестовое SMS и проверьте изменение статуса в журнале.</p>
         </section>
-        <section className="greenSmsSection">
-          <h3>Доступ к тарифной опции</h3>
-          <p>Опция «SMS через SMS Traffic» настраивается отдельно в разделе «Тарифы и опции». Общий аккаунт SlotGo не будет использоваться организацией без этой опции. Собственный аккаунт организации оплачивается напрямую провайдеру.</p>
+        <section className="greenSmsSection" data-testid="smstraffic-tariff-option-info">
+          <h3>Системная опция тарифов</h3>
+          <p>«SMS через SMS Traffic» — защищённая системная опция: её нельзя удалить вручную. Её отображение в тарифах автоматически зависит от переключателя общего аккаунта выше. После повторного включения общий аккаунт снова станет доступен согласно сохранённым назначениям тарифов.</p>
         </section>
       </div>
 
