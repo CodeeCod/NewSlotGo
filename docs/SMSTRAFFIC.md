@@ -43,7 +43,7 @@ OTP submissions use the same namespaced outbox and payload fingerprint. Repeatin
 
 ## Callback enablement
 
-Automatic JSON status delivery must be enabled by SMS Traffic support. Set a secret in Superadmin → SMS Traffic → Настройки → Webhook статусов доставки to a random value of at least 32 characters, then configure the provider with `https://<your-domain>/api/smstraffic/webhook?token=<secret>`. The endpoint also accepts the same secret in the `X-SMSTRAFFIC-SECRET` header. Requests without a valid secret are rejected; if the secret is not configured, the callback returns HTTP 503 and status polling remains the fallback. Never publish the secret. Share it only through SMS Traffic's private, approved support channel when registering the callback URL. The documented callback sample contains both `error_code` in the field table and `err_code` in its JSON example; callback parsing accepts both. Each callback must include the documented `phone_number` and `channel: sms` fields.
+Automatic JSON status delivery must be enabled by SMS Traffic support. Save a random secret of at least 32 characters in **Superadmin → SMS Traffic → Настройки → Webhook статусов доставки**. SlotGo stores it encrypted in its database, not in environment variables. Copy the protected callback URL from the interface and share it with SMS Traffic support through the approved private channel. The endpoint also accepts the same secret in the `X-SMSTRAFFIC-SECRET` header. Requests without a valid secret are rejected; if no secret is configured, the callback returns HTTP 503 and status polling remains the fallback. Changing the secret invalidates the previous URL. The documented callback sample contains both `error_code` and `err_code`; parsing accepts both. Each callback must include `phone_number` and `channel: sms`.
 
 ## Setup checklist
 
@@ -93,30 +93,22 @@ API Key вводится как `login/secret`. При сохранении но
 
 ### Настройка callback в веб-интерфейсе SlotGo
 
-Единственная обязательная переменная окружения интеграции для callback:
+Секрет callback не задаётся в `.env` и не требует переменных окружения Amvera.
 
-| Переменная | Назначение |
-|---|---|
-| a saved callback secret | Случайный секрет не короче 32 символов для аутентификации входящих callback |
-
-Порядок настройки:
-
-1. Сгенерируйте длинный случайный секрет (рекомендуется не менее 32 случайных байт).
-2. Добавьте его в переменные окружения приложения Amvera как a saved callback secret и перезапустите приложение.
-3. Передайте поддержке SMS Traffic URL вида `https://<домен-SlotGo>/api/smstraffic/webhook?token=<секрет>` по согласованному приватному каналу и запросите включение JSON callback для аккаунта.
+1. Откройте **Superadmin → SMS Traffic → Настройки → Webhook статусов доставки**.
+2. Укажите случайный секрет длиной не менее 32 символов и нажмите **Сохранить секрет callback**.
+3. Скопируйте защищённый URL callback из этого раздела и передайте его поддержке SMS Traffic по согласованному приватному каналу.
 4. Попросите поддержку подтвердить, что callback сохраняет query-параметр `token` при вызове URL.
-5. Проверьте получение callback тестовым сообщением. Не публикуйте URL с секретом в задачах, логах, документации или публичных сообщениях.
+5. Проверьте получение callback тестовым сообщением.
 
-Альтернативно провайдер может передавать тот же секрет в заголовке `X-SMSTRAFFIC-SECRET`. При отсутствующем или слишком коротком серверном секрете callback отвечает HTTP 503; при неверном секрете — HTTP 401. Polling статусов остаётся резервным механизмом и продолжает работать без callback. Секрет callback общий для endpoint приложения; он не заменяет API Key аккаунта SMS Traffic.
+Секрет хранится в базе SlotGo в зашифрованном виде. При смене секрета старый URL перестаёт работать. Альтернативно провайдер может передавать тот же секрет в заголовке `X-SMSTRAFFIC-SECRET`. При отсутствии секрета callback отвечает HTTP 503; при неверном секрете — HTTP 401. Polling статусов остаётся резервным механизмом. Секрет callback общий для endpoint приложения и не заменяет API Key аккаунта SMS Traffic.
 
-### Проверка работоспособности и устранение проблем
-
-- **API Key не сохраняется:** проверьте формат `login/secret`, доступность аккаунта и права на чтение баланса. SlotGo проверяет ключ до сохранения.
+API Key не сохраняется:** проверьте формат `login/secret`, доступность аккаунта и права на чтение баланса. SlotGo проверяет ключ до сохранения.
 - **Общий аккаунт недоступен владельцу:** проверьте глобальный выключатель модуля, переключатель общего аккаунта Superadmin, сохранённый API Key и наличие `smstraffic` в назначенном тарифе. При выключенном общем аккаунте системная опция скрыта из тарифов автоматически.
 - **Собственный аккаунт не работает:** убедитесь, что глобальный модуль включён, владелец выбрал режим «Мой аккаунт SMS Traffic», сохранил свой API Key и имя отправителя.
 - **Тестовое SMS принято, но ещё не доставлено:** статус `accepted` означает принятие провайдером, а не доставку. Дождитесь callback или фонового polling; подтверждённая дата доставки появится отдельно.
-- **Callback возвращает 401:** проверьте точное совпадение секрета в URL/заголовке и Amvera.
-- **Callback возвращает 503:** проверьте наличие a saved callback secret и его длину, затем перезапустите приложение.
+- **Callback возвращает 401:** проверьте точное совпадение секрета в URL/заголовке.
+- **Callback возвращает 503:** проверьте, что секрет callback сохранён в настройках SMS Traffic.
 - **Callback не приходит:** проверьте, что SMS Traffic включил JSON callback для нужного аккаунта и не удаляет query-параметр. До исправления callback статусы обновляются через polling.
 - **HTTP 429:** это ограничение API/аккаунта. SlotGo учитывает `Retry-After` для фоновой очереди и polling; запрос не переключается на резервный узел.
 
