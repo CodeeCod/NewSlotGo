@@ -198,7 +198,7 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     res.json({ ok: true, enabled: parsed.data.enabled, configured: !!apiKey, updatedAt: now })
   })
   app.get('/api/admin/smstraffic/summary', (_req,res) => {
-    const rows=sql.prepare(\"SELECT status,account_scope AS scope,COUNT(*) AS count FROM smstraffic_outbox WHERE created_at>=? GROUP BY status,account_scope\").all(Date.now()-30*24*60*60_000) as any[]
+    const rows=sql.prepare("SELECT status,account_scope AS scope,COUNT(*) AS count FROM smstraffic_outbox WHERE created_at>=? GROUP BY status,account_scope").all(Date.now()-30*24*60*60_000) as any[]
     res.json({days:30,rows,total:rows.reduce((sum,row)=>sum+Number(row.count),0)})
   })
   app.get('/api/admin/smstraffic/account-info', async (_req, res) => {
