@@ -160,7 +160,7 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
   startSmsTrafficWorker()
   app.post('/api/smstraffic/webhook', (req, res) => {
     const payload = z.array(z.object({
-      login:z.string().max(120), sms_id:z.string().regex(/^\\d{1,40}$/),
+      login:z.string().max(120), sms_id:z.string().regex(/^\d{1,40}$/),
       tracking_data:z.string().max(40).optional(), status:z.string().max(80),
       delivery_date:z.string().max(80).optional(), error_code:z.number().optional(), err_code:z.number().optional(),
     }).passthrough()).max(50).safeParse(req.body)
