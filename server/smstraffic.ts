@@ -186,7 +186,7 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
       return
     }
     const payload = z.array(z.object({
-      login:z.string().min(1).max(120), sms_id:z.string().regex(/^\\d{1,40}$/),
+      login:z.string().min(1).max(120), sms_id:z.string().regex(/^\d{1,40}$/),
       phone_number:z.string().min(8).max(22), channel:z.literal('sms'),
       tracking_data:z.string().max(40).optional(), status:z.string().max(80),
       delivery_date:z.string().max(80).optional(), error_code:z.number().optional(), err_code:z.number().optional(),
@@ -198,7 +198,7 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
       const mapped=normalizeSmsTrafficStatus(item.status)
       if (mapped==='unknown'||mapped==='pending') continue
       const errorCode=item.error_code ?? item.err_code ?? 0
-      const phone=item.phone_number.replace(/\\D/g,'')
+      const phone=item.phone_number.replace(/\D/g,'')
       const args=[mapped,errorCode?('SMS Traffic callback error '+errorCode):null,Date.now(),item.sms_id]
       if (item.tracking_data) withTracking.run(...args,item.tracking_data,item.login,phone)
       else byMessageId.run(...args,item.login,phone)
