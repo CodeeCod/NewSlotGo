@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId } from '../server/smstraffic-api'
+import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch } from '../server/smstraffic-api'
 
 test('SMS Traffic account reads balance from v2/account', async () => {
   const originalFetch = globalThis.fetch
@@ -127,4 +127,11 @@ test('SMS Traffic provider message IDs normalize strings and safe numeric values
   assert.equal(normalizeSmsTrafficMessageId(Number.MAX_SAFE_INTEGER + 1), null)
   assert.equal(normalizeSmsTrafficMessageId('not-an-id'), null)
   assert.equal(normalizeSmsTrafficMessageId(-1), null)
+})
+
+test('SMS Traffic callback updates require exactly one matching outbox row', () => {
+  const row = { id: 7 }
+  assert.equal(findUniqueSmsTrafficCallbackMatch([row]), row)
+  assert.equal(findUniqueSmsTrafficCallbackMatch([]), null)
+  assert.equal(findUniqueSmsTrafficCallbackMatch([row, { id: 8 }]), null)
 })
