@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { API_BASE } from './lib/queryClient'
 
 async function call(path: string, token: string, method = 'GET', body?: unknown) {
@@ -27,7 +27,7 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
     setSettings(value); setEnabled(!!value.enabled); setSender(value.sender || '')
   }
   useEffect(() => { load().catch(e => setError(e.message)) }, [token])
-  async function save(e: React.FormEvent) {
+  async function save(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError(''); setNotice('')
     try {
       const value = await call('admin/smstraffic/settings', token, 'PUT', { enabled, sender, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) })
