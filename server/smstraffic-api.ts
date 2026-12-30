@@ -121,7 +121,7 @@ export function verifySmsTrafficWebhookSecret(configuredSecret: string | undefin
 export function smsTrafficRetryDelayMs(retryAfter: string | null | undefined, now = Date.now()): number {
   if (!retryAfter) return 60_000
   const value = retryAfter.trim()
-  const seconds = /^\\d+$/.test(value) ? Number(value) : NaN
+  const seconds = /^\d+$/.test(value) ? Number(value) : NaN
   const milliseconds = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - now
   if (!Number.isFinite(milliseconds)) return 60_000
   return Math.max(1_000, Math.min(3_600_000, milliseconds))
