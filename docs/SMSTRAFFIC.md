@@ -21,7 +21,7 @@ The primary and backup HTTP nodes are `api.smstraffic.ru` and `api2.smstraffic.r
 
 ## Notification routing
 
-Owners can select GreenSMS or SMS Traffic as the active SMS provider, or inherit the platform-wide provider selection. Booking-created, booking-changed, cancellation and reminder notifications continue to use the existing SlotGo message templates. SMS Traffic notifications are queued separately from GreenSMS so disabling one provider does not disable the other. The SMS Traffic worker sends queued messages, stores provider IDs and polls delivery statuses; the callback can update them earlier. Polling is throttled and respects the provider rate limit response.
+Owners can select GreenSMS or SMS Traffic as the active SMS provider, or inherit the platform-wide provider selection. Booking-created, booking-changed, cancellation and reminder notifications continue to use the existing SlotGo message templates. SMS Traffic notifications are queued separately from GreenSMS so disabling one provider does not disable the other. The SMS Traffic worker sends queued messages, stores provider IDs and polls delivery statuses; the callback can update them earlier. If a send response is ambiguous, the worker also queries statuses by the original `trackingData` and reconciles the provider message ID without resending the SMS. Polling is throttled and respects the provider rate limit response.
 
 ## Delivery safety
 
