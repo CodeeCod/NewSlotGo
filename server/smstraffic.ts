@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { sql } from './storage'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption } from './plans'
-import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch } from './smstraffic-api'
+import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
 import { sendApiError } from './api-error'
 
@@ -154,8 +154,9 @@ registerSmsProvider({
       throw Object.assign(new Error('SMS Traffic не входит в тариф организации.'), { httpStatus: 403 })
     }
     const now = Date.now()
-    const trackingData = idempotencyKey.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)
-    const existing = sql.prepare('SELECT provider_message_id,status FROM smstraffic_outbox WHERE account=? AND tracking_data=?').get(account, trackingData) as { provider_message_id: string | null; status: string } | undefined
+    const trackingData = normalizeSmsTrafficIdempotencyKey(idempotencyKey)
+    const legacyTrackingData = idempotencyKey.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)
+    const existing = sql.prepare('SELECT provider_message_id,status FROM smstraffic_outbox WHERE account=? AND tracking_data IN (?,?) LIMIT 1').get(account, trackingData, legacyTrackingData) as { provider_message_id: string | null; status: string } | undefined
     if (existing) {
       if (existing.provider_message_id && existing.status !== 'unknown') return { providerId: 'smstraffic', providerMessageId: existing.provider_message_id, status: 'accepted' as const }
       throw Object.assign(new Error('Результат предыдущей отправки SMS Traffic не подтверждён; повторная отправка запрещена.'), { httpStatus: 409 })
