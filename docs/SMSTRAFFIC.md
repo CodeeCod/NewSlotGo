@@ -14,7 +14,7 @@ API keys are encrypted with the existing AES-256-GCM secret storage. API credent
 
 - `GET /v2/account` — account balance.
 - `POST /v2/send` — send one SMS with `restrictiveId` and `trackingData`.
-- `POST /v2/statuses/list` — delivery status polling (subsequent worker stage).
+- `POST /v2/statuses/list` — delivery status polling (background worker).
 - Automatic JSON status callback is available after SMS Traffic enables it for the account. SlotGo receives it at `/api/smstraffic/webhook`; callback rows are matched by provider message ID, exact account login, recipient phone and, when present, trackingData. The callback accepts both `error_code` and `err_code` because the provider documentation uses both spellings.
 
 The primary and backup HTTP nodes are `api.smstraffic.ru` and `api2.smstraffic.ru`. Failover is limited to network errors and transient server errors. HTTP 4xx responses, including 429, are not retried automatically. A 429 response preserves the provider's Retry-After hint.
@@ -29,7 +29,7 @@ A per-recipient error in `destinations[]` is a failed submission even if the ove
 
 ## Callback enablement
 
-Automatic JSON status delivery must be enabled by SMS Traffic support. Set `SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET` in the Amvera environment to a random value of at least 32 characters, then configure the provider with `https://<your-domain>/api/smstraffic/webhook?token=<secret>`. The endpoint also accepts the same secret in the `X-SMSTRAFFIC-SECRET` header. Requests without a valid secret are rejected; if the secret is not configured, the callback returns HTTP 503 and status polling remains the fallback. Do not place the secret in public documentation or support tickets. The documented callback sample contains both `error_code` in the field table and `err_code` in its JSON example; callback parsing accepts both. Each callback must include the documented `phone_number` and `channel: sms` fields.
+Automatic JSON status delivery must be enabled by SMS Traffic support. Set `SLOTGO_SMSTRAFFIC_WEBHOOK_SECRET` in the Amvera environment to a random value of at least 32 characters, then configure the provider with `https://<your-domain>/api/smstraffic/webhook?token=<secret>`. The endpoint also accepts the same secret in the `X-SMSTRAFFIC-SECRET` header. Requests without a valid secret are rejected; if the secret is not configured, the callback returns HTTP 503 and status polling remains the fallback. Never publish the secret. Share it only through SMS Traffic's private, approved support channel when registering the callback URL. The documented callback sample contains both `error_code` in the field table and `err_code` in its JSON example; callback parsing accepts both. Each callback must include the documented `phone_number` and `channel: sms` fields.
 
 ## Setup checklist
 
