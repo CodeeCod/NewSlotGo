@@ -68,6 +68,20 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
     } catch (e: any) { setError(e.message || 'Не удалось сохранить настройки.') }
     finally { setBusy(false) }
   }
+  async function saveCallbackSecret() {
+    if (callbackSecret.trim().length < 32) { setError('Секрет callback должен содержать не менее 32 символов.'); return }
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const value = await call('admin/smstraffic/settings', token, 'PUT', {
+        enabled, sender, callbackSecret: callbackSecret.trim(),
+      })
+      setSettings((current: any) => ({ ...current, ...value }))
+      setCallbackSecret('')
+      setNotice('Секрет callback сохранён в зашифрованном виде. Передайте защищённый URL поддержке SMS Traffic.')
+      await load()
+    } catch (e: any) { setError(e.message || 'Не удалось сохранить секрет callback.') }
+    finally { setBusy(false) }
+  }
   async function saveModuleEnabled(next: boolean) {
     if (!next && !window.confirm('Полностью отключить SMS Traffic для всех аккаунтов? Очередь и настройки сохранятся, callback продолжит принимать статусы.')) return
     setModuleBusy(true); setError(''); setNotice('')
@@ -264,6 +278,7 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
           <h3>Webhook статусов доставки</h3>
           <p>Задайте секрет непосредственно здесь. SlotGo сохранит его в базе в зашифрованном виде. Секрет должен содержать не менее 32 символов.</p>
           <label>Секрет callback<input type="password" autoComplete="new-password" value={callbackSecret} onChange={e=>setCallbackSecret(e.target.value)} placeholder={settings?.callbackConfigured ? 'Секрет сохранён; оставьте пустым без изменений' : 'Не менее 32 символов'} minLength={32} maxLength={256}/></label>
+          <button type="button" className="primary" disabled={busy || callbackSecret.trim().length < 32} onClick={saveCallbackSecret}>{busy ? 'Сохранение…' : 'Сохранить секрет callback'}</button>
           <button type="button" className="border" disabled={busy || (!settings?.callbackConfigured && callbackSecret.trim().length < 32)} onClick={() => navigator.clipboard.writeText(callbackUrl).then(()=>setNotice('Защищённый URL callback скопирован. Передавайте его только поддержке SMS Traffic по приватному каналу.')).catch(()=>setError('Не удалось скопировать URL.'))}>Скопировать защищённый URL callback</button>
           {settings?.callbackConfigured && <label>URL callback для SMS Traffic<input readOnly value={callbackUrl} onFocus={e=>e.currentTarget.select()}/></label>}
           <p>Передайте защищённый URL поддержке SMS Traffic по согласованному приватному каналу. Не публикуйте URL с токеном в задачах, логах или публичных сообщениях. При смене секрета старый URL перестанет работать.</p>
