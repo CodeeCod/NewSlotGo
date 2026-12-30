@@ -364,7 +364,7 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     sql.prepare('INSERT INTO smstraffic_platform_settings(id,enabled,sender,secret,callback_secret,updated_at) VALUES(1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,sender=excluded.sender,secret=excluded.secret,callback_secret=excluded.callback_secret,updated_at=excluded.updated_at')
       .run(+previous.enabled, parsed.data.sender, apiKey ? encryptPlatformSecret(apiKey) : '', callbackSecret, now)
     audit('Обновлены настройки общего аккаунта SMS Traffic', 'API Key и имя отправителя сохранены; глобальная доступность управляется в разделе «Тарифы и опции».')
-    res.json({ ok: true, enabled: parsed.data.enabled, configured: !!apiKey, callbackConfigured: !!callbackSecret, callbackToken: callbackSecret ? decryptPlatformSecret(callbackSecret) : '', updatedAt: now })
+    res.json({ ok: true, enabled: previous.enabled, configured: !!apiKey, callbackConfigured: !!callbackSecret, callbackToken: callbackSecret ? decryptPlatformSecret(callbackSecret) : '', updatedAt: now })
   })
   app.get('/api/admin/smstraffic/summary', (req,res) => {
     const parsedDays = Number(req.query?.days || 30)
