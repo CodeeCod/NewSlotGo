@@ -158,3 +158,71 @@ test('SMS Traffic normalizes valid provider delivery dates and rejects invalid v
   assert.equal(normalizeSmsTrafficDeliveryDate(1767090000000), null)
   assert.equal(normalizeSmsTrafficDeliveryDate('x'.repeat(81)), null)
 })
+
+
+test('SMS Traffic timeout on primary automatically switches to backup node', async () => {
+  const calls: string[] = []
+  const fetchImpl = (async (input: string | URL | Request) => {
+    calls.push(String(input))
+    if (calls.length === 1) throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })
+    return new Response(JSON.stringify({ success: true, data: { account: '12' } }), { status: 200 })
+  }) as typeof fetch
+  const result = await smsTrafficRequest('123/token', '/v2/account', { fetchImpl, timeoutMs: 1000 })
+  assert.equal((result.data as any).account, '12')
+  assert.match(calls[0], /api\.smstraffic\.ru/)
+  assert.match(calls[1], /api2\.smstraffic\.ru/)
+})
+
+test('SMS Traffic 5xx on primary falls back to backup node', async () => {
+  const calls: string[] = []
+  const fetchImpl = (async (input: string | URL | Request) => {
+    calls.push(String(input))
+    if (calls.length === 1) return new Response(JSON.stringify({ error: { message: 'temporary upstream failure' } }), { status: 503 })
+    return new Response(JSON.stringify({ success: true, data: { account: '22' } }), { status: 200 })
+  }) as typeof fetch
+  const result = await smsTrafficRequest('123/token', '/v2/account', { fetchImpl })
+  assert.equal((result.data as any).account, '22')
+  assert.equal(calls.length, 2)
+  assert.match(calls[1], /api2\.smstraffic\.ru/)
+})
+
+test('SMS Traffic retries POST on backup after 5xx while preserving idempotency payload', async () => {
+  const requests: Array<{ url: string; body: string }> = []
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    requests.push({ url: String(input), body: String(init?.body || '') })
+    if (requests.length === 1) return new Response('temporary', { status: 502 })
+    return new Response(JSON.stringify({ success: true, destinations: [{ phone: 78000000001, id: '123456789' }] }), { status: 200 })
+  }) as typeof fetch
+  const result = await sendSmsTrafficMessage('123/token', {
+    recipient: '+78000000001', message: 'Retry safely', idempotencyKey: 'same-request-key-0001', fetchImpl,
+  })
+  assert.equal(result.providerMessageId, '123456789')
+  assert.equal(requests.length, 2)
+  assert.equal(JSON.parse(requests[0].body).restrictiveId, JSON.parse(requests[1].body).restrictiveId)
+  assert.match(requests[0].url, /api\.smstraffic\.ru/)
+  assert.match(requests[1].url, /api2\.smstraffic\.ru/)
+})
+
+test('SMS Traffic does not fail over on 429 because the quota applies to the account', async () => {
+  let calls = 0
+  const fetchImpl = (async () => {
+    calls++
+    return new Response(JSON.stringify({ error: { code: 429, message: 'Rate limit' } }), {
+      status: 429, headers: { 'Retry-After': '15' },
+    })
+  }) as typeof fetch
+  await assert.rejects(smsTrafficRequest('123/token', '/v2/account', { fetchImpl }), (error: any) =>
+    error.httpStatus === 429 && error.retryAfter === '15' && error.retryable === true)
+  assert.equal(calls, 1)
+})
+
+test('SMS Traffic surfaces backup-node 5xx as a retryable upstream failure', async () => {
+  let calls = 0
+  const fetchImpl = (async () => {
+    calls++
+    return new Response('upstream unavailable', { status: 503 })
+  }) as typeof fetch
+  await assert.rejects(smsTrafficRequest('123/token', '/v2/account', { fetchImpl }), (error: any) =>
+    error.httpStatus === 503 && error.node === 'https://api2.smstraffic.ru')
+  assert.equal(calls, 2)
+})

@@ -2,8 +2,6 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 const API_NODES = ['https://api.smstraffic.ru', 'https://api2.smstraffic.ru'] as const
 
 export type SmsTrafficResult = Record<string, unknown>
-export type SmsTrafficRequestOptions = { method?: 'GET' | 'POST'; body?: unknown; fetchImpl?: typeof fetch }
-
 function safeError(value: unknown) {
   if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>
@@ -12,6 +10,25 @@ function safeError(value: unknown) {
     return { message: message.replace(/[\r\n\t<>]/g, ' ').slice(0, 220), code }
   }
   return { message: 'Неизвестная ошибка SMS Traffic.', code: undefined }
+}
+
+export type SmsTrafficRequestOptions = {
+  method?: 'GET' | 'POST'
+  body?: unknown
+  fetchImpl?: typeof fetch
+  timeoutMs?: number
+}
+
+function transientHttpStatus(status: number): boolean {
+  return status === 408 || status === 425 || status >= 500
+}
+
+function retryableTransportError(error: unknown): boolean {
+  return error instanceof Error && (
+    error.name === 'AbortError' ||
+    error.name === 'TimeoutError' ||
+    /timeout|timed out|abort|network|fetch failed|socket|econnreset|enotfound|eai_again/i.test(error.message)
+  )
 }
 
 export async function smsTrafficRequest(
@@ -23,11 +40,14 @@ export async function smsTrafficRequest(
   if (!/^\/v2\/[a-z0-9/_-]+$/i.test(path)) throw new Error('Некорректный метод SMS Traffic API.')
   const method = options.method || 'GET'
   const fetchImpl = options.fetchImpl || fetch
-  let lastError: Error | null = null
+  const timeoutMs = Math.max(1000, Math.min(60_000, Math.floor(options.timeoutMs ?? 15_000)))
+  let lastTransportError: Error | null = null
+
   for (let index = 0; index < API_NODES.length; index++) {
+    const node = API_NODES[index]
     let response: Response
     try {
-      response = await fetchImpl(API_NODES[index] + path, {
+      response = await fetchImpl(node + path, {
         method,
         headers: {
           Authorization: 'Bearer ' + apiKey,
@@ -36,39 +56,63 @@ export async function smsTrafficRequest(
         },
         ...(method === 'POST' ? { body: JSON.stringify(options.body ?? {}) } : {}),
         redirect: 'error',
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(timeoutMs),
       })
     } catch (error) {
-      lastError = new Error('SMS Traffic: не удалось связаться с API.')
-      if (index === API_NODES.length - 1) throw lastError
-      continue
+      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+      lastTransportError = Object.assign(
+        new Error(timedOut ? 'SMS Traffic: превышено время ожидания ответа API.' : 'SMS Traffic: узел API недоступен.'),
+        { httpStatus: timedOut ? 504 : 503, retryable: true, node },
+      )
+      if (index < API_NODES.length - 1 && retryableTransportError(error)) continue
+      throw lastTransportError
     }
-    if ((response.status >= 500 || response.status === 408) && index < API_NODES.length - 1) continue
+
+    // 429 is an account/API quota signal, not a node outage. Do not replay it
+    // against the backup node; the durable outbox schedules the next attempt.
     if (response.status === 429) {
       const retryAfter = response.headers.get('Retry-After')
-      const error = new Error('SMS Traffic: превышен лимит запросов.' + (retryAfter ? ' Повторите через ' + retryAfter + ' сек.' : ''))
-      Object.assign(error, { httpStatus: 429, retryAfter })
+      const error = new Error('SMS Traffic: превышен лимит запросов.' + (retryAfter ? ' Повторите через ' + retryAfter + '.' : ''))
+      Object.assign(error, { httpStatus: 429, retryAfter, retryable: true, node })
       throw error
     }
+
+    // Fail over only for transient upstream failures. POST /send is safe to
+    // retry on the second node because restrictiveId is stable/idempotent.
+    if (transientHttpStatus(response.status) && index < API_NODES.length - 1) {
+      lastTransportError = Object.assign(new Error('SMS Traffic: временная ошибка основного API-узла.'), {
+        httpStatus: response.status, retryable: true, node,
+      })
+      continue
+    }
+
     const raw = response.status === 204 ? '' : await response.text()
     let result: SmsTrafficResult = {}
     if (raw) {
       try { result = JSON.parse(raw) as SmsTrafficResult }
-      catch { throw Object.assign(new Error('SMS Traffic API вернул некорректный JSON (HTTP ' + response.status + ').'), { httpStatus: response.status }) }
+      catch {
+        throw Object.assign(new Error('SMS Traffic API вернул некорректный JSON (HTTP ' + response.status + ').'), {
+          httpStatus: response.status, node,
+        })
+      }
     }
     if (!response.ok) {
       const detail = safeError(result.error || result)
-      throw Object.assign(new Error('SMS Traffic: ' + detail.message), { httpStatus: response.status, providerCode: detail.code })
+      throw Object.assign(new Error('SMS Traffic: ' + detail.message), {
+        httpStatus: response.status, providerCode: detail.code, node,
+      })
     }
     if (result.success === false) {
       const detail = safeError(result.error)
-      throw Object.assign(new Error('SMS Traffic: ' + detail.message), { providerCode: detail.code, httpStatus: 502 })
+      throw Object.assign(new Error('SMS Traffic: ' + detail.message), {
+        providerCode: detail.code, httpStatus: 502, node,
+      })
     }
     return result
   }
-  throw lastError || new Error('SMS Traffic API временно недоступен.')
-}
 
+  throw lastTransportError || Object.assign(new Error('SMS Traffic API временно недоступен.'), { httpStatus: 503 })
+}
 export async function checkSmsTrafficAccount(apiKey: string) {
   const result = await smsTrafficRequest(apiKey, '/v2/account')
   const data = result.data && typeof result.data === 'object' ? result.data as Record<string, unknown> : {}
@@ -106,7 +150,7 @@ export function normalizeSmsTrafficIdempotencyKey(value: string): string {
 }
 
 export async function sendSmsTrafficMessage(apiKey: string, input: {
-  recipient: string; message: string; sender?: string; idempotencyKey: string
+  recipient: string; message: string; sender?: string; idempotencyKey: string; fetchImpl?: typeof fetch
 }) {
   const phone = input.recipient.replace(/^\+/, '')
   if (!/^\d{8,15}$/.test(phone)) throw new Error('Номер получателя SMS Traffic должен содержать 8–15 цифр без знака +.')
@@ -115,6 +159,7 @@ export async function sendSmsTrafficMessage(apiKey: string, input: {
   const restrictiveId = normalizeSmsTrafficIdempotencyKey(input.idempotencyKey)
   const result = await smsTrafficRequest(apiKey, '/v2/send', {
     method: 'POST',
+    fetchImpl: input.fetchImpl,
     body: {
       channels: { sms: { message: input.message, transliterate: false, maxParts: 10 } },
       destinations: [{ to: Number(phone), trackingData: restrictiveId }],
