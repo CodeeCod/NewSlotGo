@@ -380,7 +380,9 @@ export function queueGreenSms(
     const channelSettings = readChannelSettings(account)
     const channel = channelSettings.eventChannels[eventType] || channelSettings.preferredChannel
     if (channel === 'sms' && getSmsProviderId(account) === 'smstraffic') {
-      return queueSmsTraffic(account,eventType,eventKey,phone,message)
+      const templateEvent: MessageEvent = eventType === 'created' ? 'booking_created' : eventType === 'changed' ? 'booking_changed' : eventType === 'cancelled' ? 'booking_cancelled' : eventType === 'reminder24h' ? 'reminder_24h' : 'reminder_2h'
+      const selectedTemplate = getMessageTemplate(account,templateEvent,'sms',templateValues)
+      return queueSmsTraffic(account,eventType,eventKey,phone,selectedTemplate?.body || message)
     }
     if (!isGreenSmsModuleEnabled()) return false
     const resolved = resolveGreenSmsAccount(account)
