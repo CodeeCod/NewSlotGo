@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey } from '../server/smstraffic-api'
+import { checkSmsTrafficAccount, normalizeSmsTrafficStatus, sendSmsTrafficMessage, smsTrafficRequest, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey, normalizeSmsTrafficDeliveryDate } from '../server/smstraffic-api'
 
 test('SMS Traffic account reads balance from v2/account', async () => {
   const originalFetch = globalThis.fetch
@@ -148,4 +148,13 @@ test('SMS Traffic idempotency keys preserve short safe values and hash long or u
   assert.match(second, /^[a-f0-9]{36}$/)
   assert.notEqual(first, second)
   assert.notEqual(normalizeSmsTrafficIdempotencyKey('request:key-00001'), normalizeSmsTrafficIdempotencyKey('request.key-00001'))
+})
+
+
+test('SMS Traffic normalizes valid provider delivery dates and rejects invalid values', () => {
+  assert.equal(normalizeSmsTrafficDeliveryDate('2026-12-30T10:15:30.000Z'), Date.parse('2026-12-30T10:15:30.000Z'))
+  assert.equal(normalizeSmsTrafficDeliveryDate('not-a-date'), null)
+  assert.equal(normalizeSmsTrafficDeliveryDate(''), null)
+  assert.equal(normalizeSmsTrafficDeliveryDate(1767090000000), null)
+  assert.equal(normalizeSmsTrafficDeliveryDate('x'.repeat(81)), null)
 })
