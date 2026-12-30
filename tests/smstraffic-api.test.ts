@@ -70,3 +70,16 @@ test('SMS Traffic maps documented terminal failures and buffered state', () => {
   assert.equal(normalizeSmsTrafficStatus('Buffered SMSC'), 'pending')
   assert.equal(normalizeSmsTrafficStatus(''), 'pending')
 })
+
+test('SMS Traffic 429 response is surfaced with Retry-After and is not retried on the backup node', async () => {
+  let calls = 0
+  const fetchImpl = (async () => {
+    calls++
+    return new Response(JSON.stringify({ error: { code: 429, message: 'Rate limit' } }), { status: 429, headers: { 'Retry-After': '30' } })
+  }) as typeof fetch
+  await assert.rejects(
+    smsTrafficRequest('123/token','/v2/account',{fetchImpl}),
+    (error: any) => error.httpStatus === 429 && error.retryAfter === '30',
+  )
+  assert.equal(calls,1)
+})
