@@ -23,14 +23,16 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
   const [apiKey, setApiKey] = useState('')
   const [sender, setSender] = useState('')
   const [enabled, setEnabled] = useState(false)
+  const [moduleEnabled, setModuleEnabled] = useState(true)
+  const [moduleBusy, setModuleBusy] = useState(false)
   const [balance, setBalance] = useState<any>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [summary, setSummary] = useState<any>(null)
   async function load() {
-    const [value, stats] = await Promise.all([call('admin/smstraffic/settings', token), call('admin/smstraffic/summary', token)])
-    setSettings(value); setEnabled(!!value.enabled); setSender(value.sender || ''); setSummary(stats)
+    const [value, module, stats] = await Promise.all([call('admin/smstraffic/settings', token), call('admin/smstraffic/module', token), call('admin/smstraffic/summary', token)])
+    setSettings(value); setEnabled(!!value.enabled); setModuleEnabled(!!module.enabled); setSender(value.sender || ''); setSummary(stats)
   }
   useEffect(() => { load().catch(e => setError(e.message)) }, [token])
   async function save(e: FormEvent) {
@@ -38,9 +40,18 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
     try {
       const value = await call('admin/smstraffic/settings', token, 'PUT', { enabled, sender, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) })
       setSettings(value); setApiKey('')
-      setNotice('Настройки SMS Traffic сохранены. Собственные аккаунты организаций не затронуты.')
+      setNotice('Настройки общего аккаунта SlotGo сохранены. Глобальное состояние модуля управляется отдельным переключателем.')
     } catch (e: any) { setError(e.message || 'Не удалось сохранить настройки.') }
     finally { setBusy(false) }
+  }
+  async function saveModuleEnabled(next: boolean) {
+    setModuleBusy(true); setError(''); setNotice('')
+    try {
+      const value = await call('admin/smstraffic/module', token, 'PUT', { enabled: next })
+      setModuleEnabled(!!value.enabled)
+      setNotice(next ? 'Модуль SMS Traffic включён для всех аккаунтов.' : 'Модуль SMS Traffic глобально отключён. Отправка через все аккаунты заблокирована; настройки и ключи сохранены.')
+    } catch (e: any) { setError(e.message || 'Не удалось изменить состояние модуля.') }
+    finally { setModuleBusy(false) }
   }
   async function refreshBalance() {
     setBusy(true); setError('')
@@ -49,7 +60,15 @@ export function SmsTrafficAdminPanel({ token }: { token: string }) {
     finally { setBusy(false) }
   }
   return <section className="settingsCard" data-testid="smstraffic-admin-panel">
-    <div className="settingsHeading"><div><h2>SMS Traffic · глобальный аккаунт</h2><p>Общий аккаунт SlotGo. Собственные аккаунты организаций работают независимо от глобального переключателя.</p></div></div>
+    <div className="settingsHeading"><div><h2>SMS Traffic · глобальное управление</h2><p>Глобальный выключатель блокирует отправку через все аккаунты, включая собственные аккаунты организаций. Настройки и ключи при этом сохраняются.</p></div></div>
+    <section className="greenSmsAnalytics" data-testid="smstraffic-global-switch">
+      <h3>Глобальный модуль SMS Traffic</h3>
+      <p role="status">{moduleEnabled ? 'Интеграция включена' : 'Интеграция полностью отключена'}</p>
+      <button type="button" className={moduleEnabled ? 'danger' : 'primary'} disabled={moduleBusy} onClick={() => saveModuleEnabled(!moduleEnabled)}>
+        {moduleBusy ? 'Применение…' : moduleEnabled ? 'Полностью отключить SMS Traffic' : 'Включить SMS Traffic'}
+      </button>
+      <p className="muted">При отключении новые SMS не отправляются, очередь приостанавливается, платные тестовые отправки блокируются. Callback остаётся доступен для приёма уже отправленных статусов.</p>
+    </section>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     <form onSubmit={save}>
       <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/> Разрешить использование глобального SMS Traffic</label>

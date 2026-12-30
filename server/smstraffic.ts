@@ -10,6 +10,10 @@ import { sendApiError } from './api-error'
 
 type Settings = { enabled: boolean; sender: string; secret: string; updatedAt: number }
 sql.exec(`
+  CREATE TABLE IF NOT EXISTS smstraffic_module_settings(
+    id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL DEFAULT 0
+  );
+  INSERT OR IGNORE INTO smstraffic_module_settings(id,enabled,updated_at) VALUES(1,1,0);
   CREATE TABLE IF NOT EXISTS smstraffic_platform_settings(
     id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0,
     sender TEXT NOT NULL DEFAULT '', secret TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0
@@ -35,6 +39,10 @@ if (!smstrafficOutboxColumns.has('request_hash')) sql.exec("ALTER TABLE smstraff
 if (!smstrafficOutboxColumns.has('poll_lease_token')) sql.exec('ALTER TABLE smstraffic_outbox ADD COLUMN poll_lease_token TEXT')
 if (!smstrafficOutboxColumns.has('poll_lease_until')) sql.exec('ALTER TABLE smstraffic_outbox ADD COLUMN poll_lease_until INTEGER NOT NULL DEFAULT 0')
 
+function moduleEnabled() {
+  const row = sql.prepare('SELECT enabled FROM smstraffic_module_settings WHERE id=1').get() as { enabled: number } | undefined
+  return row ? !!row.enabled : true
+}
 function platformSettings(): Settings {
   const row = sql.prepare('SELECT enabled,sender,secret,updated_at AS updatedAt FROM smstraffic_platform_settings WHERE id=1').get() as any
   return row ? { enabled: !!row.enabled, sender: row.sender, secret: row.secret, updatedAt: Number(row.updatedAt) } : { enabled: false, sender: '', secret: '', updatedAt: 0 }
@@ -44,6 +52,7 @@ function organizationSettings(account: number) {
   return row || { mode: 'platform', sender: '', secret: '', updatedAt: 0 }
 }
 function resolveAccount(account: number) {
+  if (!moduleEnabled()) return { available: false as const, reason: 'module_disabled' as const }
   const own = organizationSettings(account)
   if (own.mode === 'disabled') return { available: false as const, reason: 'disabled' as const }
   if (own.mode === 'organization') {
@@ -55,8 +64,9 @@ function resolveAccount(account: number) {
   return { available: true as const, scope: 'platform' as const, apiKey: decryptPlatformSecret(platform.secret), sender: platform.sender }
 }
 export function isSmsTrafficAvailable(account: number) {
+  if (!moduleEnabled()) return false
   const own = organizationSettings(account)
-  return own.mode === 'organization' ? !!own.secret : own.mode === 'platform' && hasOption(account, 'smstraffic') && resolveAccount(account).available
+  return own.mode === 'organization' ? resolveAccount(account).available : own.mode === 'platform' && hasOption(account, 'smstraffic') && resolveAccount(account).available
 }
 
 export function queueSmsTraffic(account: number, eventType: string, eventKey: string, recipient: string, message: string) {
@@ -90,6 +100,7 @@ export function queueSmsTraffic(account: number, eventType: string, eventKey: st
 }
 
 async function sendQueuedSmsTraffic(): Promise<boolean> {
+  if (!moduleEnabled()) return false
   // The conditional UPDATE is the cross-process claim: only one worker can
   // transition a queued row to sending, even when several instances race.
   const row = sql.prepare("SELECT * FROM smstraffic_outbox WHERE status='queued' AND next_attempt<=? ORDER BY id LIMIT 1").get(Date.now()) as any
@@ -130,6 +141,7 @@ export async function processSmsTrafficQueue(concurrency = 4): Promise<number> {
 }
 
 async function pollSmsTrafficStatuses() {
+  if (!moduleEnabled()) return
   const recoveryNow = Date.now()
   sql.prepare("UPDATE smstraffic_outbox SET status='unknown',error=COALESCE(error,?),updated_at=? WHERE status='sending' AND updated_at<=?")
     .run('Процесс отправки прервался до подтверждения SMS; выполняется сверка статуса без повторной отправки.', recoveryNow, smsTrafficStaleSendCutoff(recoveryNow))
@@ -317,9 +329,22 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     }
     res.status(200).send('OK')
   })
+  app.get('/api/admin/smstraffic/module', (_req, res) => {
+    const row = sql.prepare('SELECT enabled,updated_at AS updatedAt FROM smstraffic_module_settings WHERE id=1').get() as any
+    res.json({ enabled: moduleEnabled(), updatedAt: Number(row?.updatedAt || 0) })
+  })
+  app.put('/api/admin/smstraffic/module', (req, res) => {
+    const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(req.body)
+    if (!parsed.success) { sendApiError(res, 400, 'Укажите состояние глобального модуля SMS Traffic.'); return }
+    const now = Date.now()
+    sql.prepare('INSERT INTO smstraffic_module_settings(id,enabled,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at')
+      .run(+parsed.data.enabled, now)
+    audit(parsed.data.enabled ? 'Включён модуль SMS Traffic' : 'Глобально отключён модуль SMS Traffic', parsed.data.enabled ? 'Разрешена отправка через все аккаунты SMS Traffic.' : 'Отправка через платформенный и собственные аккаунты организаций заблокирована; настройки и ключи сохранены.')
+    res.json({ ok: true, enabled: parsed.data.enabled, updatedAt: now })
+  })
   app.get('/api/admin/smstraffic/settings', (_req, res) => {
     const value = platformSettings()
-    res.json({ enabled: value.enabled, sender: value.sender, configured: !!value.secret, updatedAt: value.updatedAt })
+    res.json({ enabled: value.enabled, moduleEnabled: moduleEnabled(), sender: value.sender, configured: !!value.secret, updatedAt: value.updatedAt })
   })
   app.put('/api/admin/smstraffic/settings', async (req, res) => {
     const parsed = z.object({ enabled: z.boolean(), sender: z.string().trim().max(11).default(''), apiKey: z.string().trim().max(200).optional() }).strict().safeParse(req.body)
@@ -353,8 +378,8 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     const platform = platformSettings()
     const hasOwn = own.mode === 'organization' && !!own.secret
     res.json({
-      mode: own.mode, sender: own.sender, configured: hasOwn,
-      platformAvailable: platform.enabled && !!platform.secret && hasOption(account, 'smstraffic'),
+      mode: own.mode, sender: own.sender, configured: hasOwn, moduleEnabled: moduleEnabled(),
+      platformAvailable: moduleEnabled() && platform.enabled && !!platform.secret && hasOption(account, 'smstraffic'),
       platformEntitled: hasOption(account, 'smstraffic'),
       effectiveAvailable: isSmsTrafficAvailable(account),
       updatedAt: Number(own.updatedAt || 0),
@@ -387,6 +412,7 @@ export function registerSmsTrafficRoutes(app: Express, audit: (event: string, de
     res.json({rows})
   })
   app.post('/api/private/smstraffic/test', async (req, res) => {
+    if (!moduleEnabled()) { sendApiError(res, 503, 'Модуль SMS Traffic глобально отключён суперадминистратором.'); return }
     const parsed = z.object({ phone: z.string().trim().min(8).max(22), message: z.string().trim().min(1).max(400) }).strict().safeParse(req.body)
     if (!parsed.success) { sendApiError(res, 400, 'Укажите номер и текст тестового SMS.'); return }
     const account = Number(res.locals.id)
