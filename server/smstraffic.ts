@@ -32,6 +32,8 @@ sql.exec(`
 const smstrafficOutboxColumns = new Set((sql.pragma('table_info(smstraffic_outbox)') as { name: string }[]).map(column => column.name))
 if (!smstrafficOutboxColumns.has('delivered_at')) sql.exec('ALTER TABLE smstraffic_outbox ADD COLUMN delivered_at INTEGER')
 if (!smstrafficOutboxColumns.has('request_hash')) sql.exec("ALTER TABLE smstraffic_outbox ADD COLUMN request_hash TEXT NOT NULL DEFAULT ''")
+if (!smstrafficOutboxColumns.has('poll_lease_token')) sql.exec('ALTER TABLE smstraffic_outbox ADD COLUMN poll_lease_token TEXT')
+if (!smstrafficOutboxColumns.has('poll_lease_until')) sql.exec('ALTER TABLE smstraffic_outbox ADD COLUMN poll_lease_until INTEGER NOT NULL DEFAULT 0')
 
 function platformSettings(): Settings {
   const row = sql.prepare('SELECT enabled,sender,secret,updated_at AS updatedAt FROM smstraffic_platform_settings WHERE id=1').get() as any
@@ -87,11 +89,14 @@ export function queueSmsTraffic(account: number, eventType: string, eventKey: st
   } catch { return false }
 }
 
-async function sendQueuedSmsTraffic() {
+async function sendQueuedSmsTraffic(): Promise<boolean> {
+  // The conditional UPDATE is the cross-process claim: only one worker can
+  // transition a queued row to sending, even when several instances race.
   const row = sql.prepare("SELECT * FROM smstraffic_outbox WHERE status='queued' AND next_attempt<=? ORDER BY id LIMIT 1").get(Date.now()) as any
-  if (!row) return
-  const claimed = sql.prepare("UPDATE smstraffic_outbox SET status='sending',attempts=attempts+1,updated_at=? WHERE id=? AND status='queued'").run(Date.now(),row.id)
-  if (!claimed.changes) return
+  if (!row) return false
+  const claimed = sql.prepare("UPDATE smstraffic_outbox SET status='sending',attempts=attempts+1,updated_at=? WHERE id=? AND status='queued' AND next_attempt<=?")
+    .run(Date.now(),row.id,Date.now())
+  if (!claimed.changes) return false
   try {
     const sent = await sendSmsTrafficMessage(decryptPlatformSecret(row.secret_snapshot), {
       recipient: row.recipient, message: row.message, sender: row.sender, idempotencyKey: row.tracking_data,
@@ -112,22 +117,43 @@ async function sendQueuedSmsTraffic() {
           (error instanceof Error?error.message:'Неизвестная ошибка').slice(0,240),Date.now(),row.id)
     }
   }
+  return true
+}
+
+export async function processSmsTrafficQueue(concurrency = 4): Promise<number> {
+  const lanes = Math.max(1, Math.min(10, Math.floor(concurrency) || 1))
+  let processed = 0
+  await Promise.all(Array.from({ length: lanes }, async () => {
+    while (await sendQueuedSmsTraffic()) processed++
+  }))
+  return processed
 }
 
 async function pollSmsTrafficStatuses() {
   const recoveryNow = Date.now()
   sql.prepare("UPDATE smstraffic_outbox SET status='unknown',error=COALESCE(error,?),updated_at=? WHERE status='sending' AND updated_at<=?")
     .run('Процесс отправки прервался до подтверждения SMS; выполняется сверка статуса без повторной отправки.', recoveryNow, smsTrafficStaleSendCutoff(recoveryNow))
-  const rows = sql.prepare("SELECT id,provider_message_id,tracking_data,secret_snapshot,status FROM smstraffic_outbox WHERE status IN ('accepted','unknown') AND updated_at<=? ORDER BY updated_at LIMIT 100").all(Date.now()-60_000) as any[]
+
+  // Poll leases prevent multiple application instances from querying the same
+  // provider account/rows concurrently. Expired leases are safe to reclaim.
+  const now = Date.now()
+  const candidates = sql.prepare("SELECT id,provider_message_id,tracking_data,secret_snapshot,status FROM smstraffic_outbox WHERE status IN ('accepted','unknown') AND updated_at<=? AND COALESCE(poll_lease_until,0)<=? ORDER BY updated_at LIMIT 100")
+    .all(now-60_000,now) as any[]
   const groups = new Map<string,any[]>()
-  for (const row of rows) {
+  for (const candidate of candidates) {
+    const token = randomUUID()
+    const claimed = sql.prepare("UPDATE smstraffic_outbox SET poll_lease_token=?,poll_lease_until=? WHERE id=? AND status IN ('accepted','unknown') AND COALESCE(poll_lease_until,0)<=?")
+      .run(token,now+60_000,candidate.id,now)
+    if (!claimed.changes) continue
+    const row = { ...candidate, poll_lease_token: token }
     try {
       const apiKey = decryptPlatformSecret(row.secret_snapshot)
       const list=groups.get(apiKey)||[]
       list.push(row)
       groups.set(apiKey,list)
     } catch {
-      sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status IN ('accepted','unknown')").run(Date.now(),row.id)
+      sql.prepare("UPDATE smstraffic_outbox SET poll_lease_token=NULL,poll_lease_until=0,updated_at=? WHERE id=? AND poll_lease_token=?")
+        .run(Date.now(),row.id,token)
     }
   }
   const tasks: Promise<void>[] = []
@@ -139,7 +165,6 @@ async function pollSmsTrafficStatuses() {
         const result = await smsTrafficRequest(apiKey,'/v2/statuses/list',{
           method:'POST',body:{...(ids.length?{ids}:{}),...(trackingData.length?{trackingData}:{}),extendedInfo:true},
         })
-        for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status IN ('accepted','unknown')").run(Date.now(),item.id)
         const data = Array.isArray(result.data) ? result.data as any[] : []
         for (const status of data) {
           const row=findUniqueSmsTrafficStatusMatch(items,status)
@@ -151,28 +176,42 @@ async function pollSmsTrafficStatuses() {
           const deliveredAt = mapped === 'delivered'
             ? normalizeSmsTrafficDeliveryDate(status.deliveryDate ?? status.delivery_date)
             : null
-          sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status=?,error=?,delivered_at=COALESCE(?,delivered_at),updated_at=? WHERE id=? AND status IN ('accepted','unknown')")
-            .run(providerMessageId,mapped==='pending'?'accepted':mapped,status.statusExtended?.description||null,deliveredAt,Date.now(),row.id)
+          sql.prepare("UPDATE smstraffic_outbox SET provider_message_id=?,status=?,error=?,delivered_at=COALESCE(?,delivered_at),updated_at=? WHERE id=? AND poll_lease_token=? AND status IN ('accepted','unknown')")
+            .run(providerMessageId,mapped==='pending'?'accepted':mapped,status.statusExtended?.description||null,deliveredAt,Date.now(),row.id,row.poll_lease_token)
         }
+        for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET poll_lease_token=NULL,poll_lease_until=0,updated_at=? WHERE id=? AND poll_lease_token=?")
+          .run(Date.now(),item.id,item.poll_lease_token)
       } catch (error) {
         const details = error as Error & { httpStatus?: number; retryAfter?: string | null }
-        const now = Date.now()
+        const failedAt = Date.now()
         const retryAt = details.httpStatus === 429
-          ? now + Math.max(0, smsTrafficRetryDelayMs(details.retryAfter) - 60_000)
-          : now
-        for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET updated_at=? WHERE id=? AND status IN ('accepted','unknown')").run(retryAt,item.id)
+          ? failedAt + Math.max(0, smsTrafficRetryDelayMs(details.retryAfter) - 60_000)
+          : failedAt
+        for (const item of items) sql.prepare("UPDATE smstraffic_outbox SET poll_lease_token=NULL,poll_lease_until=0,updated_at=? WHERE id=? AND poll_lease_token=?")
+          .run(retryAt,item.id,item.poll_lease_token)
       }
     })())
   })
   await Promise.all(tasks)
 }
 
-function startSmsTrafficWorker() {
-  if (process.env.NODE_ENV === 'test') return
-  const timer=setInterval(()=>{ void sendQueuedSmsTraffic().then(()=>pollSmsTrafficStatuses()).catch(()=>{}) },5000)
-  timer.unref()
+let smsTrafficWorkerCycleRunning = false
+async function runSmsTrafficWorkerCycle() {
+  if (smsTrafficWorkerCycleRunning) return
+  smsTrafficWorkerCycleRunning = true
+  try {
+    await processSmsTrafficQueue(4)
+    await pollSmsTrafficStatuses()
+  } finally {
+    smsTrafficWorkerCycleRunning = false
+  }
 }
 
+function startSmsTrafficWorker() {
+  if (process.env.NODE_ENV === 'test') return
+  const timer=setInterval(()=>{ void runSmsTrafficWorkerCycle().catch(()=>{}) },5000)
+  timer.unref()
+}
 registerSmsProvider({
   id: 'smstraffic',
   name: 'SMS Traffic',
