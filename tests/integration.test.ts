@@ -403,6 +403,43 @@ test('owner registration, authentication, workspace and public booking flow', as
       source.sourceType === 'staff' && source.sourceId === staffId && source.bookings === 1));
   });
 
+  await t.test('owner cannot edit or cancel another organization appointment by forged ID', async () => {
+    const ownerA = sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number };
+    const ownerB = sql.prepare(
+      'INSERT INTO owners(email,owner,company,biz,salt,pass) VALUES(?,?,?,?,?,?)',
+    ).run('other-owner.integration@example.test', 'Другой владелец', 'Другая организация', 0, 'test-salt', Buffer.from('test-password'));
+    const foreignAccount = Number(ownerB.lastInsertRowid);
+    const foreignDetails = {
+      id: 0, biz: 0, staff: staffId, service: 0, start: 900,
+      day: appointmentDay, name: 'Запись другой организации',
+      phone: '+79991234568', cancel: false, branch: 0,
+    };
+    const foreignInsert = sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)')
+      .run(foreignAccount, JSON.stringify(foreignDetails));
+    const foreignAppointmentId = Number(foreignInsert.lastInsertRowid);
+    const before = sql.prepare('SELECT account,details FROM appointments WHERE id=?')
+      .get(foreignAppointmentId) as { account: number; details: string };
+
+    const forgedEdit = await api('/api/private/visits', {
+      ...json({ ...foreignDetails, id: foreignAppointmentId, start: 930, name: 'Подменённая запись', cancel: false }),
+      headers: ownerHeaders,
+    });
+    assert.equal(forgedEdit.status, 409);
+
+    const forgedCancel = await api('/api/private/visits', {
+      ...json({ ...foreignDetails, id: foreignAppointmentId, cancel: true }),
+      headers: ownerHeaders,
+    });
+    assert.equal(forgedCancel.status, 409);
+
+    const after = sql.prepare('SELECT account,details FROM appointments WHERE id=?')
+      .get(foreignAppointmentId) as { account: number; details: string };
+    assert.equal(after.account, foreignAccount);
+    assert.equal(after.account, before.account);
+    assert.equal(after.details, before.details, 'foreign appointment must remain byte-for-byte unchanged');
+    assert.notEqual(foreignAccount, ownerA.id);
+  });
+
   await t.test('owner cannot create an overlapping appointment', async () => {
     const payload = {
       id: 0, biz: 0, staff: staffId, service: 0, start: 600,
