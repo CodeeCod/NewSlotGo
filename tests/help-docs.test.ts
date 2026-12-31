@@ -5,10 +5,10 @@ import { readFile } from 'node:fs/promises';
 const read = (path: string) => readFile(new URL(path, import.meta.url), 'utf8');
 
 test('public help route and navigation are wired into both workspaces and landing', async () => {
-  const [main, landing, owner, workspace, help, staticServer, site, helpCss, publicLayout] = await Promise.all([
+  const [main, landing, ownerShell, workspace, help, staticServer, site, helpCss, publicLayout] = await Promise.all([
     read('../client/src/main.tsx'),
     read('../client/src/Landing.tsx'),
-    read('../client/src/Owner.tsx'),
+    read('../client/src/OwnerShell.tsx'),
     read('../client/src/Workspace.tsx'),
     read('../client/src/Help.tsx'),
     read('../server/static.ts'),
@@ -18,7 +18,7 @@ test('public help route and navigation are wired into both workspaces and landin
   ]);
   assert.match(main, /path===['"]\/help['"]/);
   assert.match(landing, /href:\s*['"]\/help['"]/);
-  assert.match(owner, /ownerHelpLink/);
+  assert.match(ownerShell, /<a href="\/help" title="Справка">/);
   assert.match(workspace, /staffHelpLink/);
   assert.match(help, /Кабинет владельца/);
   assert.match(help, /Кабинет сотрудника/);
