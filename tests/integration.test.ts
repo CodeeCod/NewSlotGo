@@ -49,45 +49,32 @@ after(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-test('legacy visits HTTP API validates, persists, rejects conflicts and cancels', async (t) => {
-  const day = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000)
-    .toISOString().slice(0, 10);
-  const booking = {
-    id: 0, biz: 0, staff: 0, service: 0, start: 600, day,
-    name: 'Интеграционный тест', phone: '+79991234567', cancel: false,
-  };
-  let createdId = 0;
+test('legacy public visits API is disabled and cannot mutate records', async () => {
+  const before = (sql.prepare('SELECT count(*) AS count FROM visits').get() as { count: number }).count;
 
-  await t.test('rejects malformed booking data', async () => {
-    const response = await api('/api/visits', json({}));
-    assert.equal(response.status, 400);
-  });
+  const publicList = await api('/api/visits');
+  assert.equal(publicList.status, 410);
+  const listBody = await publicList.text();
+  assert.ok(!listBody.includes('phone'));
+  assert.ok(!listBody.includes('name'));
 
-  await t.test('creates a visit through HTTP and persists it', async () => {
-    const response = await api('/api/visits', json(booking));
-    assert.equal(response.status, 200);
-    const result = await response.json() as { id: number; name: string; day: string };
-    assert.ok(result.id > 0);
-    assert.equal(result.name, booking.name);
-    assert.equal(result.day, day);
-    createdId = result.id;
+  const forgedCreate = await api('/api/visits', json({
+    id: 0, biz: 0, staff: 0, service: 0, start: 600,
+    day: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    name: 'External client', phone: '+79991234567', cancel: false,
+  }));
+  assert.equal(forgedCreate.status, 410);
 
-    const listResponse = await api('/api/visits');
-    const rows = await listResponse.json() as Array<{ id: number; name: string }>;
-    assert.ok(rows.some((row) => row.id === createdId && row.name === booking.name));
-  });
+  const forgedCancel = await api('/api/visits', json({
+    id: 1, biz: 0, staff: 0, service: 0, start: 600,
+    day: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    name: 'Forged cancellation', phone: '+79991234567', cancel: true,
+  }));
+  assert.equal(forgedCancel.status, 410);
 
-  await t.test('rejects overlapping visits and cancels the original', async () => {
-    const conflict = await api('/api/visits', json(booking));
-    assert.equal(conflict.status, 409);
-
-    const cancelled = await api('/api/visits', json({ ...booking, id: createdId, cancel: true }));
-    assert.equal(cancelled.status, 200);
-    const rows = await (await api('/api/visits')).json() as Array<{ id: number }>;
-    assert.ok(!rows.some((row) => row.id === createdId));
-  });
+  const after = (sql.prepare('SELECT count(*) AS count FROM visits').get() as { count: number }).count;
+  assert.equal(after, before, 'retired endpoint must not create, update or delete records');
 });
-
 test('owner registration, authentication, workspace and public booking flow', async (t) => {
   const email = 'owner.integration@example.test';
   const password = 'Integration-password-2026';
@@ -365,6 +352,8 @@ test('owner registration, authentication, workspace and public booking flow', as
       day: appointmentDay, staff: staffId, service: service.id,
       branch: branchId, name: 'Клиент интеграционного теста',
       phone: '+79991234567', start: 600, analyticsSession, attribution,
+      // Public clients cannot select another tenant or turn a create request into an update/cancel.
+      biz: 4, id: 999999, cancel: true,
     };
     const idempotencyHeaders = { 'Idempotency-Key': 'integration-public-booking-key-0001' };
     const created = await api(`/api/book/${slug}`, {
@@ -373,6 +362,10 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(created.status, 201);
     const first = await created.json() as { id: number };
     assert.ok(first.id > 0);
+    const ownerId = (sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number }).id;
+    const stored = sql.prepare('SELECT account,details FROM appointments WHERE id=?').get(first.id) as { account: number; details: string };
+    assert.equal(stored.account, ownerId);
+    assert.equal((JSON.parse(stored.details) as { biz: number }).biz, 0);
 
     const retry = await api(`/api/book/${slug}`, {
       ...json(payload), headers: idempotencyHeaders,
