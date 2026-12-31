@@ -92,6 +92,7 @@ export function processDueSubscriptions(now=Date.now()){
    const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,trial_ends_at,pending_plan,pending_plan_at FROM billing_wallets WHERE account=?').get(account) as any
    if(!wallet||wallet.next_charge_at>now)return
    let due=wallet.next_charge_at,balance=wallet.balance_kop,debt=wallet.debt_kop
+   let periodStartedAt:number|undefined
    while(due<=now){
     let periodPlan:Plan|undefined
     if(wallet.pending_plan&&wallet.pending_plan_at!==null&&wallet.pending_plan_at<=due){
@@ -136,9 +137,10 @@ export function processDueSubscriptions(now=Date.now()){
       sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,0,'charge',?,?,?)").run(account,'Автоматический переход на тариф «'+target.name+'»','autoplan:'+due,now)
      }
     }
+    periodStartedAt=due
     due=addMonth(due)
    }
-   sql.prepare('UPDATE billing_wallets SET balance_kop=?,debt_kop=?,next_charge_at=?,period_started_at=?,updated_at=? WHERE account=?').run(balance,debt,due,subtractMonth(due),now,account)
+   sql.prepare('UPDATE billing_wallets SET balance_kop=?,debt_kop=?,next_charge_at=?,period_started_at=?,updated_at=? WHERE account=?').run(balance,debt,due,periodStartedAt??subtractMonth(due),now,account)
   }).immediate()
  }
  return {charged,debts,downgraded,processed:accounts.length}
