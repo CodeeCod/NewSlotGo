@@ -184,9 +184,8 @@ test('owner registration, authentication, workspace and public booking flow', as
 
   await t.test('repeating the currently active plan is an idempotent success', async () => {
     const response = await api('/api/private/plan', {
-      method: 'POST',
-      headers: ownerHeaders,
       ...json({ plan: 'professional' }),
+      headers: { ...ownerHeaders, 'content-type': 'application/json' },
     });
     assert.equal(response.status, 200);
     const result = await response.json() as { plan: { id: string }; chargedKop: number; creditedKop: number };
