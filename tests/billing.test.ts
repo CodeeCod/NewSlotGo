@@ -250,3 +250,56 @@ test('a prorated upgrade rejects insufficient funds without changing the plan or
  assert.equal(billingSummary(1).balanceKop,100)
  assert.equal(billingSummary(1).nextChargeAt,due)
 })
+
+
+test('scheduler preserves the actual January 28 period start for prorated upgrades',()=>{
+ const config=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ const paid=config.plans.find((plan:any)=>plan.id==='paid')
+ config.plans=[{...paid,id:'paid',name:'Платный',price:990,status:'active'},{...paid,id:'proration-target',name:'Целевой',price:1490,status:'active'}]
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
+ const account=30,due=Date.UTC(2027,0,28,12),changeAt=Date.UTC(2027,0,31,12)
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'proration@example.test','Владелец','Проверка перерасчёта')
+ assign(account,'paid')
+ ensureWallet(account,due-1)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=300000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(due,due,account)
+
+ processDueSubscriptions(due)
+
+ const afterRenewal=billingSummary(account,due)
+ assert.equal(afterRenewal.periodStartedAt,due)
+ assert.equal(afterRenewal.nextChargeAt,Date.UTC(2027,1,28,12))
+ const result=changeOwnerPlan(account,'proration-target',changeAt)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).chargedKop,45161)
+ assert.equal(billingSummary(account,changeAt).balanceKop,300000-99000-45161)
+})
+
+test('scheduler preserves each real January start date when the next month is shorter',()=>{
+ const dates=[28,29,30,31]
+ for(let index=0;index<dates.length;index++){
+  const account=40+index,due=Date.UTC(2027,0,dates[index],12)
+  sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,account+'@proration.test','Владелец','Проверка даты')
+  assign(account,'paid')
+  ensureWallet(account,due-1)
+  sql.prepare('UPDATE billing_wallets SET balance_kop=300000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(due,due,account)
+  processDueSubscriptions(due)
+  const wallet=billingSummary(account,due)
+  assert.equal(wallet.periodStartedAt,due)
+  assert.equal(wallet.nextChargeAt,Date.UTC(2027,1,28,12))
+ }
+})
+
+test('catch-up processing stores the last actually processed due date',()=>{
+ const account=50,due=Date.UTC(2026,10,28,12),now=Date.UTC(2027,1,5,12)
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'catchup@proration.test','Владелец','Проверка догоняющего биллинга')
+ assign(account,'paid')
+ ensureWallet(account,due-1)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=1000000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(due,due,account)
+ processDueSubscriptions(now)
+ const wallet=billingSummary(account,now)
+ assert.equal(wallet.periodStartedAt,Date.UTC(2027,0,28,12))
+ assert.equal(wallet.nextChargeAt,Date.UTC(2027,1,28,12))
+ const entries=ledger(account).length
+ processDueSubscriptions(now)
+ assert.equal(ledger(account).length,entries)
+})
