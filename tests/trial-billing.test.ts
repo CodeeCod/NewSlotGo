@@ -15,7 +15,7 @@ legacyPricing.plans.find(plan=>plan.id==='professional')!.status='hidden'
 sql.exec('CREATE TABLE pricing(id INTEGER PRIMARY KEY,document TEXT NOT NULL)')
 sql.prepare('INSERT INTO pricing VALUES(1,?)').run(JSON.stringify(legacyPricing))
 const {pricing}=await import('../server/plans')
-const {startProfessionalTrial,ensureWallet,billingSummary,processDueSubscriptions}=await import('../server/billing')
+const {startProfessionalTrial,ensureWallet,billingSummary,processDueSubscriptions,changeOwnerPlan,ledger}=await import('../server/billing')
 const DAY=24*60*60*1000
 function owner(id:number){sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(id,id+'@test.local','Тест','Тестовая организация')}
 function balance(id:number,value:number){ensureWallet(id,1_000_000);sql.prepare('UPDATE billing_wallets SET balance_kop=? WHERE account=?').run(value,id)}
@@ -81,4 +81,30 @@ test('billing periods are processed once and later Business renewals downgrade t
  assert.equal(billingSummary(5,due).balanceKop,afterFirst)
  processDueSubscriptions(billingSummary(5,due).nextChargeAt)
  assert.equal(subscription(5).plan,'start')
+})
+
+
+test('trial stays free, then the first January 28 renewal anchors the real period for proration',()=>{
+ const trialStart=Date.UTC(2026,11,29,12),due=Date.UTC(2027,0,28,12),changeAt=Date.UTC(2027,0,31,12)
+ owner(6)
+ startProfessionalTrial(6,trialStart)
+ balance(6,300000)
+ const trialChange=changeOwnerPlan(6,'business',due-1)
+ assert.equal(trialChange.ok,true)
+ assert.equal((trialChange as any).prorationKop,0)
+ assert.equal(ledger(6).length,0)
+
+ processDueSubscriptions(due)
+ const renewed=billingSummary(6,due)
+ assert.equal(renewed.periodStartedAt,due)
+ assert.equal(renewed.nextChargeAt,Date.UTC(2027,1,28,12))
+ const afterRenewal=ledger(6).length
+ processDueSubscriptions(due)
+ assert.equal(ledger(6).length,afterRenewal)
+
+ const upgrade=changeOwnerPlan(6,'professional',changeAt)
+ const expected=Math.round((plan('professional').price-plan('business').price)*100*28/31)
+ assert.equal(upgrade.ok,true)
+ assert.equal((upgrade as any).chargedKop,expected)
+ assert.equal(billingSummary(6,changeAt).periodStartedAt,due)
 })

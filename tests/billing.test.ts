@@ -250,3 +250,163 @@ test('a prorated upgrade rejects insufficient funds without changing the plan or
  assert.equal(billingSummary(1).balanceKop,100)
  assert.equal(billingSummary(1).nextChargeAt,due)
 })
+
+
+test('scheduler preserves the actual January 28 period start for prorated upgrades',()=>{
+ const config=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ const paid=config.plans.find((plan:any)=>plan.id==='paid')
+ config.plans=[{...paid,id:'paid',name:'Платный',price:990,status:'active'},{...paid,id:'proration-target',name:'Целевой',price:1490,status:'active'}]
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
+ const account=30,due=Date.UTC(2027,0,28,12),changeAt=Date.UTC(2027,0,31,12)
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'proration@example.test','Владелец','Проверка перерасчёта')
+ assign(account,'paid')
+ ensureWallet(account,due-1)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=300000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(due,due,account)
+
+ processDueSubscriptions(due)
+
+ const afterRenewal=billingSummary(account,due)
+ assert.equal(afterRenewal.periodStartedAt,due)
+ assert.equal(afterRenewal.nextChargeAt,Date.UTC(2027,1,28,12))
+ const result=changeOwnerPlan(account,'proration-target',changeAt)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).chargedKop,45161)
+ assert.equal(billingSummary(account,changeAt).balanceKop,300000-99000-45161)
+})
+
+test('scheduler preserves each real January start date when the next month is shorter',()=>{
+ const dates=[28,29,30,31]
+ for(let index=0;index<dates.length;index++){
+  const account=40+index,due=Date.UTC(2027,0,dates[index],12)
+  sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,account+'@proration.test','Владелец','Проверка даты')
+  assign(account,'paid')
+  ensureWallet(account,due-1)
+  sql.prepare('UPDATE billing_wallets SET balance_kop=300000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(due,due,account)
+  processDueSubscriptions(due)
+  const wallet=billingSummary(account,due)
+  assert.equal(wallet.periodStartedAt,due)
+  assert.equal(wallet.nextChargeAt,Date.UTC(2027,1,28,12))
+ }
+})
+
+test('catch-up processing stores the last actually processed due date',()=>{
+ const account=50,due=Date.UTC(2026,10,28,12),now=Date.UTC(2027,1,5,12)
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'catchup@proration.test','Владелец','Проверка догоняющего биллинга')
+ assign(account,'paid')
+ ensureWallet(account,due-1)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=1000000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(due,due,account)
+ processDueSubscriptions(now)
+ const wallet=billingSummary(account,now)
+ assert.equal(wallet.periodStartedAt,Date.UTC(2027,0,28,12))
+ assert.equal(wallet.nextChargeAt,Date.UTC(2027,1,28,12))
+ const entries=ledger(account).length
+ processDueSubscriptions(now)
+ assert.equal(ledger(account).length,entries)
+})
+
+
+test('prorated downgrade credits the same exact remaining-period amount',()=>{
+ const account=60,start=Date.UTC(2027,0,28,12),changeAt=Date.UTC(2027,0,31,12)
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'downgrade@proration.test','Владелец','Понижение тарифа')
+ assign(account,'proration-target')
+ ensureWallet(account,start-1)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=0,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(Date.UTC(2027,1,28,12),start,account)
+ const result=changeOwnerPlan(account,'paid',changeAt)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).creditedKop,45161)
+ assert.equal(ledger(account).filter((entry:any)=>entry.kind==='plan_credit').length,1)
+ assert.equal(ledger(account).find((entry:any)=>entry.kind==='plan_credit')?.amountKop,45161)
+})
+
+test('one kopeck below the exact prorated upgrade amount is rejected without mutations',()=>{
+ const account=61,start=Date.UTC(2027,0,28,12),changeAt=Date.UTC(2027,0,31,12),due=Date.UTC(2027,1,28,12)
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'insufficient@proration.test','Владелец','Недостаточный баланс')
+ assign(account,'paid')
+ ensureWallet(account,start-1)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=45160,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(due,start,account)
+ const result=changeOwnerPlan(account,'proration-target',changeAt)
+ assert.equal(result.ok,false)
+ assert.equal((result as any).reason,'insufficient_funds')
+ assert.equal((result as any).requiredKop,45161)
+ assert.equal(billingSummary(account,changeAt).balanceKop,45160)
+ assert.equal(assignedPlanForTest(account),'paid')
+ assert.equal(ledger(account).length,0)
+})
+
+test('proration is full at period start, zero one millisecond before end, and expired at end',()=>{
+ const start=Date.UTC(2027,0,28,12),end=Date.UTC(2027,1,28,12)
+ for(const [account,changeAt,expected] of [[62,start,50000],[63,end-1,0]] as const){
+  sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,account+'@boundary.test','Владелец','Граница периода')
+  assign(account,'paid')
+  ensureWallet(account,start-1)
+  sql.prepare('UPDATE billing_wallets SET balance_kop=100000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(end,start,account)
+  const result=changeOwnerPlan(account,'proration-target',changeAt)
+  assert.equal(result.ok,true)
+  assert.equal((result as any).chargedKop,expected)
+  assert.equal(ledger(account).filter((entry:any)=>entry.kind==='charge').length,expected>0?1:0)
+ }
+ const account=64
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'expired@boundary.test','Владелец','Истёкший период')
+ assign(account,'paid')
+ ensureWallet(account,start-1)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=100000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(end,start,account)
+ const before=ledger(account).length
+ const result=changeOwnerPlan(account,'proration-target',end)
+ assert.equal(result.ok,false)
+ assert.equal((result as any).reason,'period_expired')
+ assert.equal(ledger(account).length,before)
+ assert.equal(assignedPlanForTest(account),'paid')
+})
+
+test('deferred plan change due at renewal is applied once with correct period boundaries',()=>{
+ const account=65,due=Date.UTC(2027,0,28,12)
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'pending@proration.test','Владелец','Отложенный переход')
+ assign(account,'proration-target')
+ ensureWallet(account,due-1)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=300000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL,pending_plan=?,pending_plan_at=? WHERE account=?').run(due,due,'paid',due,account)
+ processDueSubscriptions(due)
+ assert.equal(assignedPlanForTest(account),'paid')
+ assert.equal(billingSummary(account,due).periodStartedAt,due)
+ assert.equal(billingSummary(account,due).pendingPlan,null)
+ assert.equal((sql.prepare("SELECT COUNT(*) AS count FROM billing_plan_history WHERE account=? AND action='applied'").get(account) as {count:number}).count,1)
+ const count=ledger(account).length
+ processDueSubscriptions(due)
+ assert.equal((sql.prepare("SELECT COUNT(*) AS count FROM billing_plan_history WHERE account=? AND action='applied'").get(account) as {count:number}).count,1)
+ assert.equal(ledger(account).length,count)
+})
+
+test('downgrade proration pays debt first and records full credit plus debt payment',()=>{
+ const account=66,start=Date.UTC(2027,0,28,12),changeAt=Date.UTC(2027,0,31,12),due=Date.UTC(2027,1,28,12)
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'debt-downgrade@proration.test','Владелец','Понижение с долгом')
+ assign(account,'proration-target')
+ ensureWallet(account,start-1)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=0,debt_kop=10000,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(due,start,account)
+ const result=changeOwnerPlan(account,'paid',changeAt)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).creditedKop,45161)
+ assert.equal(billingSummary(account,changeAt).debtKop,0)
+ assert.equal(billingSummary(account,changeAt).balanceKop,35161)
+ const entries=ledger(account)
+ assert.equal(entries.find((entry:any)=>entry.kind==='plan_credit')?.amountKop,45161)
+ assert.equal(entries.find((entry:any)=>entry.kind==='debt_payment')?.amountKop,-10000)
+})
+
+
+test('calendar-month renewal boundaries preserve UTC day and time across variable month lengths',()=>{
+ const cases=[
+  [70,Date.UTC(2028,1,29,8,15,30),Date.UTC(2028,2,29,8,15,30)],
+  [71,Date.UTC(2027,2,30,8,15,30),Date.UTC(2027,3,30,8,15,30)],
+  [72,Date.UTC(2027,3,30,8,15,30),Date.UTC(2027,4,30,8,15,30)],
+  [73,Date.UTC(2027,11,31,8,15,30),Date.UTC(2028,0,31,8,15,30)]
+ ] as const
+ for(const [account,due,nextDue] of cases){
+  sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,account+'@calendar.test','Владелец','Календарная граница')
+  assign(account,'paid')
+  ensureWallet(account,due-1)
+  sql.prepare('UPDATE billing_wallets SET balance_kop=300000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(due,due,account)
+  processDueSubscriptions(due)
+  const wallet=billingSummary(account,due)
+  assert.equal(wallet.periodStartedAt,due)
+  assert.equal(wallet.nextChargeAt,nextDue)
+ }
+})
