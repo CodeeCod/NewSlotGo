@@ -959,11 +959,6 @@ export function GreenSmsSettings({ token }: { token: string }) {
     if (value.channelsAvailable) setChannels(await request('private/greensms/channels', token))
   }
   useEffect(() => { load().catch(e => setError(e.message || 'Не удалось загрузить настройки GreenSMS.')) }, [token, days])
-  useEffect(() => {
-    if (mode === 'organization' && settings && settings.mode !== 'organization') {
-      request('private/greensms/channels', token).then(setChannels).catch(e => setError(e.message || 'Не удалось загрузить настройки каналов GreenSMS.'))
-    }
-  }, [mode, settings, token])
   async function save(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('')
     try {

@@ -524,7 +524,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const result=changeOwnerPlan(res.locals.id,parsed.data.plan)
   if(!result.ok){
    if(result.reason==='insufficient_funds'&&'requiredKop' in result){sendApiError(res,409,'Недостаточно средств на балансе для пропорционального перерасчёта.',{requiredKop:result.requiredKop,balanceKop:result.balanceKop},'INSUFFICIENT_BALANCE');return}
-   if(result.reason==='same_plan'){sendApiError(res,409,'Этот тариф уже подключён.');return}
+   if(result.reason==='same_plan'){res.json({plan:assignedPlan(res.locals.id),billing:billingSummary(res.locals.id),prorationKop:0,chargedKop:0,creditedKop:0});return}
    if(result.reason==='employee_limit'&&'activeEmployees' in result){sendApiError(res,409,'Нельзя перейти на этот тариф: активно сотрудников '+result.activeEmployees+', лимит нового тарифа — '+result.limit+'. Сначала отправьте лишних сотрудников в архив.');return}
    if(result.reason==='branch_limit'&&'activeBranches' in result){sendApiError(res,409,'Нельзя перейти на этот тариф: активно филиалов '+result.activeBranches+', лимит нового тарифа — '+result.branchLimit+'. Сначала отправьте лишние филиалы в архив.');return}
    if(result.reason==='period_expired'){sendApiError(res,409,'Расчётный период уже завершён. Обновите страницу после выполнения очередного списания.');return}
