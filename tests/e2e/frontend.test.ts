@@ -262,10 +262,10 @@ test('owner balance refreshes when the browser window regains focus', async () =
     await current.getByLabel('Электронная почта').fill('billing.owner@example.test');
     await current.getByLabel('Пароль').fill('Owner-billing-password-2026');
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
-    const balance = current.locator('.divider').filter({ hasText: 'БАЛАНС' }).locator('h3');
-    await balance.getByText('100,00').waitFor();
+    const balance = current.locator('.osBalance');
+    await balance.getByText('100 ₽').waitFor();
     await current.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await balance.getByText('250,00').waitFor({ timeout: 5000 });
+    await balance.getByText('250 ₽').waitFor({ timeout: 5000 });
     assert.ok(billingRequests >= 2, 'owner billing endpoint should be requested again after focus');
     assert.deepEqual(billingFailures, [], 'owner billing endpoint must not return an authorization or server error');
     // The owner workspace can probe optional protected modules that are intentionally
