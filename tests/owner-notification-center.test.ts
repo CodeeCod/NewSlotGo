@@ -3,18 +3,33 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../client/src/Owner.tsx', import.meta.url), 'utf8')
+const shell = readFileSync(new URL('../client/src/OwnerShell.tsx', import.meta.url), 'utf8')
 
-test('owner has a dedicated notifications menu entry', () => {
-  assert.match(source, /extra==='notifications'\?'selected'/)
-  assert.match(source, /<Bell\/>Уведомления/)
+test('owner navigation groups notification channels and message templates in one workspace', () => {
+  assert.match(shell, /const channels=add\(system,'notifications','Уведомления',Bell\)/)
+  assert.match(shell, /channels\.push\(\['templates','Шаблоны'\]\)/)
+  assert.match(shell, /current\.tabs\.length>1/)
+  assert.match(source, /extra==='notifications'\?<section/)
+  assert.match(source, /extra==='templates'\?<section/)
 })
 
-test('notification integrations are grouped in the notifications workspace, not general settings', () => {
-  const notifications = source.slice(source.indexOf("extra==='notifications'?<section"), source.indexOf(":extra==='settings'?<section"))
-  const settings = source.slice(source.indexOf(":extra==='settings'?<section"), source.indexOf(":extra==='branches'?"))
+test('notification integrations and message templates use their dedicated tabs, not general settings', () => {
+  const templatesStart = source.indexOf("extra==='templates'?<section")
+  const notificationsStart = source.indexOf("extra==='notifications'?<section")
+  const settingsStart = source.indexOf(":extra==='settings'?<section")
+  assert.ok(templatesStart >= 0 && notificationsStart > templatesStart && settingsStart > notificationsStart)
+
+  const templates = source.slice(templatesStart, notificationsStart)
+  const notifications = source.slice(notificationsStart, settingsStart)
+  const settings = source.slice(settingsStart, source.indexOf(":extra==='clients'?"))
+
+  assert.match(notifications, /<MaxOwnerSettings token=\{a\.token\}\/>/)
   assert.match(notifications, /<GreenSmsSettings token=\{a\.token\}\/>/)
-  assert.match(notifications, /<MessageTemplatesOwner token=\{a\.token\} greenSmsEnabled=\{greenSmsEnabled\}\/>/)
+  assert.match(notifications, /<SmsTrafficOwnerSettings token=\{a\.token\}\/>/)
   assert.match(notifications, /<TelegramSettings token=\{a\.token\}\/>/)
+  assert.match(notifications, /<PushSettings token=\{a\.token\}\/>/)
+  assert.doesNotMatch(notifications, /<MessageTemplatesOwner/)
+  assert.match(templates, /<MessageTemplatesOwner token=\{a\.token\} greenSmsEnabled=\{greenSmsEnabled\}\/>/)
   assert.doesNotMatch(settings, /<GreenSmsSettings|<MessageTemplatesOwner|<TelegramSettings|<PushSettings/)
   assert.match(settings, /<h1>Настройки<\/h1>/)
 })
