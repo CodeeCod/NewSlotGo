@@ -352,6 +352,8 @@ test('owner registration, authentication, workspace and public booking flow', as
       day: appointmentDay, staff: staffId, service: service.id,
       branch: branchId, name: 'Клиент интеграционного теста',
       phone: '+79991234567', start: 600, analyticsSession, attribution,
+      // Public clients cannot select another tenant or turn a create request into an update/cancel.
+      biz: 4, id: 999999, cancel: true,
     };
     const idempotencyHeaders = { 'Idempotency-Key': 'integration-public-booking-key-0001' };
     const created = await api(`/api/book/${slug}`, {
@@ -360,6 +362,10 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(created.status, 201);
     const first = await created.json() as { id: number };
     assert.ok(first.id > 0);
+    const ownerId = (sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number }).id;
+    const stored = sql.prepare('SELECT account,details FROM appointments WHERE id=?').get(first.id) as { account: number; details: string };
+    assert.equal(stored.account, ownerId);
+    assert.equal((JSON.parse(stored.details) as { biz: number }).biz, 0);
 
     const retry = await api(`/api/book/${slug}`, {
       ...json(payload), headers: idempotencyHeaders,
