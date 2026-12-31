@@ -390,3 +390,23 @@ test('downgrade proration pays debt first and records full credit plus debt paym
  assert.equal(entries.find((entry:any)=>entry.kind==='plan_credit')?.amountKop,45161)
  assert.equal(entries.find((entry:any)=>entry.kind==='debt_payment')?.amountKop,-10000)
 })
+
+
+test('calendar-month renewal boundaries preserve UTC day and time across variable month lengths',()=>{
+ const cases=[
+  [70,Date.UTC(2028,1,29,8,15,30),Date.UTC(2028,2,29,8,15,30)],
+  [71,Date.UTC(2027,2,30,8,15,30),Date.UTC(2027,3,30,8,15,30)],
+  [72,Date.UTC(2027,3,30,8,15,30),Date.UTC(2027,4,30,8,15,30)],
+  [73,Date.UTC(2027,11,31,8,15,30),Date.UTC(2028,0,31,8,15,30)]
+ ] as const
+ for(const [account,due,nextDue] of cases){
+  sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,account+'@calendar.test','Владелец','Календарная граница')
+  assign(account,'paid')
+  ensureWallet(account,due-1)
+  sql.prepare('UPDATE billing_wallets SET balance_kop=300000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL WHERE account=?').run(due,due,account)
+  processDueSubscriptions(due)
+  const wallet=billingSummary(account,due)
+  assert.equal(wallet.periodStartedAt,due)
+  assert.equal(wallet.nextChargeAt,nextDue)
+ }
+})
