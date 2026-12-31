@@ -41,3 +41,17 @@ test('README no longer describes tariff changes as an immediate full-month charg
   assert.match(readme, /пропорциональным перерасчётом стоимости оставшейся части текущего периода/)
   assert.doesNotMatch(readme, /сразу списывается полная месячная стоимость выбранного тарифа/)
 })
+
+
+test('public booking security documentation matches the anonymous booking API', () => {
+  const readme = read('README.md');
+  const security = read('docs/PUBLIC-BOOKING-SECURITY.md');
+  const routes = read('server/routes.ts');
+  assert.match(readme, /PUBLIC-BOOKING-SECURITY\.md/);
+  assert.match(security, /\`GET \/api\/visits\` и \`POST \/api\/visits\` отключены/);
+  assert.match(security, /\`POST \/api\/book\/:slug\`/);
+  assert.match(security, /без регистрации и авторизации/i);
+  assert.match(routes, /app\.all\('\/api\/visits'/);
+  assert.doesNotMatch(routes, /app\.get\('\/api\/visits'/);
+  assert.doesNotMatch(routes, /app\.post\('\/api\/visits'/);
+});
