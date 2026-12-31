@@ -63,7 +63,6 @@ app.get('/api/health', (_req, res) => {
 
 // Apply limits only to externally callable endpoints; authenticated owner routes
 // and static assets retain their existing behavior.
-app.use('/api/visits', rateLimit({ windowMs: 60_000, max: 30 }))
 app.use('/api/account', rateLimit({ windowMs: 60_000, max: 10 }))
 app.use('/api/account', rateLimit({ windowMs: 60_000, max: 5, key: req => `${req.ip}:${String(req.body?.email || '').trim().toLowerCase()}` }))
 app.use('/api/account/password', rateLimit({ windowMs: 60_000, max: 5 }))
