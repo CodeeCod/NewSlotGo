@@ -1,3 +1,4 @@
+import {OwnerShell} from './OwnerShell'
 import {normalizePhone} from '@shared/phone'
 import {Owner,initials,request} from './Owner'
 import {Brand} from './Site'
@@ -57,10 +58,17 @@ export default function App(){
  }
  return <QueryClientProvider client={queryClient}><>
  {isImpersonating&&<div className="impersonationBanner" role="status"><div><strong>Режим имперсонации</strong><span>{a?<>Вы работаете от имени владельца {a.owner} · {a.company}</>:'Сессия владельца завершена. Вернитесь в панель суперадминистратора.'}</span></div><button onClick={stopImpersonation}>Вернуться в Суперадминистратор</button></div>}
- {authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div>:ownerOnly?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}
+ {authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div> :a?.plan&&!localStorage.getItem('slotgo_staff_token')?
+ <OwnerShell a={a} initial={yandexRole==='delete'?'settings':ownerOnly?'team':'calendar'} logout={async()=>{
+   try{await request('private/logout',a.token,{});history.replaceState(null,'',location.pathname);update(null)}
+   catch{window.alert('Не удалось выйти. Повторите попытку.')}
+ }}>
+  {(page,go,create)=>page==='calendar'?<Calendar a={a} create={create} manage={services=>go(services?'services':'team')} home={()=>go('overview')}/>:
+    <Owner page={page} showServices={false} account={a} set={update} back={()=>go('calendar')}/>}
+ </OwnerShell>:ownerOnly?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}
  </></QueryClientProvider>
 }
-function Calendar({a,manage,home}:{a:Account|null,manage:(s?:boolean)=>void,home:()=>void}){
+function Calendar({a,manage,home,create}:{create?:number,a:Account|null,manage:(s?:boolean)=>void,home:()=>void}){
  const [branch,selectBranch]=state(-1)
  const team=a?.team.filter(e=>e.active)||[]
  const active=team.filter(e=>branch===-1||(e.branch??0)===branch)
@@ -94,6 +102,7 @@ function Calendar({a,manage,home}:{a:Account|null,manage:(s?:boolean)=>void,home
  const clientBookings=v.phone?data.filter(r=>r.id!==v.id&&r.phone.replace(/\D/g,'')===v.phone.replace(/\D/g,'')&&(r.day>today()||r.day===today()&&r.start>=minute())).sort((x,y)=>x.day.localeCompare(y.day)||x.start-y.start):[]
  const free=(u:Visit,t:number)=>!!items[u.service]&&assigned(items[u.service],u.staff)&&work(u.staff,u.day,t,length(u))&&u.day>=today()&&(u.day!==today()||t>minute())&&t+length(u)<=1200&&!data.some(r=>r.id!==u.id&&r.biz===biz&&r.day===u.day&&r.staff===u.staff&&r.start<t+length(u)&&end(r)>t)
  const slots=choices.some(s=>s.id===v.service)&&specialists.includes(v.staff)?times.filter(t=>free(v,t)):[]
+ useEffect(()=>{if(create) open('Новая запись')},[create])
  function open(mode:string,staff=shown[0],start=-1){
  if(!ids.length){manage();return}
  const pinned=a&&start>=0?staff:null
@@ -132,9 +141,9 @@ function Calendar({a,manage,home}:{a:Account|null,manage:(s?:boolean)=>void,home
  {names.map((n,i)=><button className={'filter c'+i%4} key={i} onClick={()=>F(shown.includes(i)?shown.length>1?shown.filter(j=>i!==j):ids:[...shown,i].sort())}><span className={shown.includes(i)?'checked':''}>{shown.includes(i)&&<Check size={14} strokeWidth={3}/>}</span>{avatar(i)}{n}</button>)}
  <div className="divider summary"><strong>За день</strong><div className="row">Записей <b>{rows.length}</b></div><div className="row">На сумму <b>{rows.reduce((a,r)=>a+items[r.service].price,0).toLocaleString('ru')} ₽</b></div></div>
  {dialog==='Фильтры'&&<button className="primary wide" onClick={()=>A('')}>Готово</button>}</aside>
- return <><header className="calendarTop">{a?<Brand/>:<button style={{padding:0}} aria-label="На главную" onClick={home}><Brand/></button>}
+ return <>{!a&&<header className="calendarTop"><button style={{padding:0}} aria-label="На главную" onClick={home}><Brand/></button>
  <nav><button className="selected" onClick={()=>{go(today());L(false)}}><CalendarDays/>Календарь</button><button onClick={()=>open('Онлайн-запись')}><CalendarPlus/>Онлайн-запись</button></nav>
- {a?<div className="shop company"><UserRound/>{a.company}</div>:<div className="shop">{biz>0&&biz<4?<Car/>:<Scissors/>}{businesses[biz]}<ChevronDown/><select aria-label="Организация" value={biz} onChange={e=>{B(+e.target.value);F(ids)}}>{businesses.map((n,i)=><option key={i} value={i}>{n}</option>)}</select></div>}<button className="ownerButton" onClick={()=>manage()}><UserRound/>{a?'Управление':'Кабинет владельца'}</button></header>
+ <div className="shop">{biz>0&&biz<4?<Car/>:<Scissors/>}{businesses[biz]}<ChevronDown/><select aria-label="Организация" value={biz} onChange={e=>{B(+e.target.value);F(ids)}}>{businesses.map((n,i)=><option key={i} value={i}>{n}</option>)}</select></div><button className="ownerButton" onClick={()=>manage()}><UserRound/>Кабинет владельца</button></header>}
  <main>{filters}<section>
  <div className="toolbar"><button className="border" onClick={()=>go(today())}>Сегодня</button>{arrows(n=>go(shift(day,n)))}<h1 onClick={()=>mobile&&A('Фильтры')}>{dateLabel(day)}<span>, {fmt(day,{weekday:'long'})}</span></h1>
  <button className="mobile" aria-label="Дата и специалисты" onClick={()=>A('Фильтры')}><UsersRound/></button>

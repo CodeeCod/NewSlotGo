@@ -10,7 +10,7 @@ const api=async(path:string,token:string,method='GET',body?:unknown)=>{
  if(!response.ok)throw new Error(await response.text()||'Не удалось выполнить запрос.')
  return response.json()
 }
-export function Loyalty({token}:{token:string}){
+export function Loyalty({token,marketing=false}:{token:string,marketing?:boolean}){
  const [summary,setSummary]=useState<any>(null),[clients,setClients]=useState<Client[]>([]),[promos,setPromos]=useState<Promo[]>([]),[entitlements,setEntitlements]=useState<Entitlement[]>([]),[ledger,setLedger]=useState<Array<{id:number,delta:number,reason:string,sourceType:string,createdAt:number}>>([])
  const [query,setQuery]=useState(''),[selected,setSelected]=useState<Client|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
  const [points,setPoints]=useState('10'),[reason,setReason]=useState('Корректировка бонусного счёта'),[discount,setDiscount]=useState(''),[discountNote,setDiscountNote]=useState('')
@@ -36,9 +36,10 @@ export function Loyalty({token}:{token:string}){
  async function togglePromo(item:Promo){await run(async()=>{await api('private/loyalty/promos/'+item.id,token,'PATCH',{active:!item.active});await load()})}
  if(!summary)return <section className="ownerSettings"><h1>Программа лояльности</h1>{error?<p role="alert">{error}</p>:<p>Загрузка…</p>}</section>
  return <section className="ownerSettings loyaltyPage">
-  <div className="row"><div><h1>Программа лояльности</h1><p>Бонусы, персональные скидки, промокоды, абонементы и сертификаты для клиентов организации.</p></div><button type="button" className="border" disabled={busy} onClick={refresh}><RefreshCw/>Обновить</button></div>
-  <div className="adminStats"><div><small>Клиентов с бонусами</small><b>{summary.totals.members}</b></div><div><small>Баллов в обращении</small><b>{summary.totals.pointsInCirculation}</b></div><div><small>Уровней</small><b>{summary.levels.length}</b></div></div>
+  <div className="row"><div><h1>{marketing?'Маркетинг':'Программа лояльности'}</h1><p>{marketing?'Управляйте промокодами для онлайн-записи.':'Бонусы, персональные скидки, абонементы и сертификаты.'}</p></div><button type="button" className="border" disabled={busy} onClick={refresh}><RefreshCw/>Обновить</button></div>
+  {!marketing&&  <div className="adminStats"><div><small>Клиентов с бонусами</small><b>{summary.totals.members}</b></div><div><small>Баллов в обращении</small><b>{summary.totals.pointsInCirculation}</b></div><div><small>Уровней</small><b>{summary.levels.length}</b></div></div>}
   {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+  {!marketing&&<>
   <article className="settingsCard"><div className="settingsHeading"><Gift/><div><h2>Бонусные баллы</h2><p>Баллы автоматически начисляются один раз после отметки посещения как завершённого. Ручные корректировки фиксируются в журнале.</p></div></div>
    <form onSubmit={saveSettings}><label><input name="enabled" type="checkbox" defaultChecked={!!summary.settings.enabled}/> Включить программу лояльности</label><label>Баллов за завершённое посещение<input name="points" type="number" min="0" max="100000" defaultValue={summary.settings.pointsPerVisit}/></label><button className="primary" disabled={busy}><Check/>Сохранить</button></form>
   </article>
@@ -55,12 +56,13 @@ export function Loyalty({token}:{token:string}){
     <div className="loyaltyLedger"><h4>История бонусных баллов</h4>{ledger.length?ledger.map(item=><p key={item.id}><span>{new Date(item.createdAt).toLocaleString('ru-RU')} · {item.reason}</span><b className={item.delta<0?'billingDebit':'billingCredit'}>{item.delta>0?'+':''}{item.delta}</b></p>):<small>Операций пока нет.</small>}</div>
    </div>}
   </article>
-  <article className="settingsCard"><div className="settingsHeading"><Ticket/><div><h2>Промокоды</h2><p>Скидка в процентах или фиксированная сумма в рублях. Лимит применений необязателен.</p></div></div>
+  </>}
+  {marketing?<article className="settingsCard"><div className="settingsHeading"><Ticket/><div><h2>Промокоды</h2><p>Скидка в процентах или фиксированная сумма в рублях. Лимит применений необязателен.</p></div></div>
    <form onSubmit={addPromo}><label>Промокод<input required minLength={3} maxLength={32} pattern="[A-Za-z0-9_-]+" value={promoCode} onChange={e=>setPromoCode(e.target.value.toUpperCase())} placeholder="WELCOME10"/></label><div className="pair"><label>Тип скидки<select value={promoKind} onChange={e=>setPromoKind(e.target.value as any)}><option value="percent">Процент</option><option value="fixed">Фиксированная сумма, ₽</option></select></label><label>Размер<input type="number" required min="1" max={promoKind==='percent'?100:1000000} value={promoValue} onChange={e=>setPromoValue(e.target.value)}/></label></div><label>Общий лимит применений<input type="number" min="1" value={promoMax} onChange={e=>setPromoMax(e.target.value)} placeholder="Без лимита"/></label><button className="primary" disabled={busy}><Plus/>Создать промокод</button></form>
    {promos.map(p=><div className="loyaltyPromo" key={p.id}><span><b>{p.code}</b><small>{p.kind==='percent'?p.value+'%':'−'+p.value+' ₽'} · использован {p.used}{p.maxUses?' / '+p.maxUses:''}</small></span><button type="button" className="border" disabled={busy} onClick={()=>togglePromo(p)}>{p.active?'Отключить':'Включить'}</button></div>)}
-  </article>
+  </article>:
   <article className="settingsCard"><div className="settingsHeading"><Ticket/><div><h2>Абонементы и сертификаты</h2><p>Выдача вручную, без приёма платежей от клиентов и без платёжного баланса.</p></div></div>
    {entitlements.map(item=><div className="loyaltyPromo" key={item.id}><span><b>{item.title} · {item.code}</b><small>{item.clientName} · {item.type==='subscription'?'Абонемент':'Сертификат'} · {item.remainingUses===null?'Без лимита посещений':item.remainingUses+' из '+item.totalUses+' посещений'} · {item.status}</small></span><button type="button" className="border" disabled={busy||item.status!=='active'||item.remainingUses===0} onClick={()=>redeem(item)}>Отметить использование</button></div>)}
-  </article>
+  </article>}
  </section>
 }
