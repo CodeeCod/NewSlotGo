@@ -315,7 +315,7 @@ test('prorated downgrade credits the same exact remaining-period amount',()=>{
  assert.equal(result.ok,true)
  assert.equal((result as any).creditedKop,45161)
  assert.equal(ledger(account).filter((entry:any)=>entry.kind==='plan_credit').length,1)
- assert.equal(ledger(account).find((entry:any)=>entry.kind==='plan_credit)?.amountKop,45161)
+ assert.equal(ledger(account).find((entry:any)=>entry.kind==='plan_credit')?.amountKop,45161)
 })
 
 test('one kopeck below the exact prorated upgrade amount is rejected without mutations',()=>{
