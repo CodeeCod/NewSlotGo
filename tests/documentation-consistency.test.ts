@@ -40,7 +40,7 @@ test('private visit API documents and enforces owner tenant isolation', () => {
   const security = read('docs/PUBLIC-BOOKING-SECURITY.md');
   const owners = read('server/owners.ts');
   const integration = read('tests/integration.test.ts');
-  assert.match(security, /\/api\/private\/visits.*account.*id/i);
+  assert.match(security, /\/api\/private\/visits.*аккаунт.*id/i);
   assert.match(owners, /rows\.some\(r=>r\.id===u\.id\)/);
   assert.match(owners, /DELETE FROM appointments WHERE account=\? AND id=\?/);
   assert.match(owners, /UPDATE appointments SET details=\? WHERE account=\? AND id=\?/);
