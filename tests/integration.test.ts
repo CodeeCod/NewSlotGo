@@ -182,6 +182,19 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(result.ledger[0]?.amountKop, 50000);
   });
 
+  await t.test('repeating the currently active plan is an idempotent success', async () => {
+    const response = await api('/api/private/plan', {
+      method: 'POST',
+      headers: ownerHeaders,
+      ...json({ plan: 'professional' }),
+    });
+    assert.equal(response.status, 200);
+    const result = await response.json() as { plan: { id: string }; chargedKop: number; creditedKop: number };
+    assert.equal(result.plan.id, 'professional');
+    assert.equal(result.chargedKop, 0);
+    assert.equal(result.creditedKop, 0);
+  });
+
   await t.test('rejects duplicate registration and incorrect password', async () => {
     const duplicate = await api('/api/account/register', json({
       email, password, owner: 'Другой владелец',
