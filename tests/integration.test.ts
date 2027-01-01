@@ -285,6 +285,37 @@ test('owner registration, authentication, workspace and public booking flow', as
       'a stale update must not overwrite the latest employee profile');
   });
 
+  await t.test('concurrent employee edits with the same version allow exactly one update', async () => {
+    const accountResponse = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(accountResponse.status, 200);
+    const account = await accountResponse.json() as {
+      team: Array<{ id: number; name: string; role: string; days: number[]; from: number; to: number; active: boolean; branch: number; version: number }>;
+    };
+    const employee = account.team.find(item => item.id === staffId);
+    assert.ok(employee);
+    const [first, second] = await Promise.all([
+      api('/api/private/team', {
+        ...json({ ...employee, name: 'Параллельное изменение A' }),
+        headers: ownerHeaders,
+      }),
+      api('/api/private/team', {
+        ...json({ ...employee, name: 'Параллельное изменение B' }),
+        headers: ownerHeaders,
+      }),
+    ]);
+    assert.deepEqual([first.status, second.status].sort((a, b) => a - b), [200, 409],
+      'only one concurrent update using the same employee version may succeed');
+
+    const refreshed = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(refreshed.status, 200);
+    const latest = await refreshed.json() as { team: Array<{ id: number; name: string; version: number }> };
+    const saved = latest.team.find(item => item.id === staffId);
+    assert.ok(saved);
+    assert.ok(['Параллельное изменение A', 'Параллельное изменение B'].includes(saved.name));
+    assert.equal(saved.version, employee.version + 1,
+      'the employee version must advance exactly once for competing updates');
+  });
+
   await t.test('returns all 50 employees after creation and after archiving one', async () => {
     const createdIds: number[] = [];
     for (let index = 1; index <= 50; index++) {
