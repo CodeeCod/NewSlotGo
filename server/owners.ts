@@ -119,6 +119,8 @@ function storeCatalog(id:number,items:Service[],admin:boolean){
 }
 export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolean}>){
  sql.exec('CREATE TABLE IF NOT EXISTS booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE NOT NULL,enabled INTEGER NOT NULL DEFAULT 0)')
+  const bookingPageColumns=sql.prepare('PRAGMA table_info(booking_pages)').all() as {name:string}[]
+  if(!bookingPageColumns.some(column=>column.name==='promo_enabled'))sql.exec('ALTER TABLE booking_pages ADD COLUMN promo_enabled INTEGER NOT NULL DEFAULT 1')
  sql.exec('CREATE TABLE IF NOT EXISTS booking_page_aliases(slug TEXT PRIMARY KEY,account INTEGER NOT NULL)')
  adminRoutes(app,catalog,team)
  const slugify=(value:string)=>value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[а-яё]/g,c=>({'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'}[c]??c)).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40).replace(/-+$/g,'')
@@ -145,16 +147,16 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'salon'
  const existing=sql.prepare('SELECT slug FROM booking_pages WHERE account=?').get(id) as {slug:string}|undefined
  if(!existing)sql.prepare('INSERT OR IGNORE INTO booking_pages(account,slug) VALUES(?,?)').run(id,uniqueSlug(company))
- let row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
+ let row=sql.prepare('SELECT slug,enabled,promo_enabled FROM booking_pages WHERE account=?').get(id) as any
  if(/^[a-f0-9]{24}$/.test(row.slug)){
   const old=row.slug,next=uniqueSlug(company)
   sql.transaction(()=>{sql.prepare('INSERT OR IGNORE INTO booking_page_aliases(slug,account) VALUES(?,?)').run(old,id);sql.prepare('UPDATE booking_pages SET slug=? WHERE account=?').run(next,id)})()
-  row=sql.prepare('SELECT slug,enabled FROM booking_pages WHERE account=?').get(id) as any
+  row=sql.prepare('SELECT slug,enabled,promo_enabled FROM booking_pages WHERE account=?').get(id) as any
  }
  const billingPaused=billingSummary(id).overdue
  const restricted=!assignedPlan(id).online||!hasOption(id,'calendar')
  const paused=!!access(id).paused||restricted||billingPaused
- return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted,billingPaused}
+ return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted,billingPaused,promoEnabled:row.promo_enabled!==0}
  }
  function available(id:number,biz:number,day:string,staff:number,service:number){
  const items=catalog(id,biz),s=items[service],employee=team(id).find(e=>e.id===staff)
@@ -179,7 +181,8 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(source.sourceType!=='direct')recordAnalyticsEvent(id,'qr_open',source,sessionHash)
  const people=team(id).filter(e=>e.active)
  const services=catalog(id,biz).filter(s=>s.active).sort(serviceOrder).map(s=>({id:s.id,name:s.name,price:s.price,minutes:s.minutes,people:people.filter(e=>assigned(s,e.id,e.branch)).map(({id,name,role,branch})=>({id,name,role,branch}))})).filter(s=>s.people.length)
- res.json({company,biz,services,branches:branches(id).filter(b=>b.active&&services.some(s=>s.people.some(e=>e.branch===b.id))),crmEnabled:hasOption(id,'crm'),smsVerificationEnabled:hasOption(id,'crm')&&getClientCrmSettings(id).smsVerificationEnabled})
+ const bookingPage=sql.prepare('SELECT promo_enabled FROM booking_pages WHERE account=?').get(id) as {promo_enabled:number}|undefined
+  res.json({company,biz,services,branches:branches(id).filter(b=>b.active&&services.some(s=>s.people.some(e=>e.branch===b.id))),crmEnabled:hasOption(id,'crm'),smsVerificationEnabled:hasOption(id,'crm')&&getClientCrmSettings(id).smsVerificationEnabled,promoEnabled:bookingPage?.promo_enabled!==0})
  })
  app.post('/api/book/:slug/otp/request',async(req,res)=>{
   const {id}=res.locals.org
@@ -340,7 +343,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    return {status:200 as const,response:JSON.parse(previous.response),replayed:true}
   }
   if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
-  const promo=promoCode?previewPromoForBooking(id,promoCode,u.phone):null
+  const promoVisibility=sql.prepare('SELECT promo_enabled FROM booking_pages WHERE account=?').get(id) as {promo_enabled:number}|undefined
+   if(promoCode&&promoVisibility?.promo_enabled===0)return {status:409 as const,message:'Промокоды отключены для онлайн-записи.'}
+   const promo=promoCode?previewPromoForBooking(id,promoCode,u.phone):null
   if(promoCode&&!promo)return {status:409 as const,message:'Промокод недействителен, уже использован или больше не действует.'}
   const branch=team(id).find(e=>e.id===u.staff)!.branch??0
   if(u.branch!==undefined&&u.branch!==branch)return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
@@ -643,6 +648,15 @@ app.post('/api/private/password',async(req,res)=>{
  })
  workspace(app,team,visits,catalog,id=>!!access(id).blocked,telegram)
  app.get('/api/private/page',(_,res)=>res.json(page(res.locals.id)))
+  app.get('/api/private/marketing/promo-visibility',(_,res)=>res.json({promoEnabled:page(res.locals.id).promoEnabled}))
+  app.put('/api/private/marketing/promo-visibility',(req,res)=>{
+   const parsed=z.object({promoEnabled:z.boolean()}).strict().safeParse(req.body)
+   if(!parsed.success){sendApiError(res,400,'Укажите, нужно ли показывать промокоды на странице записи.');return}
+   const id=res.locals.id
+   page(id)
+   sql.prepare('UPDATE booking_pages SET promo_enabled=? WHERE account=?').run(Number(parsed.data.promoEnabled),id)
+   res.json({promoEnabled:parsed.data.promoEnabled})
+  })
  app.get('/api/private/page/check',(req,res)=>{
  const slug=req.query.slug
  if(typeof slug!=='string'||!/^[a-z0-9-]{3,40}$/.test(slug)){res.json({available:false,reason:'invalid'});return}
