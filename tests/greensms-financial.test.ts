@@ -16,7 +16,12 @@ test('GreenSMS financial analytics aggregates all services, time buckets and pro
     await import('../server/greensms-reconciliation')
     const finance = await import('../server/greensms-financial')
     const db = storage.sql
-    const now = Date.now()
+    // Keep the 24-hour sample window inside one calendar month, including on Jan 1.
+    const reportDate = new Date()
+    reportDate.setUTCMonth(reportDate.getUTCMonth() - 1)
+    reportDate.setUTCDate(15)
+    reportDate.setUTCHours(12, 0, 0, 0)
+    const now = reportDate.getTime()
     const insertOutbox = db.prepare(`INSERT INTO greensms_outbox(
       account,account_scope,recipient,message,sender,event_type,event_key,secret_snapshot,status,
       attempts,next_attempt,created_at,updated_at,channel,provider_cost_minor,provider_cost_currency

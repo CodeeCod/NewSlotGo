@@ -258,6 +258,12 @@ test('owner registration, authentication, workspace and public booking flow', as
     staffId = member.id;
     assert.equal(member.branch, branchId);
 
+    const refreshedOwner = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(refreshedOwner.status, 200);
+    const refreshedAccount = await refreshedOwner.json() as { team: Array<{ id: number; name: string }> };
+    assert.ok(refreshedAccount.team.some((item) => item.id === member.id && item.name === employee.name),
+      'a newly created employee must be present in the owner account after a fresh API read');
+
     const updated = await api('/api/private/team', {
       ...json({ ...employee, id: staffId, name: 'Тестовый мастер обновлён' }),
       headers: ownerHeaders,
