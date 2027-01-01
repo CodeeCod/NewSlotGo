@@ -31,7 +31,9 @@ export function Services({items,save,team,branches,token}:{branches:Branch[],ite
  finally{if(tokenRef.current===requestToken)wait(false)}
  }
  if(batch)return <PriceEditor branches={branches} rows={batch} cancel={()=>start(null)} commit={async prices=>{
-  await save({prices});tell(prices.length);start(null);find('');archive(false)
+  const requestToken=token
+  await save({prices});if(tokenRef.current!==requestToken)return
+  tell(prices.length);start(null);find('');archive(false)
  }}/>
  return <section className="services">
  <div className="row priceHead"><h1>Услуги</h1>
