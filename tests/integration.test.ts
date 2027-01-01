@@ -269,8 +269,10 @@ test('owner registration, authentication, workspace and public booking flow', as
       headers: ownerHeaders,
     });
     assert.equal(updated.status, 200);
-    const updatedTeam = await updated.json() as Array<{ id: number; name: string }>;
-    assert.ok(updatedTeam.some((item) => item.id === staffId && item.name === 'Тестовый мастер обновлён'));
+    const updatedTeam = await updated.json() as Array<{ id: number; name: string; version: number }>;
+    const updatedMember = updatedTeam.find((item) => item.id === staffId);
+    assert.ok(updatedMember && updatedMember.name === 'Тестовый мастер обновлён');
+    assert.equal(updatedMember.version, member.version + 1);
     const staleUpdate = await api('/api/private/team', {
       ...json({ ...employee, id: staffId, version: member.version, role: 'Устаревшая должность' }),
       headers: ownerHeaders,
