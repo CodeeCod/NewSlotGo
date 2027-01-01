@@ -77,7 +77,7 @@ export default function App(){
  {isImpersonating&&<div className="impersonationBanner" role="status"><div><strong>Режим имперсонации</strong><span>{a?<>Вы работаете от имени владельца {a.owner} · {a.company}</>:'Сессия владельца завершена. Вернитесь в панель суперадминистратора.'}</span></div><button onClick={stopImpersonation}>Вернуться в Суперадминистратор</button></div>}
  {authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div> :a?.plan&&!localStorage.getItem('slotgo_staff_token')?
  <OwnerShell a={a} initial={yandexRole==='delete'?'settings':ownerOnly?'team':'calendar'} logout={async()=>{
-   try{await request('private/logout',a.token,{});history.replaceState(null,'',location.pathname);update(null)}
+   try{await request('private/logout',a.token,{});if(accountRef.current?.token===a.token){history.replaceState(null,'',location.pathname);update(null)}}
    catch{window.alert('Не удалось выйти. Повторите попытку.')}
  }}>
   {(page,go,create)=>page==='calendar'?<Calendar a={a} create={create} manage={services=>go(services?'services':'team')} home={()=>go('overview')}/>:
