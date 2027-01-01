@@ -186,10 +186,10 @@ export function credit(account:number,amountKop:number,actor:string,now=Date.now
 }
 
 export function changeOwnerPlan(account:number,planId:string,now=Date.now(),expectedQuote?:{currentPriceKop:number|null,targetPriceKop:number}){
- const target=pricing().plans.find(p=>p.id===planId&&p.status==='active')
- if(!target)return {ok:false as const,reason:'unavailable'}
  ensureWallet(account,now)
  return sql.transaction(()=>{
+  const target=pricing().plans.find(p=>p.id===planId&&p.status==='active')
+  if(!target)return {ok:false as const,reason:'unavailable'}
   const owner=sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)
   if(!owner)return {ok:false as const,reason:'not_found'}
   const current=assignedPlan(account)
