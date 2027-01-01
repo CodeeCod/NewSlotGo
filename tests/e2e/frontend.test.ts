@@ -489,7 +489,6 @@ test('late employee directory response cannot overwrite the currently edited car
     const dialog = current.getByRole('dialog');
     await dialog.waitFor();
     await current.waitForFunction(() => document.querySelectorAll('input[type="email"]').length > 0);
-    await current.waitForFunction(() => window.__directoryRequests === undefined, undefined, { timeout: 100 }).catch(() => {});
     const deadline = Date.now() + 5000;
     while (directoryRequests < 1 && Date.now() < deadline) await current.waitForTimeout(20);
     assert.equal(directoryRequests, 1, 'first employee directory request should be pending');
