@@ -573,3 +573,22 @@ test('catalogue price edits alone do not mutate a wallet or its fixed period pri
  assert.equal(after.priceChanged,true)
  assert.equal(after.nextRenewalPriceKop,149000)
 })
+
+
+test('a known free Start period is prorated from zero when the owner upgrades to a paid plan',()=>{
+ const account=89,start=Date.UTC(2027,0,1),changeAt=Date.UTC(2027,0,16),end=Date.UTC(2027,0,31)
+ const config=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ const base=config.plans.find((p:any)=>p.id==='paid')||config.plans[0]
+ config.plans=[{...base,id:'start',name:'Старт',price:0,status:'active'},{...base,id:'paid',name:'Бизнес',price:990,status:'active'}]
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'start-upgrade@billing.test','Владелец','Переход с бесплатного тарифа')
+ assign(account,'start');ensureWallet(account,start)
+ const before=billingSummary(account,start)
+ assert.equal(before.periodPriceSource,'free')
+ assert.equal(before.periodPlanPriceKop,0)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=100000,next_charge_at=?,period_started_at=? WHERE account=?').run(end,start,account)
+ const result=changeOwnerPlan(account,'paid',changeAt)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).chargedKop,49500)
+ assert.equal(billingSummary(account,changeAt).balanceKop,50500)
+})
