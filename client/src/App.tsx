@@ -78,7 +78,7 @@ export default function App(){
  {authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div> :a?.plan&&!localStorage.getItem('slotgo_staff_token')?
  <OwnerShell a={a} initial={yandexRole==='delete'?'settings':ownerOnly?'team':'calendar'} logout={async()=>{
    try{await request('private/logout',a.token,{});if(accountRef.current?.token===a.token){history.replaceState(null,'',location.pathname);update(null)}}
-   catch{window.alert('Не удалось выйти. Повторите попытку.')}
+   catch{if(accountRef.current?.token===a.token)window.alert('Не удалось выйти. Повторите попытку.')}
  }}>
   {(page,go,create)=>page==='calendar'?<Calendar a={a} create={create} manage={services=>go(services?'services':'team')} home={()=>go('overview')}/>:
     <Owner page={page} showServices={false} account={a} set={update} patch={patchAccount} back={()=>go('calendar')}/>}
