@@ -18,7 +18,7 @@ import {publicSite,avatarDir} from './config'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {assignedPlan,hasOption} from './plans'
-import {startProfessionalTrial,billingSummary,ledger,changeOwnerPlan} from './billing'
+import {startProfessionalTrial,billingSummary,ledger,prorationEvents,changeOwnerPlan} from './billing'
 import {registerYooKassaOwnerRoutes} from './yookassa'
 import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
@@ -525,7 +525,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!link){sendApiError(res,503,'Telegram-бот не настроен или отключён. Обратитесь к администратору SlotGo.');return}
   res.json(link)
  })
- app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id)})})
+ app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id),prorationEvents:prorationEvents(id)})})
  app.post('/api/private/plan',(req,res)=>{
   const parsed=z.object({plan:z.string().regex(/^[a-z0-9-]{1,50}$/)}).safeParse(req.body)
   if(!parsed.success){sendApiError(res,400,'Выберите доступный тариф.');return}
