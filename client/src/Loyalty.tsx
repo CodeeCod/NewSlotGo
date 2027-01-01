@@ -11,17 +11,17 @@ const api=async(path:string,token:string,method='GET',body?:unknown)=>{
  return response.json()
 }
 export function Loyalty({token,marketing=false}:{token:string,marketing?:boolean}){
- const [summary,setSummary]=useState<any>(null),[clients,setClients]=useState<Client[]>([]),[promos,setPromos]=useState<Promo[]>([]),[entitlements,setEntitlements]=useState<Entitlement[]>([]),[ledger,setLedger]=useState<Array<{id:number,delta:number,reason:string,sourceType:string,createdAt:number}>>([])
+ const [summary,setSummary]=useState<any>(null),[clients,setClients]=useState<Client[]>([]),[promos,setPromos]=useState<Promo[]>([]),[entitlements,setEntitlements]=useState<Entitlement[]>([]),[ledger,setLedger]=useState<Array<{id:number,delta:number,reason:string,sourceType:string,createdAt:number}>>([]),[promoEnabled,setPromoEnabled]=useState(true)
  const [query,setQuery]=useState(''),[selected,setSelected]=useState<Client|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
  const [points,setPoints]=useState('10'),[reason,setReason]=useState('Корректировка бонусного счёта'),[discount,setDiscount]=useState(''),[discountNote,setDiscountNote]=useState('')
  const [levelName,setLevelName]=useState(''),[levelPoints,setLevelPoints]=useState(''),[levelDiscount,setLevelDiscount]=useState('0')
  const [promoCode,setPromoCode]=useState(''),[promoKind,setPromoKind]=useState<'percent'|'fixed'>('percent'),[promoValue,setPromoValue]=useState('10'),[promoMax,setPromoMax]=useState('')
  const [entitlementType,setEntitlementType]=useState<'subscription'|'certificate'>('subscription'),[entitlementTitle,setEntitlementTitle]=useState(''),[entitlementCode,setEntitlementCode]=useState(''),[entitlementUses,setEntitlementUses]=useState('5'),[entitlementDiscount,setEntitlementDiscount]=useState('0')
  async function load(){
-  const [s,c,p,e]=await Promise.all([api('private/loyalty',token),api('private/loyalty/clients',token),api('private/loyalty/promos',token),api('private/loyalty/entitlements',token)])
-  setSummary(s);setClients(c.items);setPromos(p.items);setEntitlements(e.items)
+  const [s,c,p,e,v]=await Promise.all([api('private/loyalty',token),api('private/loyalty/clients',token),api('private/loyalty/promos',token),api('private/loyalty/entitlements',token),api('private/marketing/promo-visibility',token)])
+  setSummary(s);setClients(c.items);setPromos(p.items);setEntitlements(e.items);setPromoEnabled(v.promoEnabled!==false)
  }
- useEffect(()=>{let active=true;Promise.all([api('private/loyalty',token),api('private/loyalty/clients',token),api('private/loyalty/promos',token),api('private/loyalty/entitlements',token)]).then(([s,c,p,e])=>{if(active){setSummary(s);setClients(c.items);setPromos(p.items);setEntitlements(e.items)}}).catch(err=>{if(active)setError(err.message)});return()=>{active=false}},[token])
+ useEffect(()=>{let active=true;Promise.all([api('private/loyalty',token),api('private/loyalty/clients',token),api('private/loyalty/promos',token),api('private/loyalty/entitlements',token),api('private/marketing/promo-visibility',token)]).then(([s,c,p,e,v])=>{if(active){setSummary(s);setClients(c.items);setPromos(p.items);setEntitlements(e.items);setPromoEnabled(v.promoEnabled!==false)}}).catch(err=>{if(active)setError(err.message)});return()=>{active=false}},[token])
  async function run(fn:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await fn()}catch(err:any){setError(err.message||'Ошибка. Повторите попытку.')}finally{setBusy(false)}}
  useEffect(()=>{if(!selected){setLedger([]);return}let active=true;api('private/loyalty/clients/'+selected.id+'/ledger',token).then(value=>{if(active)setLedger(value.items)}).catch(()=>{if(active)setLedger([])});return()=>{active=false}},[selected?.id,token])
  const refresh=()=>run(load)
@@ -34,6 +34,7 @@ export function Loyalty({token,marketing=false}:{token:string,marketing?:boolean
  async function addEntitlement(event:FormEvent<HTMLFormElement>){event.preventDefault();if(!selected)return;await run(async()=>{await api('private/loyalty/entitlements',token,'POST',{clientId:selected.id,type:entitlementType,title:entitlementTitle,code:entitlementCode,discountPercent:Number(entitlementDiscount),totalUses:entitlementUses?Number(entitlementUses):null});setEntitlementTitle('');setEntitlementCode('');await load();setNotice('Абонемент или сертификат выдан клиенту.')})}
  async function redeem(item:Entitlement){await run(async()=>{await api('private/loyalty/entitlements/'+item.id+'/redeem',token,'POST',{});await load();setNotice('Использование отмечено.')})}
  async function togglePromo(item:Promo){await run(async()=>{await api('private/loyalty/promos/'+item.id,token,'PATCH',{active:!item.active});await load()})}
+  async function togglePromoVisibility(enabled:boolean){await run(async()=>{const result=await api('private/marketing/promo-visibility',token,'PUT',{promoEnabled:enabled});setPromoEnabled(result.promoEnabled!==false);setNotice(enabled?'Поле «Промокод» будет отображаться на странице записи.':'Поле «Промокод» скрыто на странице записи.')})}
  if(!summary)return <section className="ownerSettings"><h1>Программа лояльности</h1>{error?<p role="alert">{error}</p>:<p>Загрузка…</p>}</section>
  return <section className="ownerSettings loyaltyPage">
   <div className="row"><div><h1>{marketing?'Маркетинг':'Программа лояльности'}</h1><p>{marketing?'Управляйте промокодами для онлайн-записи.':'Бонусы, персональные скидки, абонементы и сертификаты.'}</p></div><button type="button" className="border" disabled={busy} onClick={refresh}><RefreshCw/>Обновить</button></div>
@@ -58,6 +59,7 @@ export function Loyalty({token,marketing=false}:{token:string,marketing?:boolean
   </article>
   </>}
   {marketing?<article className="settingsCard"><div className="settingsHeading"><Ticket/><div><h2>Промокоды</h2><p>Скидка в процентах или фиксированная сумма в рублях. Лимит применений необязателен.</p></div></div>
+    <label><input type="checkbox" checked={promoEnabled} disabled={busy} onChange={e=>togglePromoVisibility(e.target.checked)}/> Показывать поле «Промокод» на странице онлайн-записи</label>
    <form onSubmit={addPromo}><label>Промокод<input required minLength={3} maxLength={32} pattern="[A-Za-z0-9_-]+" value={promoCode} onChange={e=>setPromoCode(e.target.value.toUpperCase())} placeholder="WELCOME10"/></label><div className="pair"><label>Тип скидки<select value={promoKind} onChange={e=>setPromoKind(e.target.value as any)}><option value="percent">Процент</option><option value="fixed">Фиксированная сумма, ₽</option></select></label><label>Размер<input type="number" required min="1" max={promoKind==='percent'?100:1000000} value={promoValue} onChange={e=>setPromoValue(e.target.value)}/></label></div><label>Общий лимит применений<input type="number" min="1" value={promoMax} onChange={e=>setPromoMax(e.target.value)} placeholder="Без лимита"/></label><button className="primary" disabled={busy}><Plus/>Создать промокод</button></form>
    {promos.map(p=><div className="loyaltyPromo" key={p.id}><span><b>{p.code}</b><small>{p.kind==='percent'?p.value+'%':'−'+p.value+' ₽'} · использован {p.used}{p.maxUses?' / '+p.maxUses:''}</small></span><button type="button" className="border" disabled={busy} onClick={()=>togglePromo(p)}>{p.active?'Отключить':'Включить'}</button></div>)}
   </article>:

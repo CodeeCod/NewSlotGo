@@ -89,8 +89,22 @@ test('loyalty points, levels, discounts, promos and issued entitlements stay wit
  const bookingDay=new Date();bookingDay.setUTCDate(bookingDay.getUTCDate()+21)
  while([0,6].includes(bookingDay.getUTCDay()))bookingDay.setUTCDate(bookingDay.getUTCDate()+1)
  const day=bookingDay.toISOString().slice(0,10)
+ const otherVisibility=await api('/api/private/marketing/promo-visibility','GET',undefined,other.token)
+ assert.equal((await otherVisibility.json() as {promoEnabled:boolean}).promoEnabled,true,'visibility setting is isolated by organization')
+ const disablePromo=await api('/api/private/marketing/promo-visibility','PUT',{promoEnabled:false},owner.token)
+ assert.equal(disablePromo.status,200)
+ assert.equal((await disablePromo.json() as {promoEnabled:boolean}).promoEnabled,false)
+ const hiddenInfo=await api('/api/book/'+slug)
+ assert.equal((await hiddenInfo.json() as {promoEnabled:boolean}).promoEnabled,false)
+ const hiddenValidation=await api('/api/book/'+slug+'/promo/validate','POST',{code:'BOOK10',phone:'+79990002233'})
+ assert.equal(hiddenValidation.status,404,'hidden promo codes cannot be validated through the public API')
+ const hiddenBooking=await api('/api/book/'+slug,'POST',{day,staff:staffId,service:0,start:600,name:'Клиент с отключённым промокодом',phone:'+79990002233',branch:0,promoCode:'BOOK10'},undefined,{'Idempotency-Key':'loyalty-hidden-promo-0001'})
+ assert.equal(hiddenBooking.status,409,'hidden promo codes cannot be submitted with a booking')
+ const enablePromo=await api('/api/private/marketing/promo-visibility','PUT',{promoEnabled:true},owner.token)
+ assert.equal(enablePromo.status,200)
  const publicInfo=await api('/api/book/'+slug)
- const bookingInfo=await publicInfo.json() as {services:Array<{price:number}>}
+ const bookingInfo=await publicInfo.json() as {services:Array<{price:number}>,promoEnabled:boolean}
+ assert.equal(bookingInfo.promoEnabled,true)
  const booking=await api('/api/book/'+slug,'POST',{day,staff:staffId,service:0,start:600,name:'Клиент с промокодом',phone:'+79990002233',branch:0,promoCode:'BOOK10'},undefined,{'Idempotency-Key':'loyalty-booking-idempotency-0001'})
  assert.equal(booking.status,201)
  const bookingId=(await booking.json() as {id:number}).id

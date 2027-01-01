@@ -10,7 +10,7 @@ import {profiles,time,today,shift} from '@shared/model'
 import {normalizePhone} from '@shared/phone'
 type Page={slug:string,enabled:boolean,paused:boolean,restricted:boolean,billingPaused:boolean}
 type TelegramLink={url:string,expiresAt:number}
-type Info={branches:Branch[],company:string,biz:number,crmEnabled?:boolean,smsVerificationEnabled?:boolean,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
+type Info={branches:Branch[],company:string,biz:number,crmEnabled?:boolean,smsVerificationEnabled?:boolean,promoEnabled?:boolean,services:{id:number,name:string,minutes:number,price:number,people:{id:number,name:string,role:string,branch:number}[]}[]}
 const money=(n:number)=>n.toLocaleString('ru')+' ₽'
 const date=(d:string,opts:Intl.DateTimeFormatOptions)=>new Date(d).toLocaleDateString('ru',{...opts,timeZone:'UTC'})
 const pretty=(day:string)=>date(day,{day:'numeric',month:'long',weekday:'short'})
@@ -283,10 +283,12 @@ export function Booking({slug}:{slug:string}){
  <label className="consent"><input type="checkbox" name="emailConsent" value="on"/> Согласен получать по Email подтверждение этой записи.</label>
  <small>Email можно не указывать. Без адреса и отдельного согласия письма не отправляются.</small>
  <div className="bookingPromo">
-  <label>Промокод<input value={promoCode} maxLength={32} onChange={e=>{setPromoCode(e.target.value.toUpperCase());setPromoState(null)}} placeholder="Введите промокод"/></label>
-  <button type="button" className="border" disabled={promoBusy||!promoCode.trim()} onClick={validatePromo}>{promoBusy?'Проверяем…':'Применить'}</button>
+  {info.promoEnabled!==false&&<>
+   <label>Промокод<input value={promoCode} maxLength={32} onChange={e=>{setPromoCode(e.target.value.toUpperCase());setPromoState(null)}} placeholder="Введите промокод"/></label>
+   <button type="button" className="border" disabled={promoBusy||!promoCode.trim()} onClick={validatePromo}>{promoBusy?'Проверяем…':'Применить'}</button>
+   {promoState&&<small role="status">Промокод применён: {promoState.kind==='percent'?promoState.value+'%':'−'+money(promoState.value)}</small>}
+  </>}
   <button type="button" className="border" disabled={loyaltyQuoteBusy||!phoneInput.trim()} onClick={checkLoyaltyDiscount}>{loyaltyQuoteBusy?'Проверяем…':'Проверить персональную скидку'}</button>
-  {promoState&&<small role="status">Промокод применён: {promoState.kind==='percent'?promoState.value+'%':'−'+money(promoState.value)}</small>}
   {loyaltyQuote?.discount&&<small role="status">Ваша персональная скидка: {loyaltyQuote.discount.discountPercent}%</small>}
  </div>
  {info.smsVerificationEnabled&&<div className="bookingPhoneVerification">

@@ -243,6 +243,8 @@ export function registerClientLoyaltyRoutes(app:Express){
   const parsed=z.object({code:z.string().trim().min(3).max(32),phone:z.string().max(30).optional()}).strict().safeParse(req.body)
   if(!parsed.success){sendApiError(res,400,'Проверьте промокод.');return}
   const account=org.id,code=parsed.data.code.toUpperCase(),phone=parsed.data.phone?normalizePhone(parsed.data.phone):null
+  const bookingPage=sql.prepare('SELECT promo_enabled FROM booking_pages WHERE account=?').get(account) as {promo_enabled:number}|undefined
+  if(bookingPage?.promo_enabled===0){sendApiError(res,404,'Промокоды недоступны для онлайн-записи.');return}
   if(!programEnabled(account)){sendApiError(res,404,'Программа лояльности отключена.');return}
   const promo=sql.prepare('SELECT id,kind,value,max_uses AS maxUses,starts_at AS startsAt,expires_at AS expiresAt FROM loyalty_promos WHERE account=? AND code=? COLLATE NOCASE AND active=1').get(account,code) as any
   if(!promo||(promo.startsAt&&promo.startsAt>now())||(promo.expiresAt&&promo.expiresAt<=now())){sendApiError(res,404,'Промокод не найден или срок его действия истёк.');return}
