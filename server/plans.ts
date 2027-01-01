@@ -184,7 +184,7 @@ export function pricingRoutes(app:Express,audit:(event:string,detail:string)=>vo
    assign(account,p.id)
    // An administrator grants access without collecting payment; never turn that grant into a refundable paid period.
    const walletTable=sql.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='billing_wallets'").get()
-   if(walletTable)sql.prepare("UPDATE billing_wallets SET period_plan_id=?,period_plan_price_kop=NULL,period_price_fixed_at=?,period_price_source='admin' WHERE account=?").run(p.id,Date.now(),account)
+   if(walletTable)sql.prepare("UPDATE billing_wallets SET period_plan_id=?,period_plan_price_kop=NULL,period_price_fixed_at=?,period_price_source='admin' WHERE account=? AND period_price_source NOT IN ('renewal','owner_change')").run(p.id,Date.now(),account)
    return {ok:true as const}
   }).immediate()
   if(!result.ok){
