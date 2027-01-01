@@ -532,7 +532,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const expectedQuote=parsed.data.expectedCurrentPriceKop!==undefined&&parsed.data.expectedTargetPriceKop!==undefined?{currentPriceKop:parsed.data.expectedCurrentPriceKop,targetPriceKop:parsed.data.expectedTargetPriceKop,prorationKop:parsed.data.expectedProrationKop}:undefined
   const result=changeOwnerPlan(res.locals.id,parsed.data.plan,Date.now(),expectedQuote)
   if(!result.ok){
-   if(result.reason==='quote_changed'){
+   if(result.reason==='quote_changed'&&'currentPriceKop' in result&&'targetPriceKop' in result&&'prorationKop' in result){
     const currentPriceKop=result.currentPriceKop??null,targetPriceKop=result.targetPriceKop??0,prorationKop=result.prorationKop??0
     const current=currentPriceKop===null?'не установлена':(currentPriceKop/100).toFixed(2)+' ₽/мес.'
     const target=(targetPriceKop/100).toFixed(2)+' ₽/мес.'
