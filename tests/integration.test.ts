@@ -394,6 +394,31 @@ test('owner registration, authentication, workspace and public booking flow', as
       service.people.some((person) => person.id === staffId && person.branch === branchId)));
   });
 
+  await t.test('owner API returns all 500 employees without truncation', async () => {
+    const ownerId = (sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number }).id;
+    const insert = sql.prepare('INSERT INTO members(account,profile,version) VALUES(?,?,1)');
+    const createBatch = sql.transaction(() => {
+      for (let index = 1; index <= 500; index++) {
+        insert.run(ownerId, JSON.stringify({
+          name: 'Стресс-сотрудник ' + String(index).padStart(3, '0'),
+          role: 'Мастер', days: [0, 1, 2, 3, 4, 5, 6],
+          from: 540, to: 1080, active: false, branch: 0,
+        }));
+      }
+    });
+    createBatch();
+
+    const response = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(response.status, 200);
+    const account = await response.json() as { team: Array<{ id: number; name: string; active: boolean }> };
+    const stressTeam = account.team.filter(item => item.name.startsWith('Стресс-сотрудник '));
+    assert.equal(stressTeam.length, 500, 'the owner API must return every stored employee');
+    assert.equal(stressTeam.filter(item => item.active).length, 0,
+      'archived stress fixtures must not become eligible for new bookings');
+    assert.ok(stressTeam.some(item => item.name === 'Стресс-сотрудник 001'));
+    assert.ok(stressTeam.some(item => item.name === 'Стресс-сотрудник 500'));
+  });
+
   await t.test('returns available slots and accepts a public booking exactly once', async () => {
     const date = new Date();
     date.setUTCDate(date.getUTCDate() + 14);
