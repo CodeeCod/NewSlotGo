@@ -336,6 +336,69 @@ test('owner team displays all 50 employees without truncation', async () => {
   }
 });
 
+test('calendar keeps historical appointments visible for archived employees without making them bookable', async () => {
+  const { context, page: current } = await openPage();
+  const day = await current.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(new Date()));
+  const activeEmployee = {
+    id: 1, name: 'Действующий мастер', role: 'Мастер',
+    days: [0, 1, 2, 3, 4, 5, 6], from: 540, to: 1080,
+    active: true, branch: 0,
+  };
+  const archivedEmployee = {
+    id: 2, name: 'Архивный мастер', role: 'Мастер',
+    days: [0, 1, 2, 3, 4, 5, 6], from: 540, to: 1080,
+    active: false, branch: 0,
+  };
+  const account = {
+    email: 'archived-calendar@example.test',
+    owner: 'Тестовый владелец',
+    company: 'История команды',
+    biz: 0,
+    plan: { id: 'professional', name: 'Профессиональный', price: 1990, limit: 0, online: true, options: ['calendar', 'services'] },
+    billing: { balanceKop: 0, debtKop: 0, nextChargeAt: Date.now() + 86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
+    team: [activeEmployee, archivedEmployee],
+    branches: [{ id: 0, name: 'Основной филиал', address: '', active: true }],
+    catalog: [{ id: 0, name: 'Стрижка', minutes: 60, price: 1000, active: true, staffIds: [1], branchIds: [0] }],
+  };
+  try {
+    await waitForLanding(current, []);
+    await current.route('**/api/account/login', route => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ...account, token: 'archived-calendar-owner-token' }),
+    }));
+    await current.route('**/api/private/me', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify(account),
+    }));
+    await current.route('**/api/private/calendar', route => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({
+        items: account.catalog,
+        rows: [{
+          id: 901, biz: 0, branch: 0, staff: 2, service: 0, day, start: 600,
+          name: 'Клиент из истории', phone: '+79991234567', detail: '',
+        }],
+      }),
+    }));
+    await current.route('**/api/private/greensms', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ moduleEnabled: false }),
+    }));
+
+    await current.getByRole('button', { name: 'Войти', exact: true }).first().click();
+    await current.getByLabel('Электронная почта').fill(account.email);
+    await current.getByLabel('Пароль').fill('Archived-calendar-password-2026');
+    await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+
+    await current.getByText('Архивный мастер', { exact: true }).first().waitFor({ timeout: 10_000 });
+    await current.getByText('Клиент из истории', { exact: true }).waitFor();
+    assert.equal(await current.locator('.head').count(), 2,
+      'the calendar must include the archived employee column for a day with historical appointments');
+    assert.equal(await current.locator('.column').count(), 2,
+      'historical appointments must remain in their original employee column');
+  } finally {
+    await context.close();
+  }
+});
+
 test('employee session survives a full page reload and restores the staff portal', async () => {
   const { context, page: current, diagnostics } = await openPage();
   try {
