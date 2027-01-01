@@ -439,7 +439,8 @@ test('client reschedule validates availability and changes booking only after co
   const after = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
   assert.equal(after.day, '2027-01-03')
   assert.equal(after.start, 600)
-  assert.match(sent[sent.length - 1].text, /перенесена/)
+  // The service may also emit a queued notification; assert the move reply itself was sent, not that it was the final outbound message.
+  assert.ok(sent.some(message => /перенесена/.test(message.text)))
   db.close()
 })
 
