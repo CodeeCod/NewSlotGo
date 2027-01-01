@@ -412,6 +412,7 @@ test('client must explicitly confirm cancellation and can cancel only their link
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments').get() as { n: number }).n, 0)
   assert.equal((db.prepare("SELECT count(*) AS n FROM telegram_event_logs WHERE category='action' AND event='booking_cancelled' AND status='success'").get() as { n: number }).n, 1)
   assert.match(sent[sent.length - 1].text, /отменена/)
+  await new Promise(resolve => setImmediate(resolve))
   db.close()
 })
 
@@ -441,6 +442,7 @@ test('client reschedule validates availability and changes booking only after co
   assert.equal(after.start, 600)
   // The service may also emit a queued notification; assert the move reply itself was sent, not that it was the final outbound message.
   assert.ok(sent.some(message => /перенесена/.test(message.text)))
+  await new Promise(resolve => setImmediate(resolve))
   db.close()
 })
 
