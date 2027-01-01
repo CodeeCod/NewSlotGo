@@ -84,6 +84,7 @@ test('owner registration, authentication, workspace and public booking flow', as
   let staffId = 0;
   let slug = '';
   let appointmentDay = '';
+  let appointmentId = 0;
 
   await t.test('requires authentication for private owner endpoints', async () => {
     const response = await api('/api/private/page');
@@ -451,6 +452,7 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(created.status, 201);
     const first = await created.json() as { id: number };
     assert.ok(first.id > 0);
+    appointmentId = first.id;
     const ownerId = (sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number }).id;
     const stored = sql.prepare('SELECT account,details FROM appointments WHERE id=?').get(first.id) as { account: number; details: string };
     assert.equal(stored.account, ownerId);
