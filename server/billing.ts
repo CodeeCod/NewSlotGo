@@ -22,6 +22,13 @@ CREATE TABLE IF NOT EXISTS billing_ledger(
  kind TEXT NOT NULL CHECK(kind IN ('topup','charge','debt','debt_payment','plan_credit')),
  description TEXT NOT NULL, period TEXT, actor TEXT, created_at INTEGER NOT NULL,
  UNIQUE(account,kind,period)
+);
+CREATE TABLE IF NOT EXISTS billing_proration_events(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, from_plan TEXT NOT NULL, to_plan TEXT NOT NULL,
+ current_price_kop INTEGER, target_price_kop INTEGER NOT NULL, period_started_at INTEGER NOT NULL,
+ period_ends_at INTEGER NOT NULL, calculated_at INTEGER NOT NULL, delta_kop INTEGER NOT NULL,
+ charged_kop INTEGER NOT NULL, credited_kop INTEGER NOT NULL, debt_payment_kop INTEGER NOT NULL,
+ price_source TEXT NOT NULL, operation_key TEXT NOT NULL UNIQUE
 );`)
 const addMonth=(stamp:number)=>{const d=new Date(stamp);const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+1);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return d.getTime()}
 const subtractMonth=(stamp:number)=>{const d=new Date(stamp);const day=d.getUTCDate();const currentLast=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-1);const previousLast=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(day===currentLast?previousLast:Math.min(day,previousLast));return d.getTime()}
@@ -89,6 +96,9 @@ export function ledger(account:number){
 }
 export function planHistory(account:number){
  return sql.prepare('SELECT id,from_plan AS fromPlan,to_plan AS toPlan,action,effective_at AS effectiveAt,created_at AS createdAt FROM billing_plan_history WHERE account=? ORDER BY id DESC LIMIT 100').all(account)
+}
+export function prorationEvents(account:number){
+ return sql.prepare('SELECT id,from_plan AS fromPlan,to_plan AS toPlan,current_price_kop AS currentPriceKop,target_price_kop AS targetPriceKop,period_started_at AS periodStartedAt,period_ends_at AS periodEndsAt,calculated_at AS calculatedAt,delta_kop AS deltaKop,charged_kop AS chargedKop,credited_kop AS creditedKop,debt_payment_kop AS debtPaymentKop,price_source AS priceSource FROM billing_proration_events WHERE account=? ORDER BY id DESC LIMIT 100').all(account)
 }
 export function processDueSubscriptions(now=Date.now()){
  const existing=sql.prepare('SELECT id FROM owners WHERE id NOT IN (SELECT account FROM billing_wallets)').all() as {id:number}[]
@@ -205,7 +215,7 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   const deltaKop=inTrial||!hasReliablePrice?0:Math.sign(priceDifferenceKop)*Math.round(Math.abs(priceDifferenceKop)*remaining/periodDuration)
   const changeSequence=(sql.prepare('SELECT COUNT(*) AS count FROM billing_plan_history WHERE account=? AND created_at=?').get(account,now) as {count:number}).count
   const periodKey=`plan-change:${periodStart}:${now}:${changeSequence}:${current.id}:${target.id}`
-  let balance=wallet.balance_kop,debt=wallet.debt_kop
+  let balance=wallet.balance_kop,debt=wallet.debt_kop,debtPaymentKop=0
   if(!inTrial&&deltaKop>0){
    if(debt>0||balance<deltaKop)return {ok:false as const,reason:'insufficient_funds',requiredKop:deltaKop,balanceKop:balance}
    balance-=deltaKop
@@ -214,6 +224,7 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   }else if(!inTrial&&deltaKop<0){
    const creditKop=-deltaKop
    const debtPayment=Math.min(debt,creditKop)
+   debtPaymentKop=debtPayment
    const balanceCredit=creditKop-debtPayment
    debt-=debtPayment
    balance+=balanceCredit
@@ -224,11 +235,14 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   }
   const nextPriceSource=inTrial?'trial':'owner_change'
   sql.prepare('UPDATE billing_wallets SET balance_kop=?,debt_kop=?,pending_plan=NULL,pending_plan_at=NULL,period_plan_id=?,period_plan_price_kop=?,period_price_fixed_at=?,period_price_source=?,updated_at=? WHERE account=?').run(balance,debt,target.id,inTrial?0:target.price*100,now,nextPriceSource,now,account)
+  const chargedKop=!inTrial&&deltaKop>0?deltaKop:0,creditedKop=!inTrial&&deltaKop<0?-deltaKop:0
+  sql.prepare('INSERT INTO billing_proration_events(account,from_plan,to_plan,current_price_kop,target_price_kop,period_started_at,period_ends_at,calculated_at,delta_kop,charged_kop,credited_kop,debt_payment_kop,price_source,operation_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+   .run(account,current.id,target.id,hasReliablePrice?frozenPriceKop:null,target.price*100,periodStart,periodEnd,now,deltaKop,chargedKop,creditedKop,debtPaymentKop,walletPricing.period_price_source,periodKey)
   assign(account,target.id)
   const action=target.price>current.price?'upgraded':'applied'
   sql.prepare("INSERT INTO billing_plan_history(account,from_plan,to_plan,action,effective_at,created_at) VALUES(?,?,?,?,?,?)")
    .run(account,current.id,target.id,action,now,now)
-  return {ok:true as const,fromPlan:current,plan:target,prorationKop:inTrial?0:deltaKop,creditedKop:!inTrial&&deltaKop<0?-deltaKop:0,chargedKop:!inTrial&&deltaKop>0?deltaKop:0,billing:billingSummary(account,now)}
+  return {ok:true as const,fromPlan:current,plan:target,prorationKop:deltaKop,creditedKop,chargedKop,billing:billingSummary(account,now)}
  }).immediate()
 }
 const topupSchema=z.object({account:z.number().int().positive(),amount:z.number().finite().min(0.01).max(10000000)})
@@ -236,7 +250,7 @@ export function billingRoutes(app:Express,audit:(event:string,detail:string)=>vo
  app.get('/api/admin/billing/:account',(req,res)=>{
   const account=Number(req.params.account)
   if(!Number.isSafeInteger(account)||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account)){sendApiError(res,404,'Не найдено.');return}
-  res.json({wallet:billingSummary(account),ledger:ledger(account),planHistory:planHistory(account)})
+  res.json({wallet:billingSummary(account),ledger:ledger(account),planHistory:planHistory(account),prorationEvents:prorationEvents(account)})
  })
  app.post('/api/admin/billing/topup',(req,res)=>{
   // This route must be mounted behind the superadmin session middleware in admin.ts.
