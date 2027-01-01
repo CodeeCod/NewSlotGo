@@ -90,9 +90,11 @@ function Calendar({a,manage,home,create}:{create?:number,a:Account|null,manage:(
  const ids=a?active.map(e=>e.id):range(4)
  const names=a?[] as string[]:demoNames,roles=a?shops.map(()=>[] as string[]):demoRoles,businesses=[...shops]
  if(a){businesses[a.biz]=a.company;for(const e of active){names[e.id]=e.name;roles[a.biz][e.id]=e.role}}
- const avatar=(i:number)=>a?<span className={'initial c'+i%4}>{initials(names[i])}</span>:demoAvatar(i)
+ const avatar=(i:number)=>{if(!a)return demoAvatar(i);const person=a.team.find(e=>e.id===i);return person?.avatar?<img className="initial staffAvatar" src={person.avatar} alt={'Аватар '+person.name}/>:<span className={'initial c'+i%4}>{initials(names[i]||'')}</span>}
  const work=(i:number,d:string,t:number,len:number)=>!a||working(active.find(e=>e.id===i),d,t,len)
  const [day,D]=state(today),[month,M]=state(today().slice(0,7)+'-01'),[biz,B]=state(a?.biz??0),[shown,F]=state(ids),[list,L]=state(()=>matchMedia('(max-width:760px)').matches),[dialog,A]=state(''),[v,V]=state<Visit>(empty),[error,E]=state(''),[busy,P]=state(false),[clock,T]=state(minute),[mobile]=state(()=>matchMedia('(max-width:760px)').matches)
+ const previousIds=useRef(ids)
+ useEffect(()=>{const previous=previousIds.current,allPreviouslyVisible=previous.length>0&&previous.every(id=>shown.includes(id)),valid=shown.filter(id=>ids.includes(id)),next=allPreviouslyVisible?ids:valid.length?valid:ids;if(next.length!==shown.length||next.some((id,index)=>id!==shown[index]))F(next);previousIds.current=ids},[ids.join(','),shown])
  const {data:bundle,isError,refetch,isPending}=useQuery<{rows:Visit[],items:Service[]}>({queryKey:a?['private',a.email]:['demo',biz],queryFn:async()=>a?request('private/calendar',a.token):{rows:await request('visits'),items:initialCatalog(biz)},refetchOnMount:'always',refetchOnWindowFocus:'always',refetchInterval:10000})
  const data=bundle?.rows||[],items=bundle?.items||a?.catalog||initialCatalog(biz)
  const [fixed,lock]=state<number|null>(null)
@@ -153,7 +155,7 @@ function Calendar({a,manage,home,create}:{create?:number,a:Account|null,manage:(
  <div className="mini">{'Пн Вт Ср Чт Пт Сб Вс'.split(' ').map(s=><small key={s}>{s}</small>)}{range(42).map(i=>{const d=shift(first,i);return <button key={d} className={d===day?'active':d===today()?'now':d.slice(0,7)!==month.slice(0,7)?'muted':''} onClick={()=>{go(d);A('')}}>{+d.slice(-2)}</button>})}</div>
  <div className="row divider"><strong>{profiles[biz].post?'Команда и посты':'Специалисты'}</strong><button className="link" onClick={()=>F(ids)}>Все</button></div>
  {a&&a.plan.options.includes('branches')&&a.branches.length>1&&<select aria-label="Филиал календаря" value={branch} onChange={e=>{const key=+e.target.value;selectBranch(key);F(team.filter(x=>key<0||x.branch===key).map(x=>x.id))}}><option value={-1}>Все филиалы</option>{a.branches.filter(b=>b.active&&team.some(x=>x.branch===b.id)).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>}
- {names.map((n,i)=><button className={'filter c'+i%4} key={i} onClick={()=>F(shown.includes(i)?shown.length>1?shown.filter(j=>i!==j):ids:[...shown,i].sort())}><span className={shown.includes(i)?'checked':''}>{shown.includes(i)&&<Check size={14} strokeWidth={3}/>}</span>{avatar(i)}{n}</button>)}
+ {names.map((n,i)=><button className={'filter c'+i%4} key={i} onClick={()=>F(shown.includes(i)?shown.length>1?shown.filter(j=>i!==j):ids:[...shown,i].sort((a,b)=>a-b))}><span className={shown.includes(i)?'checked':''}>{shown.includes(i)&&<Check size={14} strokeWidth={3}/>}</span>{avatar(i)}{n}</button>)}
  <div className="divider summary"><strong>За день</strong><div className="row">Записей <b>{rows.length}</b></div><div className="row">На сумму <b>{rows.reduce((a,r)=>a+items[r.service].price,0).toLocaleString('ru')} ₽</b></div></div>
  {dialog==='Фильтры'&&<button className="primary wide" onClick={()=>A('')}>Готово</button>}</aside>
  return <>{!a&&<header className="calendarTop"><button style={{padding:0}} aria-label="На главную" onClick={home}><Brand/></button>
