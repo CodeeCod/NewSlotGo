@@ -18,7 +18,7 @@ import {publicSite,avatarDir} from './config'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {assignedPlan,hasOption} from './plans'
-import {startProfessionalTrial,billingSummary,ledger,changeOwnerPlan} from './billing'
+import {startProfessionalTrial,billingSummary,ledger,prorationEvents,changeOwnerPlan} from './billing'
 import {registerYooKassaOwnerRoutes} from './yookassa'
 import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
@@ -525,12 +525,20 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!link){sendApiError(res,503,'Telegram-бот не настроен или отключён. Обратитесь к администратору SlotGo.');return}
   res.json(link)
  })
- app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id)})})
+ app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id),prorationEvents:prorationEvents(id)})})
  app.post('/api/private/plan',(req,res)=>{
-  const parsed=z.object({plan:z.string().regex(/^[a-z0-9-]{1,50}$/)}).safeParse(req.body)
+  const parsed=z.object({plan:z.string().regex(/^[a-z0-9-]{1,50}$/),expectedCurrentPriceKop:z.number().int().nullable().optional(),expectedTargetPriceKop:z.number().int().optional(),expectedProrationKop:z.number().int().optional()}).safeParse(req.body)
   if(!parsed.success){sendApiError(res,400,'Выберите доступный тариф.');return}
-  const result=changeOwnerPlan(res.locals.id,parsed.data.plan)
+  const expectedQuote=parsed.data.expectedCurrentPriceKop!==undefined&&parsed.data.expectedTargetPriceKop!==undefined?{currentPriceKop:parsed.data.expectedCurrentPriceKop,targetPriceKop:parsed.data.expectedTargetPriceKop,prorationKop:parsed.data.expectedProrationKop}:undefined
+  const result=changeOwnerPlan(res.locals.id,parsed.data.plan,Date.now(),expectedQuote)
   if(!result.ok){
+   if(result.reason==='quote_changed'&&'currentPriceKop' in result&&'targetPriceKop' in result&&'prorationKop' in result){
+    const currentPriceKop=result.currentPriceKop??null,targetPriceKop=result.targetPriceKop??0,prorationKop=result.prorationKop??0
+    const current=currentPriceKop===null?'не установлена':(currentPriceKop/100).toFixed(2)+' ₽/мес.'
+    const target=(targetPriceKop/100).toFixed(2)+' ₽/мес.'
+    const amount=prorationKop>0?'К доплате за оставшийся период: '+(prorationKop/100).toFixed(2)+' ₽.':prorationKop<0?'К зачислению на внутренний баланс: '+(-prorationKop/100).toFixed(2)+' ₽.':'Перерасчёт за оставшийся период: 0,00 ₽.'
+    res.status(409).json({error:'Стоимость тарифа изменилась после предварительного расчёта. Зафиксированная цена текущего сегмента: '+current+' Новая цена выбранного тарифа: '+target+' '+amount+' Обновите страницу и подтвердите переход ещё раз.',code:'QUOTE_CHANGED',billing:result.billing,currentPriceKop,targetPriceKop,prorationKop});return
+   }
    if(result.reason==='insufficient_funds'&&'requiredKop' in result){sendApiError(res,409,'Недостаточно средств на балансе для пропорционального перерасчёта.',{requiredKop:result.requiredKop,balanceKop:result.balanceKop},'INSUFFICIENT_BALANCE');return}
    if(result.reason==='same_plan'){res.json({plan:assignedPlan(res.locals.id),billing:billingSummary(res.locals.id),prorationKop:0,chargedKop:0,creditedKop:0});return}
    if(result.reason==='employee_limit'&&'activeEmployees' in result){sendApiError(res,409,'Нельзя перейти на этот тариф: активно сотрудников '+result.activeEmployees+', лимит нового тарифа — '+result.limit+'. Сначала отправьте лишних сотрудников в архив.');return}
