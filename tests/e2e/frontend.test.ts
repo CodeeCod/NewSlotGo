@@ -440,6 +440,75 @@ test('a pending billing response from a logged-out organization cannot affect th
   }
 });
 
+test('late employee directory response cannot overwrite the currently edited card', async () => {
+  const { context, page: current } = await openPage();
+  let directoryRequests = 0;
+  let releaseFirst: (() => void) | undefined;
+  const employees = [1, 2].map(id => ({
+    id, name: 'Мастер ' + id, role: 'Мастер', days: [0, 1, 2, 3, 4],
+    from: 540, to: 1080, active: true, branch: 0,
+  }));
+  const account = {
+    email: 'directory-race@example.test', owner: 'Тестовый владелец',
+    company: 'Проверка карточек', biz: 0,
+    plan: { id: 'start', name: 'Старт', price: 0, limit: 0, online: true, options: ['services'] },
+    billing: { balanceKop: 0, debtKop: 0, nextChargeAt: Date.now() + 86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
+    team: employees,
+    branches: [{ id: 0, name: 'Основной филиал', address: '', active: true }],
+    catalog: [],
+  };
+  try {
+    await waitForLanding(current, []);
+    await current.route('**/api/account/login', route => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ...account, token: 'directory-race-owner-token' }),
+    }));
+    await current.route('**/api/private/me', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify(account),
+    }));
+    await current.route('**/api/private/greensms', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ moduleEnabled: false }),
+    }));
+    await current.route('**/api/private/directory', async route => {
+      const number = ++directoryRequests;
+      if (number === 1) await new Promise<void>(resolve => { releaseFirst = resolve; });
+      const staff = number === 1 ? 1 : 2;
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify([{ staff, email: 'staff' + staff + '@example.test', ready: true, until: 0 }]),
+      });
+    });
+
+    await current.getByRole('button', { name: 'Войти', exact: true }).first().click();
+    await current.getByLabel('Электронная почта').fill(account.email);
+    await current.getByLabel('Пароль').fill('Directory-race-password-2026');
+    await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+
+    const editButtons = current.getByRole('button', { name: 'Изменить', exact: true });
+    await editButtons.nth(0).click();
+    const dialog = current.getByRole('dialog');
+    await dialog.waitFor();
+    await current.waitForFunction(() => document.querySelectorAll('input[type="email"]').length > 0);
+    await current.waitForFunction(() => window.__directoryRequests === undefined, undefined, { timeout: 100 }).catch(() => {});
+    const deadline = Date.now() + 5000;
+    while (directoryRequests < 1 && Date.now() < deadline) await current.waitForTimeout(20);
+    assert.equal(directoryRequests, 1, 'first employee directory request should be pending');
+
+    await dialog.getByRole('button', { name: 'Закрыть' }).click();
+    await editButtons.nth(1).click();
+    await current.waitForFunction(() => document.querySelector('input[type="email"]')?.value === 'staff2@example.test', undefined, { timeout: 5000 });
+    assert.equal(directoryRequests, 2, 'second employee directory request should complete independently');
+
+    releaseFirst?.();
+    await current.waitForTimeout(100);
+    assert.equal(await dialog.locator('input[type="email"]').inputValue(), 'staff2@example.test',
+      'late response for the first employee must not overwrite the second employee access details');
+  } finally {
+    releaseFirst?.();
+    await context.close();
+  }
+});
+
 test('owner team displays all 100 employees without truncation', async () => {
   const { context, page: current } = await openPage();
   const team = Array.from({ length: 100 }, (_, index) => ({
