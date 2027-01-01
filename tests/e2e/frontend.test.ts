@@ -308,7 +308,7 @@ test('owner billing ignores out-of-order responses from overlapping refreshes', 
         owner: 'Тестовый владелец', company: 'Проверка гонки баланса', biz: 0,
         plan: { id: 'professional', name: 'Профессиональный', price: 1990, limit: 0, online: true, options: ['calendar', 'services'] },
         billing: { balanceKop: 5000, debtKop: 0, nextChargeAt: Date.now()+86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
-        team: [{ id: 1, name: 'Мастер', role: 'Мастер', days: [0,1,2,3,4], from: 540, to: 1080, active: true, branch: 0 }],
+        team: Array.from({ length: 100 }, (_, index) => ({ id: index + 1, name: 'Мастер ' + String(index + 1).padStart(2, '0'), role: 'Мастер', days: [0,1,2,3,4], from: 540, to: 1080, active: true, branch: 0 })),
         branches: [{ id: 0, name: 'Основной филиал', address: '', active: true }], catalog: [],
       }),
     }));
@@ -323,6 +323,7 @@ test('owner billing ignores out-of-order responses from overlapping refreshes', 
         body: JSON.stringify({
           wallet: { balanceKop: number * 10000, debtKop: 0, nextChargeAt: Date.now()+86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
           ledger: [{ id: number, createdAt: Date.now(), description: 'Ответ ' + number, amountKop: number * 10000 }],
+          team: [{ id: 999, name: 'Устаревший сотрудник', role: 'Мастер', days: [], from: 540, to: 1080, active: false, branch: 0 }],
         }),
       });
     });
@@ -344,6 +345,10 @@ test('owner billing ignores out-of-order responses from overlapping refreshes', 
     const persisted = await current.evaluate(() => JSON.parse(localStorage.getItem('slotgo_account') || 'null'));
     assert.equal(persisted.billing.balanceKop, 30000,
       'localStorage must retain the newest billing response after reverse-order completion');
+    assert.equal(await current.locator('.members .member').count(), 100,
+      'billing refreshes must never replace or truncate the current employee directory');
+    assert.equal(await current.getByText('Устаревший сотрудник', { exact: true }).count(), 0,
+      'unexpected stale employee data in a billing response must be ignored');
   } finally {
     for (const request of pending.values()) request.release();
     await context.close();
