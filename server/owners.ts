@@ -532,7 +532,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const expectedQuote=parsed.data.expectedCurrentPriceKop!==undefined&&parsed.data.expectedTargetPriceKop!==undefined?{currentPriceKop:parsed.data.expectedCurrentPriceKop,targetPriceKop:parsed.data.expectedTargetPriceKop,prorationKop:parsed.data.expectedProrationKop}:undefined
   const result=changeOwnerPlan(res.locals.id,parsed.data.plan,Date.now(),expectedQuote)
   if(!result.ok){
-   if(result.reason==='quote_changed'){
+   if(result.reason==='quote_changed'&&'currentPriceKop' in result&&'targetPriceKop' in result&&'prorationKop' in result){
     const current=result.currentPriceKop===null?'не установлена':(result.currentPriceKop/100).toFixed(2)+' ₽/мес.'
     const target=(result.targetPriceKop/100).toFixed(2)+' ₽/мес.'
     const amount=result.prorationKop>0?'К доплате за оставшийся период: '+(result.prorationKop/100).toFixed(2)+' ₽.':result.prorationKop<0?'К зачислению на внутренний баланс: '+(-result.prorationKop/100).toFixed(2)+' ₽.':'Перерасчёт за оставшийся период: 0,00 ₽.'
