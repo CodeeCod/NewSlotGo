@@ -185,7 +185,7 @@ export function credit(account:number,amountKop:number,actor:string,now=Date.now
  return billingSummary(account,now)
 }
 
-export function changeOwnerPlan(account:number,planId:string,now=Date.now(),expectedQuote?:{currentPriceKop:number|null,targetPriceKop:number}){
+export function changeOwnerPlan(account:number,planId:string,now=Date.now(),expectedQuote?:{currentPriceKop:number|null,targetPriceKop:number,prorationKop?:number}){
  ensureWallet(account,now)
  return sql.transaction(()=>{
   const target=pricing().plans.find(p=>p.id===planId&&p.status==='active')
@@ -216,7 +216,7 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now(),expe
   const priceDifferenceKop=target.price*100-(hasReliablePrice?frozenPriceKop!:0)
   const deltaKop=inTrial||!hasReliablePrice?0:Math.sign(priceDifferenceKop)*Math.round(Math.abs(priceDifferenceKop)*remaining/periodDuration)
   const quoteCurrentPriceKop=inTrial?0:walletPricing.period_price_source==='admin'?0:hasReliablePrice?frozenPriceKop:null
-  if(expectedQuote&&(expectedQuote.currentPriceKop!==quoteCurrentPriceKop||expectedQuote.targetPriceKop!==target.price*100))return {ok:false as const,reason:'quote_changed',billing:billingSummary(account,now),currentPriceKop:quoteCurrentPriceKop,targetPriceKop:target.price*100,prorationKop:deltaKop}
+  if(expectedQuote&&(expectedQuote.currentPriceKop!==quoteCurrentPriceKop||expectedQuote.targetPriceKop!==target.price*100||(expectedQuote.prorationKop!==undefined&&expectedQuote.prorationKop!==deltaKop)))return {ok:false as const,reason:'quote_changed',billing:billingSummary(account,now),currentPriceKop:quoteCurrentPriceKop,targetPriceKop:target.price*100,prorationKop:deltaKop}
   const changeSequence=(sql.prepare('SELECT COUNT(*) AS count FROM billing_plan_history WHERE account=? AND created_at=?').get(account,now) as {count:number}).count
   const periodKey=`plan-change:${account}:${periodStart}:${now}:${changeSequence}:${current.id}:${target.id}`
   let balance=wallet.balance_kop,debt=wallet.debt_kop,debtPaymentKop=0
