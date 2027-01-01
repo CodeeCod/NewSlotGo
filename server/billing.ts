@@ -68,7 +68,9 @@ if(legacyPending.length)sql.transaction(()=>{
 }).immediate()
 
 export function ensureWallet(account:number,now=Date.now()){
- sql.prepare('INSERT OR IGNORE INTO billing_wallets(account,balance_kop,debt_kop,next_charge_at,updated_at,trial_ends_at,period_started_at) VALUES(?,0,0,?,?,NULL,?)').run(account,addMonth(now),now,now)
+ const plan=assignedPlan(account),freePrice=plan.price===0
+ sql.prepare("INSERT OR IGNORE INTO billing_wallets(account,balance_kop,debt_kop,next_charge_at,updated_at,trial_ends_at,period_started_at,period_plan_id,period_plan_price_kop,period_price_fixed_at,period_price_source) VALUES(?,0,0,?,?,NULL,?,?,?,?,?)")
+  .run(account,addMonth(now),now,now,plan.id,freePrice?0:null,now,freePrice?'free':'unknown')
 }
 export function startProfessionalTrial(account:number,now=Date.now()){
  const professional=pricing().plans.find(plan=>plan.id==='professional'&&plan.status==='active')
@@ -210,7 +212,7 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   // Only a recorded paid/owner-selected segment has a refundable monetary value.
   // Admin-granted access is free; legacy unknown prices are never reconstructed from today's catalogue.
   const frozenPriceKop=walletPricing.period_price_source==='admin'?0:walletPricing.period_plan_price_kop
-  const hasReliablePrice=walletPricing.period_price_source==='admin'||(walletPricing.period_price_source==='renewal'||walletPricing.period_price_source==='owner_change')&&frozenPriceKop!==null
+  const hasReliablePrice=walletPricing.period_price_source==='admin'||(walletPricing.period_price_source==='renewal'||walletPricing.period_price_source==='owner_change'||walletPricing.period_price_source==='free')&&frozenPriceKop!==null
   const priceDifferenceKop=target.price*100-(hasReliablePrice?frozenPriceKop!:0)
   const deltaKop=inTrial||!hasReliablePrice?0:Math.sign(priceDifferenceKop)*Math.round(Math.abs(priceDifferenceKop)*remaining/periodDuration)
   const changeSequence=(sql.prepare('SELECT COUNT(*) AS count FROM billing_plan_history WHERE account=? AND created_at=?').get(account,now) as {count:number}).count
