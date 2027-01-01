@@ -252,7 +252,7 @@ test('owner registration, authentication, workspace and public booking flow', as
       ...json(employee), headers: ownerHeaders,
     });
     assert.equal(created.status, 200);
-    const team = await created.json() as Array<{ id: number; name: string; branch: number }>;
+    const team = await created.json() as Array<{ id: number; name: string; branch: number; version: number }>;
     const member = team.find((item) => item.name === employee.name);
     assert.ok(member);
     staffId = member.id;
@@ -265,12 +265,21 @@ test('owner registration, authentication, workspace and public booking flow', as
       'a newly created employee must be present in the owner account after a fresh API read');
 
     const updated = await api('/api/private/team', {
-      ...json({ ...employee, id: staffId, name: 'Тестовый мастер обновлён' }),
+      ...json({ ...employee, id: staffId, version: member.version, name: 'Тестовый мастер обновлён' }),
       headers: ownerHeaders,
     });
     assert.equal(updated.status, 200);
     const updatedTeam = await updated.json() as Array<{ id: number; name: string }>;
     assert.ok(updatedTeam.some((item) => item.id === staffId && item.name === 'Тестовый мастер обновлён'));
+    const staleUpdate = await api('/api/private/team', {
+      ...json({ ...employee, id: staffId, version: member.version, role: 'Устаревшая должность' }),
+      headers: ownerHeaders,
+    });
+    assert.equal(staleUpdate.status, 409, 'a stale employee version must be rejected');
+    const afterConflict = await api('/api/private/me', { headers: ownerHeaders });
+    const currentAccount = await afterConflict.json() as { team: Array<{ id: number; name: string; role: string }> };
+    assert.ok(currentAccount.team.some(item => item.id === staffId && item.name === 'Тестовый мастер обновлён' && item.role === 'Мастер'),
+      'a stale update must not overwrite the latest employee profile');
   });
 
   await t.test('returns all 50 employees after creation and after archiving one', async () => {
