@@ -154,14 +154,15 @@ function Calendar({a,manage,home,create}:{create?:number,a:Account|null,manage:(
  }catch(e){await refetch();E((e as any).status===422?(e as Error).message:String(e).includes('409')||(e as any).status===409?'Время уже недоступно. Выберите другой интервал.':'Не удалось сохранить запись. Проверьте данные и подключение.')}finally{P(false)}
  }
  const view=['Запись','Запись подтверждена','Запись отменена','Отменить запись?'].includes(dialog)
- const photoHead=(i:number)=><div className="person">{avatar(i)}<div><b>{names[i]}</b><small>{roles[biz][i]}</small></div></div>
+ const archived=(i:number)=>!!a&&a.team.find(e=>e.id===i)?.active===false
+ const photoHead=(i:number)=><div className="person">{avatar(i)}<div><b>{names[i]}</b><small>{roles[biz][i]}</small>{archived(i)&&<small className="archivedLabel">В архиве</small>}</div></div>
  const arrows=(fn:(n:number)=>void)=><div className="arrows"><button aria-label="Назад" onClick={()=>fn(-1)}><ChevronLeft/></button><button aria-label="Вперёд" onClick={()=>fn(1)}><ChevronRight/></button></div>
  const filters=<aside>
  <div className="row"><strong>{cap(fmt(month,{month:'long'}))} {month.slice(0,4)}</strong>{arrows(change)}</div>
  <div className="mini">{'Пн Вт Ср Чт Пт Сб Вс'.split(' ').map(s=><small key={s}>{s}</small>)}{range(42).map(i=>{const d=shift(first,i);return <button key={d} className={d===day?'active':d===today()?'now':d.slice(0,7)!==month.slice(0,7)?'muted':''} onClick={()=>{go(d);A('')}}>{+d.slice(-2)}</button>})}</div>
  <div className="row divider"><strong>{profiles[biz].post?'Команда и посты':'Специалисты'}</strong><button className="link" onClick={()=>F(ids)}>Все</button></div>
  {a&&a.plan.options.includes('branches')&&a.branches.length>1&&<select aria-label="Филиал календаря" value={branch} onChange={e=>{const key=+e.target.value;selectBranch(key);F(team.filter(x=>key<0||x.branch===key).map(x=>x.id))}}><option value={-1}>Все филиалы</option>{a.branches.filter(b=>b.active&&team.some(x=>x.branch===b.id)).map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>}
- {names.map((n,i)=><button className={'filter c'+i%4} key={i} onClick={()=>F(shown.includes(i)?shown.length>1?shown.filter(j=>i!==j):ids:[...shown,i].sort((a,b)=>a-b))}><span className={shown.includes(i)?'checked':''}>{shown.includes(i)&&<Check size={14} strokeWidth={3}/>}</span>{avatar(i)}{n}</button>)}
+ {names.map((n,i)=><button className={'filter c'+i%4} key={i} onClick={()=>F(shown.includes(i)?shown.length>1?shown.filter(j=>i!==j):ids:[...shown,i].sort((a,b)=>a-b))}><span className={shown.includes(i)?'checked':''}>{shown.includes(i)&&<Check size={14} strokeWidth={3}/>}</span>{avatar(i)}{n}{archived(i)&&<small className="archivedLabel">Архив</small>}</button>)}
  <div className="divider summary"><strong>За день</strong><div className="row">Записей <b>{rows.length}</b></div><div className="row">На сумму <b>{rows.reduce((a,r)=>a+items[r.service].price,0).toLocaleString('ru')} ₽</b></div></div>
  {dialog==='Фильтры'&&<button className="primary wide" onClick={()=>A('')}>Готово</button>}</aside>
  return <>{!a&&<header className="calendarTop"><button style={{padding:0}} aria-label="На главную" onClick={home}><Brand/></button>
