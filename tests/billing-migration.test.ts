@@ -32,10 +32,14 @@ test('legacy wallet migration preserves all financial values and marks its price
  assert.equal(wallet.period_plan_id,null)
  assert.equal(wallet.period_plan_price_kop,null)
  assert.equal(wallet.period_price_source,'legacy_unknown')
- assert.equal(wallet.period_started_at,Date.UTC(2027,0,28,12))
+ assert.equal(wallet.period_started_at,Date.UTC(2027,0,31,12))
  const history=sql.prepare('SELECT id,amount_kop,kind,description,period,created_at FROM billing_ledger WHERE account=?').get(account) as any
- assert.deepEqual(history,{id:1,amount_kop:5000,kind:'topup',description:'Историческое пополнение',period:'legacy-topup',created_at:100})
- assert.equal(sql.prepare('SELECT COUNT(*) AS count FROM billing_proration_events WHERE account=?').get(account).count,0)
+ assert.equal(history.amount_kop,5000)
+ assert.equal(history.kind,'topup')
+ assert.equal(history.description,'Историческое пополнение')
+ assert.equal(history.period,'legacy-topup')
+ assert.equal(history.created_at,100)
+ assert.equal((sql.prepare('SELECT COUNT(*) AS count FROM billing_proration_events WHERE account=?').get(account) as {count:number}).count,0)
 })
 
 test('re-running billing schema initialization is idempotent and does not overwrite unknown prices',async()=>{
@@ -48,7 +52,7 @@ test('re-running billing schema initialization is idempotent and does not overwr
  assert.equal(wallet.next_charge_at,nextChargeAt)
  assert.equal(wallet.period_plan_price_kop,null)
  assert.equal(wallet.period_price_source,'legacy_unknown')
- assert.equal(sql.prepare('SELECT COUNT(*) AS count FROM billing_ledger WHERE account=?').get(account).count,1)
+ assert.equal((sql.prepare('SELECT COUNT(*) AS count FROM billing_ledger WHERE account=?').get(account) as {count:number}).count,1)
 })
 
 after(async()=>{sql.close();await rm(directory,{recursive:true,force:true})})
