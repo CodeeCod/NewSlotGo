@@ -79,8 +79,8 @@ export function startProfessionalTrial(account:number,now=Date.now()){
 export function billingSummary(account:number,now=Date.now()){
  ensureWallet(account,now)
  const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,trial_ends_at,pending_plan,pending_plan_at,period_started_at,period_plan_id,period_plan_price_kop,period_price_fixed_at,period_price_source FROM billing_wallets WHERE account=?').get(account) as any
- const rates=pricing(),current=assignedPlan(account,rates),pendingPlan=wallet.pending_plan?rates.plans.find(plan=>plan.id===wallet.pending_plan)||null:null
- const nextPlan=pendingPlan??current,currentCatalogPriceKop=current.price*100
+ const rates=pricing(),current=assignedPlan(account,rates),periodPlan=wallet.period_plan_id?rates.plans.find(plan=>plan.id===wallet.period_plan_id)||current:current,pendingPlan=wallet.pending_plan?rates.plans.find(plan=>plan.id===wallet.pending_plan)||null:null
+ const nextPlan=pendingPlan??current,currentCatalogPriceKop=periodPlan.price*100
  return {balanceKop:wallet.balance_kop,debtKop:wallet.debt_kop,nextChargeAt:wallet.next_charge_at,periodStartedAt:wallet.period_started_at??subtractMonth(wallet.next_charge_at),periodPlanId:wallet.period_plan_id??null,periodPlanPriceKop:wallet.period_plan_price_kop??null,periodPriceFixedAt:wallet.period_price_fixed_at??null,periodPriceSource:wallet.period_price_source??'unknown',currentCatalogPriceKop,nextRenewalPriceKop:nextPlan.price*100,priceChanged:wallet.period_plan_price_kop!==null&&wallet.period_plan_price_kop!==undefined&&wallet.period_plan_price_kop!==currentCatalogPriceKop,trialEndsAt:wallet.trial_ends_at??null,trialActive:!!wallet.trial_ends_at&&wallet.trial_ends_at>now,pendingPlan:pendingPlan?{id:pendingPlan.id,name:pendingPlan.name,price:pendingPlan.price}:null,pendingPlanAt:wallet.pending_plan_at??null,overdue:wallet.debt_kop>0,currency:'RUB'}
 }
 export function ledger(account:number){
