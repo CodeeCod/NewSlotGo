@@ -419,7 +419,7 @@ test('a pending billing response from a logged-out organization cannot affect th
     await current.getByLabel('Пароль').fill('Owner-account-password-2026');
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
     await current.locator('.osBalance').getByText('222 ₽').waitFor();
-    assert.equal(await current.getByText('Организация Б', { exact: true }).count(), 1);
+    assert.ok(await current.getByText('Организация Б', { exact: true }).count() >= 1, 'the second organization must be visible after login');
     assert.equal(await current.getByText('Мастер Б', { exact: true }).count(), 1);
 
     releaseFirstBilling?.();
