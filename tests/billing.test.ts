@@ -472,7 +472,7 @@ test('trial price metadata remains free and trial plan changes do not create cre
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
  sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'trial-free@billing.test','Владелец','Пробный период')
  assign(account,'paid');ensureWallet(account,start)
- sql.prepare("UPDATE billing_wallets SET balance_kop=4321,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=?,period_plan_id='paid',period_plan_price_kop=0,period_price_fixed_at=?,period_price_source='trial' WHERE account=?").run(end,end,start,start,account)
+ sql.prepare("UPDATE billing_wallets SET balance_kop=4321,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=?,period_plan_id='paid',period_plan_price_kop=0,period_price_fixed_at=?,period_price_source='trial' WHERE account=?").run(end,start,end,start,account)
  const result=changeOwnerPlan(account,'start',changeAt)
  assert.equal(result.ok,true)
  assert.equal((result as any).creditedKop,0)
@@ -522,7 +522,7 @@ test('next renewal charges the new catalogue price and freezes it for the new pe
  const account=86,start=Date.UTC(2027,0,1),end=Date.UTC(2027,0,31)
  const config=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
  const paid=config.plans.find((p:any)=>p.id==='paid')||{...config.plans[0],id:'paid',name:'Бизнес',status:'active'}
- config.plans=[{...paid,id:'paid',name:'Бизнес',price:1490,status:'active'}]
+ config.plans=[{...paid,id:'start',name:'Старт',price:0,status:'active'},{...paid,id:'paid',name:'Бизнес',price:1490,status:'active'}]
  sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
  sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'renewal-price@billing.test','Владелец','Новое продление')
  assign(account,'paid');ensureWallet(account,start)
