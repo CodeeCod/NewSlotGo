@@ -102,7 +102,11 @@ export function Owner({account:a,set,patch=()=>{},back,page:extra="team",embedde
   if(planChangeLock.current===ownerToken)return
   planChangeLock.current=ownerToken;E('');P(true)
   try{
-   const result=await request('private/plan',ownerToken,{plan:planId})
+   const targetPlan=site.pricing.plans.find(plan=>plan.id===planId)
+   if(!targetPlan)throw new Error('Выбранный тариф больше недоступен. Обновите страницу.')
+   const periodSource=a!.billing?.periodPriceSource,periodPrice=a!.billing?.periodPlanPriceKop
+   const expectedCurrentPriceKop=a!.billing?.trialActive||periodSource==='admin'?0:typeof periodPrice==='number'?periodPrice:null
+   const result=await request('private/plan',ownerToken,{plan:planId,expectedCurrentPriceKop,expectedTargetPriceKop:targetPlan.price*100})
    if(ownerTokenRef.current!==ownerToken)return
    patch(current=>current.token===ownerToken?({...current,plan:result.plan,billing:result.billing}):current)
    setPlanDialog(false);E('')
