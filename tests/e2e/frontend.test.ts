@@ -239,9 +239,9 @@ test('owner balance refreshes when the browser window regains focus', async () =
       body: JSON.stringify({
         token: 'owner-billing-refresh-token', email: 'billing.owner@example.test',
         owner: 'Тестовый владелец', company: 'Тестовая организация', biz: 0,
-        plan: { id: 'start', name: 'Старт', price: 0, limit: 0, online: true, options: ['calendar'] },
+        plan: { id: 'start', name: 'Старт', price: 0, limit: 0, online: true, options: [] },
         billing: { balanceKop: 10000, debtKop: 0, nextChargeAt: Date.now()+86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
-        team: [], branches: [], catalog: [],
+        team: [{ id: 1, name: 'Сотрудник после billing', role: 'Мастер', days: [0,1,2,3,4], from: 540, to: 1080, active: true, branch: 0 }], branches: [{ id: 0, name: 'Основной филиал', address: '', active: true }], catalog: [],
       }),
     }));
     await current.route('**/api/private/greensms', async route => route.fulfill({
@@ -266,6 +266,7 @@ test('owner balance refreshes when the browser window regains focus', async () =
     await balance.getByText('100 ₽').waitFor();
     await current.evaluate(() => window.dispatchEvent(new Event('focus')));
     await balance.getByText('250 ₽').waitFor({ timeout: 5000 });
+    await current.getByText('Сотрудник после billing', { exact: true }).waitFor();
     assert.ok(billingRequests >= 2, 'owner billing endpoint should be requested again after focus');
     assert.deepEqual(billingFailures, [], 'owner billing endpoint must not return an authorization or server error');
     // The owner workspace can probe optional protected modules that are intentionally
