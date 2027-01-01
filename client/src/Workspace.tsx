@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {ArrowLeft,ChevronLeft,ChevronRight,MapPin,Plus,RefreshCw,X} from 'lucide-react'
 import type {Account,Branch,Employee} from '@shared/team'
 import {today,shift,time} from '@shared/model'
@@ -12,10 +12,18 @@ const hours=(m:number)=>Math.floor(m/60)+' ч'+(m%60?' '+m%60+' мин':'')
 const week=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
 export function Branches({a,update}:{a:Account,update:(b:Branch[])=>void}){
  const [draft,edit]=useState<Branch>(),[error,fail]=useState(''),[busy,wait]=useState(false)
+ const tokenRef=useRef(a.token);tokenRef.current=a.token
+ useEffect(()=>{edit(undefined);fail('');wait(false)},[a.token])
  const branchLimit=a.plan.optionLimits?.branches??0,activeBranches=a.branches.filter(b=>b.active).length,atBranchLimit=branchLimit>0&&activeBranches>=branchLimit
  async function save(b:Branch){
+  const token=a.token
   wait(true);fail('')
-  try{update(await request('private/branches',a.token,b));edit(undefined)}catch(e){fail(message(e))}finally{wait(false)}
+  try{
+   const result=await request('private/branches',token,b)
+   if(tokenRef.current!==token)return
+   update(result);edit(undefined)
+  }catch(e){if(tokenRef.current===token)fail(message(e))}
+  finally{if(tokenRef.current===token)wait(false)}
  }
  return <section className="workPanel">
  <div className="row"><h1>Филиалы</h1><button className="primary" disabled={atBranchLimit} title={atBranchLimit?'Достигнут лимит филиалов по тарифу':''} onClick={()=>{fail('');edit({id:-1,name:'',address:'',active:true})}}><Plus/>Добавить филиал</button></div>
