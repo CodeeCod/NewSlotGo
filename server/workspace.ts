@@ -10,7 +10,7 @@ import {promisify} from 'node:util'
 import {sql} from './storage'
 import {shift,type Service} from '../shared/model'
 import type {Visit} from '../shared/schema'
-import type {Employee,Branch,LoadRow} from '../shared/team'
+import {weeklyCapacity,type Employee,type Branch,type LoadRow} from '../shared/team'
 import {requestRecovery,resetPassword} from './recovery'
 import {audit} from './admin'
 import {hasOption,optionLimit} from './plans'
@@ -102,7 +102,7 @@ export function workspace(app:Express,team:(id:number)=>Employee[],visits:(id:nu
     rows.push({staff:e.id,name:e.name,branch,count:list.length,
      minutes:list.reduce((n,v)=>n+items[v.service].minutes,0),
      amount:list.reduce((n,v)=>n+items[v.service].price,0),
-     capacity:e.active&&branch===current?days.reduce((n,k,i)=>n+(e.days.includes(i)?k*(e.to-e.from):0),0):0})
+     capacity:e.active&&branch===current?weeklyCapacity(e,days):0})
    }
   }
   res.json(rows)
