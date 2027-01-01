@@ -235,9 +235,9 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   }
   const nextPriceSource=inTrial?'trial':'owner_change'
   sql.prepare('UPDATE billing_wallets SET balance_kop=?,debt_kop=?,pending_plan=NULL,pending_plan_at=NULL,period_plan_id=?,period_plan_price_kop=?,period_price_fixed_at=?,period_price_source=?,updated_at=? WHERE account=?').run(balance,debt,target.id,inTrial?0:target.price*100,now,nextPriceSource,now,account)
-  const chargedKop=!inTrial&&deltaKop>0?deltaKop:0,creditedKop=!inTrial&&deltaKop<0?-deltaKop:0
+  const chargedKop=!inTrial&&deltaKop>0?deltaKop:0,creditedKop=!inTrial&&deltaKop<0?-deltaKop:0,auditCurrentPriceKop=inTrial?0:hasReliablePrice?frozenPriceKop:null
   sql.prepare('INSERT INTO billing_proration_events(account,from_plan,to_plan,current_price_kop,target_price_kop,period_started_at,period_ends_at,calculated_at,delta_kop,charged_kop,credited_kop,debt_payment_kop,price_source,operation_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-   .run(account,current.id,target.id,hasReliablePrice?frozenPriceKop:null,target.price*100,periodStart,periodEnd,now,deltaKop,chargedKop,creditedKop,debtPaymentKop,walletPricing.period_price_source,periodKey)
+   .run(account,current.id,target.id,auditCurrentPriceKop,target.price*100,periodStart,periodEnd,now,deltaKop,chargedKop,creditedKop,debtPaymentKop,walletPricing.period_price_source,periodKey)
   assign(account,target.id)
   const action=target.price>current.price?'upgraded':'applied'
   sql.prepare("INSERT INTO billing_plan_history(account,from_plan,to_plan,action,effective_at,created_at) VALUES(?,?,?,?,?,?)")
