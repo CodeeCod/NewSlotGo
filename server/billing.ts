@@ -46,7 +46,7 @@ if(!walletColumns.some(column=>column.name==='period_started_at'))sql.exec('ALTE
 if(!walletColumns.some(column=>column.name==='period_plan_id'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN period_plan_id TEXT')
 if(!walletColumns.some(column=>column.name==='period_plan_price_kop'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN period_plan_price_kop INTEGER')
 if(!walletColumns.some(column=>column.name==='period_price_fixed_at'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN period_price_fixed_at INTEGER')
-if(!walletColumns.some(column=>column.name==='period_price_source'))sql.exec("ALTER TABLE billing_wallets ADD COLUMN period_price_source TEXT NOT NULL DEFAULT 'unknown'")
+if(!walletColumns.some(column=>column.name==='period_price_source'))sql.exec("ALTER TABLE billing_wallets ADD COLUMN period_price_source TEXT NOT NULL DEFAULT 'legacy_unknown'")
 // Existing wallets are deliberately left with an unknown historical price: the current catalogue is not proof of what was paid.
 const walletsWithoutPeriodStart=sql.prepare('SELECT account,next_charge_at FROM billing_wallets WHERE period_started_at IS NULL').all() as {account:number,next_charge_at:number}[]
 for(const wallet of walletsWithoutPeriodStart)sql.prepare('UPDATE billing_wallets SET period_started_at=? WHERE account=?').run(subtractMonth(wallet.next_charge_at),wallet.account)
