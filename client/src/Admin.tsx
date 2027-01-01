@@ -94,7 +94,7 @@ export function Admin({entry,initialReady,back}:{entry:string,initialReady:boole
  <span className={tab?u.blocked?'stopped':'good':u.paused?'stopped':u.enabled?'good':''}>{tab?u.blocked?'Заблокирован':'Вход разрешён':u.paused?'Приостановлена':u.enabled?'Запись открыта':'Запись выключена'}</span><ChevronRight/></button>)}
  {!(filter==='staff'?staff:visible).length&&<p>Нет результатов</p>}</div></>}
  {tab===2&&(o?<><label className="orgSelect">Организация<select value={o.id} onChange={e=>select(+e.target.value)}>{orgs.map(u=><option key={u.id} value={u.id}>{u.company} · № {u.id}</option>)}</select></label>
- <Services branches={o.branches} key={o.id} items={o.catalog} team={o.team} save={async item=>{await api('org/'+o.id+'/services',item);await reload()}}/></>:<p>Организаций пока нет.</p>)}
+ <Services token={token} branches={o.branches} key={o.id} items={o.catalog} team={o.team} save={async item=>{await api('org/'+o.id+'/services',item);await reload()}}/></>:<p>Организаций пока нет.</p>)}
  {tab===3&&<MailPanel token={token}/>}
  {tab===5&&<Rates key={data.pricing.revision} rates={data.pricing} orgs={orgs} save={async pricing=>{await api('pricing',pricing);await reload()}}/>}
  {tab===6&&<CeoPanel token={token}/>}
