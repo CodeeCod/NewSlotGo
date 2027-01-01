@@ -244,6 +244,10 @@ test('owner balance refreshes when the browser window regains focus', async () =
         team: [], branches: [], catalog: [],
       }),
     }));
+    await current.route('**/api/private/me', async route => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ team: [{ id: 1, name: 'Сохранённый сотрудник', role: 'Мастер', days: [0,1,2,3,4], from: 540, to: 1080, active: true, branch: 0 }] }),
+    }));
     await current.route('**/api/private/greensms', async route => route.fulfill({
       status: 200, contentType: 'application/json', body: JSON.stringify({ moduleEnabled: false }),
     }));
@@ -264,8 +268,11 @@ test('owner balance refreshes when the browser window regains focus', async () =
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
     const balance = current.locator('.osBalance');
     await balance.getByText('100 ₽').waitFor();
+    await current.waitForFunction(() => JSON.parse(localStorage.getItem('slotgo_account') || '{}').team?.length === 1);
     await current.evaluate(() => window.dispatchEvent(new Event('focus')));
     await balance.getByText('250 ₽').waitFor({ timeout: 5000 });
+    await current.waitForFunction(() => JSON.parse(localStorage.getItem('slotgo_account') || '{}').billing?.balanceKop === 25000);
+    assert.equal(await current.evaluate(() => JSON.parse(localStorage.getItem('slotgo_account') || '{}').team?.[0]?.name), 'Сохранённый сотрудник', 'a billing-only refresh must preserve the latest employee list');
     assert.ok(billingRequests >= 2, 'owner billing endpoint should be requested again after focus');
     assert.deepEqual(billingFailures, [], 'owner billing endpoint must not return an authorization or server error');
     // The owner workspace can probe optional protected modules that are intentionally
