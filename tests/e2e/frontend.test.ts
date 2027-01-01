@@ -387,6 +387,8 @@ test('calendar keeps historical appointments visible for archived employees with
     await current.getByLabel('Электронная почта').fill(account.email);
     await current.getByLabel('Пароль').fill('Archived-calendar-password-2026');
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    await current.getByRole('button', { name: 'Календарь', exact: true }).click();
+    await current.getByRole('button', { name: 'Новая запись', exact: true }).waitFor();
 
     await current.getByText('Архивный мастер', { exact: true }).first().waitFor({ timeout: 10_000 });
     await current.getByText('Клиент из истории', { exact: true }).waitFor();
