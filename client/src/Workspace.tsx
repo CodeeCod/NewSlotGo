@@ -209,6 +209,7 @@ export function StaffPortal({back}:{back:()=>void}){
  const [token,session]=useState(()=>yandexToken||localStorage.getItem('slotgo_staff_token')||''),[first,toggle]=useState(false),[day,D]=useState(today),[data,set]=useState<Agenda>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0)
  const staffTokenRef=useRef(token);staffTokenRef.current=token
  useEffect(()=>{if(yandexToken){localStorage.setItem('slotgo_staff_token',yandexToken);window.history.replaceState({},'',window.location.pathname+window.location.search)}},[yandexToken])
+ useEffect(()=>{set(undefined);fail('');wait(false)},[token])
  useEffect(()=>{
   if(!token||!day)return
   let live=true
@@ -265,7 +266,7 @@ export function ClientAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from
   request('private/client-analytics?'+query.toString(),a.token).then(value=>{if(live)setData(value)}).catch(e=>{if(live)fail(message(e))})
   return ()=>{live=false}
  },[a.token,from,to,branch,staff,refresh,lostAfter])
- useEffect(()=>{let live=true;request('private/marketing-campaigns',a.token).then(value=>{if(live){setCampaigns(value.items||[]);setBookingSlug(value.bookingSlug||null)}}).catch(e=>{if(live)setCampaignError(message(e))});return()=>{live=false}},[a.token])
+ useEffect(()=>{let live=true;setCampaigns([]);setBookingSlug(null);setCampaignName('');setCampaignError('');setCampaignBusy(false);request('private/marketing-campaigns',a.token).then(value=>{if(live){setCampaigns(value.items||[]);setBookingSlug(value.bookingSlug||null)}}).catch(e=>{if(live)setCampaignError(message(e))});return()=>{live=false}},[a.token])
  async function addCampaign(){const name=campaignName.trim(),token=a.token;if(!name||campaignBusy)return;setCampaignBusy(true);setCampaignError('');try{const created=await request('private/marketing-campaigns',token,{name});if(tokenRef.current!==token)return;setCampaigns(items=>[created,...items]);setCampaignName('')}catch(e){if(tokenRef.current===token)setCampaignError(message(e))}finally{if(tokenRef.current===token)setCampaignBusy(false)}}
  async function toggleCampaign(item:{id:number,name:string,active:number}){const token=a.token;try{await request('private/marketing-campaigns/'+item.id+'/active',token,{active:!item.active});if(tokenRef.current!==token)return;setCampaigns(items=>items.map(row=>row.id===item.id?{...row,active:item.active?0:1}:row))}catch(e){if(tokenRef.current===token)setCampaignError(message(e))}}
  const money=(value:number)=>rub(value)
