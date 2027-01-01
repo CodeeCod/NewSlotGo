@@ -8,7 +8,9 @@ import type {Plan} from '../shared/plans'
 sql.exec(`CREATE TABLE IF NOT EXISTS billing_wallets(
  account INTEGER PRIMARY KEY REFERENCES owners(id), balance_kop INTEGER NOT NULL DEFAULT 0,
  debt_kop INTEGER NOT NULL DEFAULT 0, next_charge_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
- trial_ends_at INTEGER, pending_plan TEXT, pending_plan_at INTEGER
+ trial_ends_at INTEGER, pending_plan TEXT, pending_plan_at INTEGER,
+ period_plan_id TEXT, period_plan_price_kop INTEGER, period_price_fixed_at INTEGER,
+ period_price_source TEXT NOT NULL DEFAULT 'unknown'
 );
 CREATE TABLE IF NOT EXISTS billing_plan_history(
  id INTEGER PRIMARY KEY AUTOINCREMENT, account INTEGER NOT NULL, from_plan TEXT NOT NULL, to_plan TEXT NOT NULL,
@@ -41,6 +43,11 @@ if(!walletColumns.some(column=>column.name==='trial_ends_at'))sql.exec('ALTER TA
 if(!walletColumns.some(column=>column.name==='pending_plan'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN pending_plan TEXT')
 if(!walletColumns.some(column=>column.name==='pending_plan_at'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN pending_plan_at INTEGER')
 if(!walletColumns.some(column=>column.name==='period_started_at'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN period_started_at INTEGER')
+if(!walletColumns.some(column=>column.name==='period_plan_id'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN period_plan_id TEXT')
+if(!walletColumns.some(column=>column.name==='period_plan_price_kop'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN period_plan_price_kop INTEGER')
+if(!walletColumns.some(column=>column.name==='period_price_fixed_at'))sql.exec('ALTER TABLE billing_wallets ADD COLUMN period_price_fixed_at INTEGER')
+if(!walletColumns.some(column=>column.name==='period_price_source'))sql.exec("ALTER TABLE billing_wallets ADD COLUMN period_price_source TEXT NOT NULL DEFAULT 'unknown'")
+// Existing wallets are deliberately left with an unknown historical price: the current catalogue is not proof of what was paid.
 const walletsWithoutPeriodStart=sql.prepare('SELECT account,next_charge_at FROM billing_wallets WHERE period_started_at IS NULL').all() as {account:number,next_charge_at:number}[]
 for(const wallet of walletsWithoutPeriodStart)sql.prepare('UPDATE billing_wallets SET period_started_at=? WHERE account=?').run(subtractMonth(wallet.next_charge_at),wallet.account)
 // Retire legacy deferred changes: all future plan changes now use immediate prorated settlement.
@@ -65,15 +72,16 @@ export function startProfessionalTrial(account:number,now=Date.now()){
   if(wallet?.trial_ends_at)return wallet.trial_ends_at
   const trialEndsAt=now+30*24*60*60*1000
   assign(account,'professional')
-  sql.prepare('UPDATE billing_wallets SET next_charge_at=?,trial_ends_at=?,period_started_at=?,updated_at=? WHERE account=?').run(trialEndsAt,trialEndsAt,now,now,account)
+  sql.prepare("UPDATE billing_wallets SET next_charge_at=?,trial_ends_at=?,period_started_at=?,period_plan_id='professional',period_plan_price_kop=0,period_price_fixed_at=?,period_price_source='trial',updated_at=? WHERE account=?").run(trialEndsAt,trialEndsAt,now,now,now,account)
   return trialEndsAt
  }).immediate()
 }
 export function billingSummary(account:number,now=Date.now()){
  ensureWallet(account,now)
- const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,trial_ends_at,pending_plan,pending_plan_at,period_started_at FROM billing_wallets WHERE account=?').get(account) as any
- const pendingPlan=wallet.pending_plan?pricing().plans.find(plan=>plan.id===wallet.pending_plan)||null:null
- return {balanceKop:wallet.balance_kop,debtKop:wallet.debt_kop,nextChargeAt:wallet.next_charge_at,periodStartedAt:wallet.period_started_at??subtractMonth(wallet.next_charge_at),trialEndsAt:wallet.trial_ends_at??null,trialActive:!!wallet.trial_ends_at&&wallet.trial_ends_at>now,pendingPlan:pendingPlan?{id:pendingPlan.id,name:pendingPlan.name,price:pendingPlan.price}:null,pendingPlanAt:wallet.pending_plan_at??null,overdue:wallet.debt_kop>0,currency:'RUB'}
+ const wallet=sql.prepare('SELECT balance_kop,debt_kop,next_charge_at,trial_ends_at,pending_plan,pending_plan_at,period_started_at,period_plan_id,period_plan_price_kop,period_price_fixed_at,period_price_source FROM billing_wallets WHERE account=?').get(account) as any
+ const rates=pricing(),current=assignedPlan(account,rates),pendingPlan=wallet.pending_plan?rates.plans.find(plan=>plan.id===wallet.pending_plan)||null:null
+ const nextPlan=pendingPlan??current,currentCatalogPriceKop=current.price*100
+ return {balanceKop:wallet.balance_kop,debtKop:wallet.debt_kop,nextChargeAt:wallet.next_charge_at,periodStartedAt:wallet.period_started_at??subtractMonth(wallet.next_charge_at),periodPlanId:wallet.period_plan_id??null,periodPlanPriceKop:wallet.period_plan_price_kop??null,periodPriceFixedAt:wallet.period_price_fixed_at??null,periodPriceSource:wallet.period_price_source??'unknown',currentCatalogPriceKop,nextRenewalPriceKop:nextPlan.price*100,priceChanged:wallet.period_plan_price_kop!==null&&wallet.period_plan_price_kop!==undefined&&wallet.period_plan_price_kop!==currentCatalogPriceKop,trialEndsAt:wallet.trial_ends_at??null,trialActive:!!wallet.trial_ends_at&&wallet.trial_ends_at>now,pendingPlan:pendingPlan?{id:pendingPlan.id,name:pendingPlan.name,price:pendingPlan.price}:null,pendingPlanAt:wallet.pending_plan_at??null,overdue:wallet.debt_kop>0,currency:'RUB'}
 }
 export function ledger(account:number){
  ensureWallet(account)
@@ -93,6 +101,7 @@ export function processDueSubscriptions(now=Date.now()){
    if(!wallet||wallet.next_charge_at>now)return
    let due=wallet.next_charge_at,balance=wallet.balance_kop,debt=wallet.debt_kop
    let periodStartedAt:number|undefined
+  let renewedPlan:Plan|undefined
    while(due<=now){
     let periodPlan:Plan|undefined
     if(wallet.pending_plan&&wallet.pending_plan_at!==null&&wallet.pending_plan_at<=due){
@@ -108,6 +117,7 @@ export function processDueSubscriptions(now=Date.now()){
     const period=new Date(due).toISOString().slice(0,7)
     if(wallet.trial_ends_at===null){
      const current=periodPlan??assignedPlan(account),price=current.price*100
+     renewedPlan=current
      if(price>0){
       const paid=Math.min(balance,price),missing=price-paid
       if(paid>0){
@@ -130,6 +140,7 @@ export function processDueSubscriptions(now=Date.now()){
      if(!target)throw new Error('Не найден бесплатный тариф «Старт».')
      if(target.id!==current.id){assign(account,target.id);downgraded++}
      const price=target.price*100
+     renewedPlan=target
      if(price>0){
       balance-=price;charged++
       sql.prepare("INSERT OR IGNORE INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'charge',?,?,?)").run(account,-price,'Абонентская плата · '+target.name,period,now)
@@ -140,7 +151,8 @@ export function processDueSubscriptions(now=Date.now()){
     periodStartedAt=due
     due=addMonth(due)
    }
-   sql.prepare('UPDATE billing_wallets SET balance_kop=?,debt_kop=?,next_charge_at=?,period_started_at=?,updated_at=? WHERE account=?').run(balance,debt,due,periodStartedAt??subtractMonth(due),now,account)
+   const fixedPeriodStart=periodStartedAt??subtractMonth(due)
+   sql.prepare("UPDATE billing_wallets SET balance_kop=?,debt_kop=?,next_charge_at=?,period_started_at=?,period_plan_id=?,period_plan_price_kop=?,period_price_fixed_at=?,period_price_source='renewal',updated_at=? WHERE account=?").run(balance,debt,due,fixedPeriodStart,renewedPlan?.id??assignedPlan(account).id,(renewedPlan??assignedPlan(account)).price*100,fixedPeriodStart,now,account)
   }).immediate()
  }
  return {charged,debts,downgraded,processed:accounts.length}
@@ -183,8 +195,14 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
   const periodEnd=wallet.next_charge_at
   const periodDuration=Math.max(1,periodEnd-periodStart)
   const remaining=Math.max(0,Math.min(periodDuration,periodEnd-now))
+  const walletPricing=sql.prepare('SELECT period_plan_price_kop,period_price_source FROM billing_wallets WHERE account=?').get(account) as {period_plan_price_kop:number|null,period_price_source:string}
   const inTrial=wallet.trial_ends_at!==null&&wallet.trial_ends_at>now
-  const deltaKop=Math.round((target.price-current.price)*100*remaining/periodDuration)
+  // Only a recorded paid/owner-selected segment has a refundable monetary value.
+  // Admin-granted access is free; legacy unknown prices are never reconstructed from today's catalogue.
+  const frozenPriceKop=walletPricing.period_price_source==='admin'?0:walletPricing.period_plan_price_kop
+  const hasReliablePrice=walletPricing.period_price_source==='admin'||(walletPricing.period_price_source==='renewal'||walletPricing.period_price_source==='owner_change')&&frozenPriceKop!==null
+  const priceDifferenceKop=target.price*100-(hasReliablePrice?frozenPriceKop!:0)
+  const deltaKop=inTrial||!hasReliablePrice?0:Math.sign(priceDifferenceKop)*Math.round(Math.abs(priceDifferenceKop)*remaining/periodDuration)
   const changeSequence=(sql.prepare('SELECT COUNT(*) AS count FROM billing_plan_history WHERE account=? AND created_at=?').get(account,now) as {count:number}).count
   const periodKey=`plan-change:${periodStart}:${now}:${changeSequence}:${current.id}:${target.id}`
   let balance=wallet.balance_kop,debt=wallet.debt_kop
@@ -204,7 +222,8 @@ export function changeOwnerPlan(account:number,planId:string,now=Date.now()){
    if(debtPayment>0)sql.prepare("INSERT INTO billing_ledger(account,amount_kop,kind,description,period,created_at) VALUES(?,?,'debt_payment',?,?,?)")
     .run(account,-debtPayment,'Погашение задолженности за счёт перерасчёта тарифа',periodKey+':debt',now)
   }
-  sql.prepare('UPDATE billing_wallets SET balance_kop=?,debt_kop=?,pending_plan=NULL,pending_plan_at=NULL,updated_at=? WHERE account=?').run(balance,debt,now,account)
+  const nextPriceSource=inTrial?'trial':'owner_change'
+  sql.prepare('UPDATE billing_wallets SET balance_kop=?,debt_kop=?,pending_plan=NULL,pending_plan_at=NULL,period_plan_id=?,period_plan_price_kop=?,period_price_fixed_at=?,period_price_source=?,updated_at=? WHERE account=?').run(balance,debt,target.id,inTrial?0:target.price*100,now,nextPriceSource,now,account)
   assign(account,target.id)
   const action=target.price>current.price?'upgraded':'applied'
   sql.prepare("INSERT INTO billing_plan_history(account,from_plan,to_plan,action,effective_at,created_at) VALUES(?,?,?,?,?,?)")
