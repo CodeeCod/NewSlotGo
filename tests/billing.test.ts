@@ -527,6 +527,8 @@ test('next renewal charges the new catalogue price and freezes it for the new pe
  sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'renewal-price@billing.test','Владелец','Новое продление')
  assign(account,'paid');ensureWallet(account,start)
  sql.prepare("UPDATE billing_wallets SET balance_kop=200000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL,period_plan_id='paid',period_plan_price_kop=99000,period_price_fixed_at=?,period_price_source='renewal' WHERE account=?").run(end,start,start,account)
+ // The scheduler processes every due wallet; isolate this fixture from historical test organizations.
+ sql.prepare('UPDATE billing_wallets SET next_charge_at=? WHERE account<>?').run(end+1,account)
  processDueSubscriptions(end)
  assert.equal(billingSummary(account,end).balanceKop,51000)
  assert.equal(billingSummary(account,end).periodPlanPriceKop,149000)
