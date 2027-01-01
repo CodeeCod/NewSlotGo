@@ -34,7 +34,7 @@ export default function App(){
   request('private/me',a.token).then(data=>{
    if(active&&accountRevision.current===revisionAtRequest){const current=accountRef.current??a;const refreshed={...current,...data,token:a.token};if(billingRevision.current!==billingRevisionAtRequest)refreshed.billing=current.billing;accountRef.current=refreshed;set(refreshed);try{localStorage.setItem('slotgo_token',a.token);localStorage.setItem('slotgo_account',JSON.stringify(refreshed))}catch{}authWait(false)}
   }).catch((error:any)=>{
-   if(active&&accountRevision.current===revisionAtRequest){authWait(false);if(error.status===401){localStorage.removeItem('slotgo_account');localStorage.removeItem('slotgo_token');set(null)}}
+   if(active&&accountRevision.current===revisionAtRequest){authWait(false);if(error.status===401){localStorage.removeItem('slotgo_account');localStorage.removeItem('slotgo_token');accountRef.current=null;set(null)}}
   })
   return ()=>{active=false}
  },[])
@@ -52,7 +52,7 @@ export default function App(){
    const current=accountRef.current
    if(!current)return
    const next=typeof patch==='function'?patch(current):{...current,...patch}
-   if(Object.prototype.hasOwnProperty.call(patch,'billing'))billingRevision.current+=1
+   if(next.billing!==current.billing)billingRevision.current+=1
    accountRef.current=next
    set(next)
    try{localStorage.setItem('slotgo_token',next.token);localStorage.setItem('slotgo_account',JSON.stringify(next))}catch{}
