@@ -24,15 +24,15 @@ export default function App(){
  const [impersonationToken]=state(yandexToken)
  const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register'||yandexRole==='staff'||yandexRole==='delete'||isImpersonating||!!localStorage.getItem('slotgo_staff_token'))
  const [demo,preview]=state(false)
- const accountRevision=useRef(0)
+ const accountRevision=useRef(0),billingRevision=useRef(0)
  const accountRef=useRef(a)
  accountRef.current=a
  useEffect(()=>{
   if(!a?.token)return
   let active=true
-  const revisionAtRequest=accountRevision.current
+  const revisionAtRequest=accountRevision.current,billingRevisionAtRequest=billingRevision.current
   request('private/me',a.token).then(data=>{
-   if(active&&accountRevision.current===revisionAtRequest){const refreshed={...a,...data,token:a.token};set(refreshed);try{localStorage.setItem('slotgo_token',a.token);localStorage.setItem('slotgo_account',JSON.stringify(refreshed))}catch{}authWait(false)}
+   if(active&&accountRevision.current===revisionAtRequest){const current=accountRef.current??a;const refreshed={...current,...data,token:a.token};if(billingRevision.current!==billingRevisionAtRequest)refreshed.billing=current.billing;accountRef.current=refreshed;set(refreshed);try{localStorage.setItem('slotgo_token',a.token);localStorage.setItem('slotgo_account',JSON.stringify(refreshed))}catch{}authWait(false)}
   }).catch((error:any)=>{
    if(active&&accountRevision.current===revisionAtRequest){authWait(false);if(error.status===401){localStorage.removeItem('slotgo_account');localStorage.removeItem('slotgo_token');set(null)}}
   })
@@ -52,6 +52,7 @@ export default function App(){
    const current=accountRef.current
    if(!current)return
    const next=typeof patch==='function'?patch(current):{...current,...patch}
+   if(Object.prototype.hasOwnProperty.call(patch,'billing'))billingRevision.current+=1
    accountRef.current=next
    set(next)
    try{localStorage.setItem('slotgo_token',next.token);localStorage.setItem('slotgo_account',JSON.stringify(next))}catch{}
