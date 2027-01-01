@@ -527,9 +527,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  })
  app.get('/api/private/billing',(_,res)=>{const id=res.locals.id;res.json({wallet:billingSummary(id),ledger:ledger(id),prorationEvents:prorationEvents(id)})})
  app.post('/api/private/plan',(req,res)=>{
-  const parsed=z.object({plan:z.string().regex(/^[a-z0-9-]{1,50}$/),expectedCurrentPriceKop:z.number().int().nullable().optional(),expectedTargetPriceKop:z.number().int().optional()}).safeParse(req.body)
+  const parsed=z.object({plan:z.string().regex(/^[a-z0-9-]{1,50}$/),expectedCurrentPriceKop:z.number().int().nullable().optional(),expectedTargetPriceKop:z.number().int().optional(),expectedProrationKop:z.number().int().optional()}).safeParse(req.body)
   if(!parsed.success){sendApiError(res,400,'Выберите доступный тариф.');return}
-  const expectedQuote=parsed.data.expectedCurrentPriceKop!==undefined&&parsed.data.expectedTargetPriceKop!==undefined?{currentPriceKop:parsed.data.expectedCurrentPriceKop,targetPriceKop:parsed.data.expectedTargetPriceKop}:undefined
+  const expectedQuote=parsed.data.expectedCurrentPriceKop!==undefined&&parsed.data.expectedTargetPriceKop!==undefined?{currentPriceKop:parsed.data.expectedCurrentPriceKop,targetPriceKop:parsed.data.expectedTargetPriceKop,prorationKop:parsed.data.expectedProrationKop}:undefined
   const result=changeOwnerPlan(res.locals.id,parsed.data.plan,Date.now(),expectedQuote)
   if(!result.ok){
    if(result.reason==='quote_changed'){
