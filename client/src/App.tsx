@@ -52,6 +52,8 @@ export default function App(){
    const current=accountRef.current
    if(!current)return
    const next=typeof patch==='function'?patch(current):{...current,...patch}
+   const nonBillingChanged=Object.keys(next).some(key=>key!=='billing'&&next[key as keyof Account]!==current[key as keyof Account])
+   if(nonBillingChanged)accountRevision.current+=1
    if(next.billing!==current.billing)billingRevision.current+=1
    accountRef.current=next
    set(next)
