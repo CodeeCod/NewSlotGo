@@ -273,6 +273,66 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.ok(updatedTeam.some((item) => item.id === staffId && item.name === 'Тестовый мастер обновлён'));
   });
 
+  await t.test('returns all 50 employees after creation and after archiving one', async () => {
+    const createdIds: number[] = [];
+    for (let index = 1; index <= 50; index++) {
+      const response = await api('/api/private/team', {
+        ...json({
+          id: 0,
+          name: 'Массовый тест ' + String(index).padStart(2, '0'),
+          role: 'Мастер',
+          days: [0, 1, 2, 3, 4, 5, 6],
+          from: 540,
+          to: 1200,
+          active: true,
+          branch: branchId,
+        }),
+        headers: ownerHeaders,
+      });
+      assert.equal(response.status, 200, 'employee ' + index + ' should be created');
+      const team = await response.json() as Array<{ id: number; name: string }>;
+      const created = team.find((item) => item.name === 'Массовый тест ' + String(index).padStart(2, '0'));
+      assert.ok(created, 'employee ' + index + ' should be returned by the team endpoint');
+      createdIds.push(created.id);
+    }
+
+    const readTeam = async () => {
+      const response = await api('/api/private/me', { headers: ownerHeaders });
+      assert.equal(response.status, 200);
+      const account = await response.json() as { team: Array<{ id: number; name: string; active: boolean }> };
+      return account.team;
+    };
+
+    let team = await readTeam();
+    assert.equal(team.filter((item) => createdIds.includes(item.id)).length, 50,
+      'a fresh owner account read must include all 50 employees');
+
+    const archivedId = createdIds[0];
+    const archived = team.find((item) => item.id === archivedId);
+    assert.ok(archived);
+    const archiveResponse = await api('/api/private/team', {
+      ...json({ ...archived, active: false }),
+      headers: ownerHeaders,
+    });
+    assert.equal(archiveResponse.status, 200);
+
+    team = await readTeam();
+    assert.equal(team.filter((item) => createdIds.includes(item.id)).length, 50,
+      'archiving one employee must not hide or delete the other employees');
+    assert.equal(team.filter((item) => createdIds.includes(item.id) && item.active).length, 49);
+    assert.equal(team.find((item) => item.id === archivedId)?.active, false);
+
+    for (const id of createdIds.slice(1)) {
+      const employee = team.find((item) => item.id === id);
+      assert.ok(employee);
+      const response = await api('/api/private/team', {
+        ...json({ ...employee, active: false }),
+        headers: ownerHeaders,
+      });
+      assert.equal(response.status, 200, 'test employee ' + id + ' should be archived during cleanup');
+    }
+  });
+
   await t.test('enables public booking and exposes the organization catalog', async () => {
     const pageResponse = await api('/api/private/page', { headers: ownerHeaders });
     assert.equal(pageResponse.status, 200);

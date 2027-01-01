@@ -280,6 +280,58 @@ test('owner balance refreshes when the browser window regains focus', async () =
   }
 });
 
+test('owner team displays all 50 employees without truncation', async () => {
+  const { context, page: current } = await openPage();
+  const team = Array.from({ length: 50 }, (_, index) => ({
+    id: index + 1,
+    name: 'Мастер ' + String(index + 1).padStart(2, '0'),
+    role: 'Мастер',
+    days: [0, 1, 2, 3, 4],
+    from: 540,
+    to: 1080,
+    active: true,
+    branch: 0,
+  }));
+  const account = {
+    email: 'large-team@example.test',
+    owner: 'Тестовый владелец',
+    company: 'Команда из 50 человек',
+    biz: 0,
+    plan: { id: 'professional', name: 'Профессиональный', price: 1990, limit: 0, online: true, options: ['calendar', 'services'] },
+    billing: { balanceKop: 0, debtKop: 0, nextChargeAt: Date.now() + 86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
+    team,
+    branches: [{ id: 0, name: 'Основной филиал', address: '', active: true }],
+    catalog: [],
+  };
+  try {
+    await waitForLanding(current, []);
+    await current.route('**/api/account/login', route => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ...account, token: 'large-team-owner-token' }),
+    }));
+    await current.route('**/api/private/me', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify(account),
+    }));
+    await current.route('**/api/private/greensms', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ moduleEnabled: false }),
+    }));
+
+    await current.getByRole('button', { name: 'Войти', exact: true }).first().click();
+    await current.getByLabel('Электронная почта').fill(account.email);
+    await current.getByLabel('Пароль').fill('Large-team-password-2026');
+    await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+
+    const members = current.locator('.members .member');
+    await current.waitForFunction(() => document.querySelectorAll('.members .member').length === 50, undefined, { timeout: 10_000 });
+    assert.equal(await members.count(), 50, 'the owner interface must render all 50 active employees');
+    await members.filter({ hasText: 'Мастер 01' }).waitFor();
+    await members.filter({ hasText: 'Мастер 50' }).waitFor();
+    assert.match(await current.locator('.tools').innerText(), /В команде · 50/);
+  } finally {
+    await context.close();
+  }
+});
+
 test('employee session survives a full page reload and restores the staff portal', async () => {
   const { context, page: current, diagnostics } = await openPage();
   try {
