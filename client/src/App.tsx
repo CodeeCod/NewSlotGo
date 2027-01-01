@@ -151,12 +151,12 @@ function Calendar({a,manage,home,create}:{create?:number,a:Account|null,manage:(
  P(true);E('')
  try{
  const item=a?await request('private/visits',requestToken,{...v,cancel}):await (await apiRequest('POST','/api/visits',{...v,cancel})).json()
- if(requestToken&&calendarTokenRef.current!==requestToken)return
+ if(calendarTokenRef.current!==requestToken)return
  await refetch()
- if(requestToken&&calendarTokenRef.current!==requestToken)return
+ if(calendarTokenRef.current!==requestToken)return
  if(cancel){A('Запись отменена');return}
  V(item);go(item.day);F(ids);A('Запись подтверждена')
- }catch(e){if(!requestToken||calendarTokenRef.current===requestToken){await refetch();E((e as any).status===422?(e as Error).message:String(e).includes('409')||(e as any).status===409?'Время уже недоступно. Выберите другой интервал.':'Не удалось сохранить запись. Проверьте данные и подключение.')}}finally{if(!requestToken||calendarTokenRef.current===requestToken)P(false)}
+ }catch(e){if(calendarTokenRef.current===requestToken){await refetch();E((e as any).status===422?(e as Error).message:String(e).includes('409')||(e as any).status===409?'Время уже недоступно. Выберите другой интервал.':'Не удалось сохранить запись. Проверьте данные и подключение.')}}finally{if(calendarTokenRef.current===requestToken)P(false)}
  }
  const view=['Запись','Запись подтверждена','Запись отменена','Отменить запись?'].includes(dialog)
  const archived=(i:number)=>!!a&&a.team.find(e=>e.id===i)?.active===false
