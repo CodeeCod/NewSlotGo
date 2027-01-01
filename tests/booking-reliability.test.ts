@@ -150,3 +150,68 @@ test('date-only values round-trip unchanged on daylight-saving transition dates'
     assert.equal(new Date(`${day}T00:00:00.000Z`).toISOString().slice(0, 10), day);
   }
 });
+
+
+test('per-day employee schedule controls public booking availability while legacy profiles remain supported', async () => {
+  const { token } = await registerVerifiedOwner(base,'weekly-shifts@example.test','Weekly-shifts-2027','Владелец графика','Тест индивидуального графика');
+  const staffResponse = await api('/api/private/team', {
+    id: 0,
+    name: 'Мастер с разным графиком',
+    role: 'Мастер',
+    days: [0, 1],
+    from: 540,
+    to: 1080,
+    schedule: [
+      { day: 0, from: 540, to: 720 },
+      { day: 1, from: 780, to: 1080 },
+    ],
+    active: true,
+    branch: 0,
+  }, token);
+  assert.equal(staffResponse.status, 200);
+  const staff = await staffResponse.json() as Array<{ id: number; name: string; schedule?: Array<{ day: number; from: number; to: number }> }>;
+  const employee = staff.find(person => person.name === 'Мастер с разным графиком');
+  assert.ok(employee);
+  assert.deepEqual(employee.schedule, [
+    { day: 0, from: 540, to: 720 },
+    { day: 1, from: 780, to: 1080 },
+  ]);
+
+  const pageResponse = await api('/api/private/page', undefined, token);
+  assert.equal(pageResponse.status, 200);
+  const { slug } = await pageResponse.json() as { slug: string };
+  assert.equal((await api('/api/private/page', { enabled: true }, token)).status, 200);
+
+  const nextWeekday = (weekday: number) => {
+    const date = new Date();
+    date.setUTCHours(0, 0, 0, 0);
+    do { date.setUTCDate(date.getUTCDate() + 1); } while (date.getUTCDay() !== weekday);
+    return date.toISOString().slice(0, 10);
+  };
+  const monday = nextWeekday(1);
+  const tuesday = nextWeekday(2);
+  const times = async (day: string) => {
+    const response = await api(`/api/book/${slug}/times?day=${day}&staff=${employee.id}&service=0`);
+    assert.equal(response.status, 200);
+    return await response.json() as number[];
+  };
+  const mondayTimes = await times(monday);
+  const tuesdayTimes = await times(tuesday);
+  assert.ok(mondayTimes.includes(600));
+  assert.ok(!mondayTimes.includes(780));
+  assert.ok(!tuesdayTimes.includes(600));
+  assert.ok(tuesdayTimes.includes(780));
+
+  // Old API clients may still submit the legacy days/from/to representation.
+  const legacyResponse = await api('/api/private/team', {
+    id: 0,
+    name: 'Сотрудник со старым графиком',
+    role: 'Мастер',
+    days: [0, 1, 2, 3, 4],
+    from: 540,
+    to: 1080,
+    active: true,
+    branch: 0,
+  }, token);
+  assert.equal(legacyResponse.status, 200);
+});
