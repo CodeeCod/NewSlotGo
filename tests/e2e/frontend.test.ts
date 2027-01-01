@@ -284,6 +284,72 @@ test('owner balance refreshes when the browser window regains focus', async () =
   }
 });
 
+test('owner billing ignores out-of-order responses from overlapping refreshes', async () => {
+  const { context, page: current } = await openPage();
+  let billingRequests = 0;
+  const pending = new Map<number, { release: () => void }>();
+  const waitForRequests = async (count: number) => {
+    const deadline = Date.now() + 5_000;
+    while (billingRequests < count && Date.now() < deadline) await current.waitForTimeout(25);
+    assert.equal(billingRequests, count, 'expected billing refresh request ' + count);
+  };
+  const finish = async (number: number) => {
+    const request = pending.get(number);
+    assert.ok(request, 'billing request ' + number + ' should be pending');
+    request.release();
+    await current.waitForTimeout(50);
+  };
+  try {
+    await waitForLanding(current, []);
+    await current.route('**/api/account/login', route => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({
+        token: 'owner-billing-race-token', email: 'billing-race@example.test',
+        owner: 'Тестовый владелец', company: 'Проверка гонки баланса', biz: 0,
+        plan: { id: 'professional', name: 'Профессиональный', price: 1990, limit: 0, online: true, options: ['calendar', 'services'] },
+        billing: { balanceKop: 5000, debtKop: 0, nextChargeAt: Date.now()+86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
+        team: [{ id: 1, name: 'Мастер', role: 'Мастер', days: [0,1,2,3,4], from: 540, to: 1080, active: true, branch: 0 }],
+        branches: [{ id: 0, name: 'Основной филиал', address: '', active: true }], catalog: [],
+      }),
+    }));
+    await current.route('**/api/private/greensms', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ moduleEnabled: false }),
+    }));
+    await current.route('**/api/private/billing', async route => {
+      const number = ++billingRequests;
+      await new Promise<void>(resolve => pending.set(number, { release: resolve }));
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({
+          wallet: { balanceKop: number * 10000, debtKop: 0, nextChargeAt: Date.now()+86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
+          ledger: [{ id: number, createdAt: Date.now(), description: 'Ответ ' + number, amountKop: number * 10000 }],
+        }),
+      });
+    });
+    await current.getByRole('button', { name: 'Войти', exact: true }).first().click();
+    await current.getByLabel('Электронная почта').fill('billing-race@example.test');
+    await current.getByLabel('Пароль').fill('Owner-billing-password-2026');
+    await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    await waitForRequests(1);
+    await current.evaluate(() => { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('focus')); });
+    await waitForRequests(3);
+
+    await finish(3);
+    await current.locator('.osBalance').getByText('300 ₽').waitFor();
+    await finish(2);
+    await finish(1);
+    await current.waitForTimeout(100);
+    assert.match(await current.locator('.osBalance').innerText(), /300 ₽/,
+      'an older response must not overwrite the latest billing snapshot');
+    const persisted = await current.evaluate(() => JSON.parse(localStorage.getItem('slotgo_account') || 'null'));
+    assert.equal(persisted.billing.balanceKop, 30000,
+      'localStorage must retain the newest billing response after reverse-order completion');
+  } finally {
+    for (const request of pending.values()) request.release();
+    await context.close();
+  }
+});
+
 test('owner team displays all 100 employees without truncation', async () => {
   const { context, page: current } = await openPage();
   const team = Array.from({ length: 100 }, (_, index) => ({
