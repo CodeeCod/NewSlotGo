@@ -48,10 +48,10 @@ export default function App(){
    if(a&&u){queryClient.clear();set(u);return}
    queryClient.clear();set(u);preview(false);tab(false);O(!!u);window.scrollTo(0,0)
  }
- function patchAccount(patch:Partial<Account>){
+ function patchAccount(patch:Partial<Account>|((current:Account)=>Account)){
    const current=accountRef.current
    if(!current)return
-   const next={...current,...patch}
+   const next=typeof patch==='function'?patch(current):{...current,...patch}
    accountRef.current=next
    set(next)
    try{localStorage.setItem('slotgo_token',next.token);localStorage.setItem('slotgo_account',JSON.stringify(next))}catch{}
