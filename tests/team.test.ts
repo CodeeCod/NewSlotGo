@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { working, type Employee } from '../shared/team';
+import { working, weeklyCapacity, type Employee } from '../shared/team';
 
 const employee: Employee = {
   id: 1,
@@ -72,8 +72,7 @@ test('legacy employee profiles retain their previous weekly schedule semantics',
   assert.equal(working(legacy, '2026-12-26', 600, 60), false);
 });
 
-test('weekly capacity sums each weekday duration rather than one shared duration', async () => {
-  const { weeklyCapacity } = await import('../shared/team');
+test('weekly capacity sums each weekday duration rather than one shared duration', () => {
   const individual: Employee = {
     ...employee,
     schedule: [
