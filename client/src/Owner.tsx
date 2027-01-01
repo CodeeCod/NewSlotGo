@@ -98,10 +98,10 @@ export function Owner({account:a,set,patch,back,page:extra="team",embedded,login
   planChangeLock.current=true;E('');P(true)
   try{
    const result=await request('private/plan',a!.token,{plan:planId})
-   patch(current=>({...current,plan:result.plan,billing:result.billing}))
+   patch(current=>current.token===a!.token?({...current,plan:result.plan,billing:result.billing}):current)
    setPlanDialog(false);E('')
   }catch(e:any){
-   try{const fresh=await request('private/me',a!.token);patch(current=>({...current,...fresh,token:a!.token}))}catch{}
+   try{const fresh=await request('private/me',a!.token);patch(current=>current.token===a!.token?({...current,...fresh,token:a!.token}):current)}catch{}
    E(e.status?e.message:'Не удалось изменить тариф. Проверьте подключение и повторите попытку.')
   }finally{P(false);planChangeLock.current=false}
  }
@@ -125,7 +125,7 @@ export function Owner({account:a,set,patch,back,page:extra="team",embedded,login
  const hasCalendar=feature('calendar')
  const team=a.team.filter(e=>e.active!==archive),visible=team.filter(e=>(e.name+' '+e.role).toLowerCase().includes(search.trim().toLowerCase()))
  function edit(e:Employee,ask=false){const requestId=++directoryRequest.current;E('');C(ask);D(e);setStaffAccess(null);setAccessEmail('');setStaffPassword('');setInviteCode('');setInviteCopied(false);setInviteMailSent(null);if(e.id>0&&!posts&&!ask)request('private/directory',owner.token).then((list:any[])=>{if(requestId!==directoryRequest.current)return;const entry=list.find(x=>x.staff===e.id)||null;setStaffAccess(entry);setAccessEmail(entry?.email||'')}).catch(err=>{if(requestId===directoryRequest.current)E(err.status?err.message:'Не удалось загрузить доступ сотрудника.')})}
-  async function changeStaffAccess(action:'invite'|'revoke'){if(!draft?.id)return;if(action==='revoke'&&!window.confirm('Доступ сотрудника будет закрыт. Продолжить?'))return;const email=accessEmail.trim();if(action==='invite'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){E('Укажите корректную почту сотрудника.');return}await run(async()=>{const result=await request('private/access',owner.token,{action,staff:draft.id,...(action==='invite'?{email}:{})});const entry=result.list.find((x:any)=>x.staff===draft.id)||null;setStaffAccess(entry);setAccessEmail(entry?.email||'');setInviteCode(result.code||'');setInviteCopied(false);setInviteMailSent(action==='invite'?!!result.mailSent:null);if(action==='invite'&&!result.mailSent)E('Приглашение создано, но письмо не отправлено. Скопируйте код и передайте его сотруднику вручную.')})}
+  async function changeStaffAccess(action:'invite'|'revoke'){if(!draft?.id)return;if(action==='revoke'&&!window.confirm('Доступ сотрудника будет закрыт. Продолжить?'))return;const requestId=directoryRequest.current,staffId=draft.id;const email=accessEmail.trim();if(action==='invite'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){E('Укажите корректную почту сотрудника.');return}await run(async()=>{const result=await request('private/access',owner.token,{action,staff:staffId,...(action==='invite'?{email}:{})});if(requestId!==directoryRequest.current)return;const entry=result.list.find((x:any)=>x.staff===staffId)||null;setStaffAccess(entry);setAccessEmail(entry?.email||'');setInviteCode(result.code||'');setInviteCopied(false);setInviteMailSent(action==='invite'?!!result.mailSent:null);if(action==='invite'&&!result.mailSent)E('Приглашение создано, но письмо не отправлено. Скопируйте код и передайте его сотруднику вручную.')})}
  async function uploadAvatar(staff:number,file:File){
  if(file.size>3*1024*1024){E('Изображение должно быть не больше 3 МБ.');return}
  if(!['image/png','image/jpeg','image/webp'].includes(file.type)){E('Поддерживаются PNG, JPEG и WebP.');return}
