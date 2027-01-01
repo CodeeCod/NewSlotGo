@@ -479,12 +479,14 @@ test('owner registration, authentication, workspace and public booking flow', as
       });
       assert.equal(restored.status, 200, 'restoration should succeed after an active seat is freed');
     } finally {
+      const currentTeam = await api('/api/private/me', { headers: ownerHeaders });
+      const currentAccount = await currentTeam.json() as { team: Array<{ id: number; name: string; role: string; days: number[]; from: number; to: number; active: boolean; branch: number; version: number }> };
       if (temporaryStaffId) {
-        const currentTeam = await api('/api/private/me', { headers: ownerHeaders });
-        const currentAccount = await currentTeam.json() as { team: Array<{ id: number; name: string; role: string; days: number[]; from: number; to: number; active: boolean; branch: number; version: number }> };
         const temporary = currentAccount.team.find(item => item.id === temporaryStaffId && item.active);
         if (temporary) await api('/api/private/team', { ...json({ ...temporary, active: false }), headers: ownerHeaders });
       }
+      const originalEmployee = currentAccount.team.find(item => item.id === staffId && !item.active);
+      if (originalEmployee) await api('/api/private/team', { ...json({ ...originalEmployee, active: true }), headers: ownerHeaders });
       sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(originalPricing));
     }
   });
