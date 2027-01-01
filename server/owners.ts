@@ -749,6 +749,10 @@ app.post('/api/private/password',async(req,res)=>{
    if(!previous)return {status:404 as const,message:'Сотрудник не найден.'}
    if(!Number.isSafeInteger(u.version)||u.version!==previous.version)return {status:409 as const,code:'EMPLOYEE_VERSION_CONFLICT',message:'Данные сотрудника были изменены в другом окне или на другом устройстве. Обновите карточку и повторите изменения.'}
    const items=catalog(id,res.locals.biz)
+   if(!previous.active&&u.active){
+    const incompatible=items.filter(service=>service.active&&service.staffIds?.includes(u.id)&&service.branchIds&&!service.branchIds.includes(branch))
+    if(incompatible.length)return {status:409 as const,message:'Нельзя восстановить сотрудника в выбранном филиале: назначенные услуги недоступны в нём ('+incompatible.map(service=>service.name).join(', ')+'). Выберите другой филиал или измените назначения услуг.'}
+   }
    if(previous.branch!==branch&&visits(id).some(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute())))return {status:409 as const,message:'Перед переводом в другой филиал перенесите предстоящие записи.'}
    const upcomingVisits=visits(id).filter(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute()))
    if(!u.active&&upcomingVisits.length)return {status:409 as const,message:'Нельзя архивировать сотрудника: у него есть '+upcomingVisits.length+' будущих записей. Перенесите или отмените их в календаре.'}
