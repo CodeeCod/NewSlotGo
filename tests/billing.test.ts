@@ -410,3 +410,72 @@ test('calendar-month renewal boundaries preserve UTC day and time across variabl
   assert.equal(wallet.nextChargeAt,nextDue)
  }
 })
+
+
+test('frozen paid-period price is used after the administrator raises the catalogue price',()=>{
+ const account=80,start=Date.UTC(2027,0,1),changeAt=Date.UTC(2027,0,16),end=Date.UTC(2027,0,31)
+ const config=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ const paid=config.plans.find((p:any)=>p.id==='paid')||{...config.plans[0],id:'paid',name:'Платный',status:'active'}
+ config.plans=[{...paid,id:'start',name:'Старт',price:0,status:'active'},{...paid,id:'paid',name:'Бизнес',price:990,status:'active'}]
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'frozen-up@billing.test','Владелец','Замороженная цена')
+ assign(account,'paid');ensureWallet(account,start)
+ sql.prepare("UPDATE billing_wallets SET balance_kop=100000,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL,period_plan_id='paid',period_plan_price_kop=99000,period_price_fixed_at=?,period_price_source='renewal' WHERE account=?").run(end,start,start,account)
+ config.plans.find((p:any)=>p.id==='paid').price=1490
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
+ assert.equal(billingSummary(account,changeAt).periodPlanPriceKop,99000)
+ assert.equal(billingSummary(account,changeAt).nextRenewalPriceKop,149000)
+ const result=changeOwnerPlan(account,'start',changeAt)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).creditedKop,49500)
+ assert.equal(billingSummary(account,changeAt).balanceKop,149500)
+})
+
+test('frozen paid-period price is used after the administrator lowers the catalogue price',()=>{
+ const account=81,start=Date.UTC(2027,0,1),changeAt=Date.UTC(2027,0,16),end=Date.UTC(2027,0,31)
+ const config=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ const paid=config.plans.find((p:any)=>p.id==='paid')||{...config.plans[0],id:'paid',name:'Платный',status:'active'}
+ config.plans=[{...paid,id:'start',name:'Старт',price:0,status:'active'},{...paid,id:'paid',name:'Бизнес',price:990,status:'active'}]
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'frozen-down@billing.test','Владелец','Замороженная цена')
+ assign(account,'paid');ensureWallet(account,start)
+ sql.prepare("UPDATE billing_wallets SET balance_kop=0,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL,period_plan_id='paid',period_plan_price_kop=99000,period_price_fixed_at=?,period_price_source='renewal' WHERE account=?").run(end,start,start,account)
+ config.plans.find((p:any)=>p.id==='paid').price=590
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
+ const result=changeOwnerPlan(account,'start',changeAt)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).creditedKop,49500)
+ assert.equal(billingSummary(account,changeAt).balanceKop,49500)
+})
+
+test('legacy unknown period price never creates an inferred refund from the current catalogue',()=>{
+ const account=82,start=Date.UTC(2027,0,1),changeAt=Date.UTC(2027,0,16),end=Date.UTC(2027,0,31)
+ const config=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ const paid=config.plans.find((p:any)=>p.id==='paid')||{...config.plans[0],id:'paid',name:'Платный',status:'active'}
+ config.plans=[{...paid,id:'start',name:'Старт',price:0,status:'active'},{...paid,id:'paid',name:'Бизнес',price:1490,status:'active'}]
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'legacy-unknown@billing.test','Владелец','Неизвестная история')
+ assign(account,'paid');ensureWallet(account,start)
+ sql.prepare("UPDATE billing_wallets SET balance_kop=1234,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=NULL,period_plan_id='paid',period_plan_price_kop=NULL,period_price_fixed_at=NULL,period_price_source='legacy_unknown' WHERE account=?").run(end,start,account)
+ const result=changeOwnerPlan(account,'start',changeAt)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).creditedKop,0)
+ assert.equal(billingSummary(account,changeAt).balanceKop,1234)
+ assert.equal(billingSummary(account,changeAt).periodPriceSource,'owner_change')
+})
+
+test('trial price metadata remains free and trial plan changes do not create credits',()=>{
+ const account=83,start=Date.UTC(2027,0,1),changeAt=Date.UTC(2027,0,16),end=Date.UTC(2027,0,31)
+ const config=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ const paid=config.plans.find((p:any)=>p.id==='paid')||{...config.plans[0],id:'paid',name:'Платный',status:'active'}
+ config.plans=[{...paid,id:'start',name:'Старт',price:0,status:'active'},{...paid,id:'paid',name:'Бизнес',price:990,status:'active'}]
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'trial-free@billing.test','Владелец','Пробный период')
+ assign(account,'paid');ensureWallet(account,start)
+ sql.prepare("UPDATE billing_wallets SET balance_kop=4321,debt_kop=0,next_charge_at=?,period_started_at=?,trial_ends_at=?,period_plan_id='paid',period_plan_price_kop=0,period_price_fixed_at=?,period_price_source='trial' WHERE account=?").run(end,end,start,start,account)
+ const result=changeOwnerPlan(account,'start',changeAt)
+ assert.equal(result.ok,true)
+ assert.equal((result as any).creditedKop,0)
+ assert.equal(billingSummary(account,changeAt).balanceKop,4321)
+ assert.equal(billingSummary(account,changeAt).periodPriceSource,'trial')
+})
