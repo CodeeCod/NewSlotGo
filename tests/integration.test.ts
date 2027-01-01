@@ -599,6 +599,14 @@ test('owner registration, authentication, workspace and public booking flow', as
     const result = await calendar.json() as { rows: Array<{ staff: number; name: string; day: string }> };
     assert.ok(result.rows.some(item => item.staff === staffId && item.name === details.name && item.day === details.day),
       'archiving an employee must not remove historical appointments from the calendar API');
+
+    const archivedEmployee = archivedTeam.find(item => item.id === staffId);
+    assert.ok(archivedEmployee);
+    const restored = await api('/api/private/team', {
+      ...json({ ...archivedEmployee, active: true }),
+      headers: ownerHeaders,
+    });
+    assert.equal(restored.status, 200, 'the fixture employee is restored for subsequent password-reset tests');
   });
 
 
