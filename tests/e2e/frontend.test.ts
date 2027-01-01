@@ -396,6 +396,11 @@ test('calendar keeps historical appointments visible for archived employees with
       'the calendar must include the archived employee column for a day with historical appointments');
     assert.equal(await current.locator('.column').count(), 2,
       'historical appointments must remain in their original employee column');
+    await current.getByRole('button', { name: 'Новая запись', exact: true }).first().click();
+    const specialist = current.getByLabel('Специалист');
+    await specialist.waitFor();
+    assert.equal(await specialist.locator('option').filter({ hasText: 'Архивный мастер' }).count(), 0,
+      'archived employees must not be selectable for new appointments');
   } finally {
     await context.close();
   }
