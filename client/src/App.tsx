@@ -5,7 +5,7 @@ import {Brand} from './Site'
 import {Landing} from './Landing'
 import {working,type Account} from '@shared/team'
 import {UserRound} from 'lucide-react'
-import {useState as state,useEffect} from 'react'
+import {useState as state,useEffect,useRef} from 'react'
 import {CalendarDays,CalendarPlus,ChevronLeft,ChevronRight,ChevronDown,Plus,Check,Scissors,Car,Clock3,X,Columns3,List,CalendarCheck,UsersRound} from 'lucide-react'
 import {QueryClientProvider,useQuery} from '@tanstack/react-query'
 import {queryClient,apiRequest} from './lib/queryClient'
@@ -24,17 +24,20 @@ export default function App(){
  const [impersonationToken]=state(yandexToken)
  const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register'||yandexRole==='staff'||yandexRole==='delete'||isImpersonating||!!localStorage.getItem('slotgo_staff_token'))
  const [demo,preview]=state(false)
+ const accountRevision=useRef(0)
  useEffect(()=>{
   if(!a?.token)return
   let active=true
+  const revisionAtRequest=accountRevision.current
   request('private/me',a.token).then(data=>{
-   if(active){const refreshed={...a,...data,token:a.token};set(refreshed);try{localStorage.setItem('slotgo_token',a.token);localStorage.setItem('slotgo_account',JSON.stringify(refreshed))}catch{}authWait(false)}
+   if(active&&accountRevision.current===revisionAtRequest){const refreshed={...a,...data,token:a.token};set(refreshed);try{localStorage.setItem('slotgo_token',a.token);localStorage.setItem('slotgo_account',JSON.stringify(refreshed))}catch{}authWait(false)}
   }).catch((error:any)=>{
-   if(active){authWait(false);if(error.status===401){localStorage.removeItem('slotgo_account');localStorage.removeItem('slotgo_token');set(null)}}
+   if(active&&accountRevision.current===revisionAtRequest){authWait(false);if(error.status===401){localStorage.removeItem('slotgo_account');localStorage.removeItem('slotgo_token');set(null)}}
   })
   return ()=>{active=false}
  },[])
  function update(u:Account|null){
+   accountRevision.current+=1
    try{
     if(u){localStorage.setItem('slotgo_token',u.token);localStorage.setItem('slotgo_account',JSON.stringify(u))}
     else{localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}
