@@ -350,6 +350,91 @@ test('owner billing ignores out-of-order responses from overlapping refreshes', 
   }
 });
 
+test('a pending billing response from a logged-out organization cannot affect the next account', async () => {
+  const { context, page: current } = await openPage();
+  let loginCount = 0;
+  let releaseFirstBilling: (() => void) | undefined;
+  let firstBillingStarted = false;
+  try {
+    await waitForLanding(current, []);
+    await current.route('**/api/account/login', route => {
+      loginCount++;
+      const second = loginCount > 1;
+      const account = {
+        token: second ? 'owner-account-b-token' : 'owner-account-a-token',
+        email: second ? 'account-b@example.test' : 'account-a@example.test',
+        owner: second ? 'Владелец Б' : 'Владелец А',
+        company: second ? 'Организация Б' : 'Организация А',
+        biz: 0,
+        plan: { id: 'professional', name: 'Профессиональный', price: 1990, limit: 0, online: true, options: ['calendar', 'services'] },
+        billing: { balanceKop: 0, debtKop: 0, nextChargeAt: Date.now()+86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
+        team: [{ id: 1, name: second ? 'Мастер Б' : 'Мастер А', role: 'Мастер', days: [0,1,2,3,4], from: 540, to: 1080, active: true, branch: 0 }],
+        branches: [{ id: 0, name: 'Основной филиал', address: '', active: true }], catalog: [],
+      };
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(account) });
+    });
+    await current.route('**/api/private/greensms', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ moduleEnabled: false }),
+    }));
+    await current.route('**/api/private/logout', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }),
+    }));
+    await current.route('**/api/private/billing', async route => {
+      const token = route.request().headers()['x-slot'];
+      if (token === 'owner-account-a-token') {
+        firstBillingStarted = true;
+        await new Promise<void>(resolve => { releaseFirstBilling = resolve; });
+        await route.fulfill({
+          status: 200, contentType: 'application/json',
+          body: JSON.stringify({
+            wallet: { balanceKop: 11100, debtKop: 0, nextChargeAt: Date.now()+86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
+            ledger: [],
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({
+          wallet: { balanceKop: 22200, debtKop: 0, nextChargeAt: Date.now()+86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
+          ledger: [],
+        }),
+      });
+    });
+
+    await current.getByRole('button', { name: 'Войти', exact: true }).first().click();
+    await current.getByLabel('Электронная почта').fill('account-a@example.test');
+    await current.getByLabel('Пароль').fill('Owner-account-password-2026');
+    await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    const deadline = Date.now() + 5_000;
+    while (!firstBillingStarted && Date.now() < deadline) await current.waitForTimeout(25);
+    assert.equal(firstBillingStarted, true, 'the first organization billing request should be pending');
+
+    await current.getByRole('button', { name: 'Профиль владельца' }).click();
+    await current.getByRole('button', { name: 'Выйти' }).click();
+    await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
+
+    await current.getByRole('button', { name: 'Войти', exact: true }).first().click();
+    await current.getByLabel('Электронная почта').fill('account-b@example.test');
+    await current.getByLabel('Пароль').fill('Owner-account-password-2026');
+    await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    await current.locator('.osBalance').getByText('222 ₽').waitFor();
+    assert.equal(await current.getByText('Организация Б', { exact: true }).count(), 1);
+    assert.equal(await current.getByText('Мастер Б', { exact: true }).count(), 1);
+
+    releaseFirstBilling?.();
+    await current.waitForTimeout(150);
+    assert.match(await current.locator('.osBalance').innerText(), /222 ₽/,
+      'the previous organization must not overwrite the current organization balance');
+    const persisted = await current.evaluate(() => JSON.parse(localStorage.getItem('slotgo_account') || 'null'));
+    assert.equal(persisted.email, 'account-b@example.test');
+    assert.equal(persisted.billing.balanceKop, 22200);
+  } finally {
+    releaseFirstBilling?.();
+    await context.close();
+  }
+});
+
 test('owner team displays all 100 employees without truncation', async () => {
   const { context, page: current } = await openPage();
   const team = Array.from({ length: 100 }, (_, index) => ({
