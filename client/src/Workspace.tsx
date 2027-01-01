@@ -251,6 +251,7 @@ type ClientAnalyticsData={
 export function ClientAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from:string,to:string,branch:number,staff:string,refresh:number}){
  const [data,setData]=useState<ClientAnalyticsData>(),[error,fail]=useState(''),[lostAfter,setLostAfter]=useState(90)
  const [campaigns,setCampaigns]=useState<Array<{id:number,name:string,active:number}>>([]),[bookingSlug,setBookingSlug]=useState<string|null>(null),[campaignName,setCampaignName]=useState(''),[campaignError,setCampaignError]=useState(''),[campaignBusy,setCampaignBusy]=useState(false)
+ const tokenRef=useRef(a.token);tokenRef.current=a.token
  useEffect(()=>{
   let live=true;setData(undefined);fail('')
   if(!from||!to){fail('Выберите обе даты.');return}
@@ -260,8 +261,8 @@ export function ClientAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from
   return ()=>{live=false}
  },[a.token,from,to,branch,staff,refresh,lostAfter])
  useEffect(()=>{let live=true;request('private/marketing-campaigns',a.token).then(value=>{if(live){setCampaigns(value.items||[]);setBookingSlug(value.bookingSlug||null)}}).catch(e=>{if(live)setCampaignError(message(e))});return()=>{live=false}},[a.token])
- async function addCampaign(){const name=campaignName.trim();if(!name||campaignBusy)return;setCampaignBusy(true);setCampaignError('');try{const created=await request('private/marketing-campaigns',a.token,{name});setCampaigns(items=>[created,...items]);setCampaignName('')}catch(e){setCampaignError(message(e))}finally{setCampaignBusy(false)}}
- async function toggleCampaign(item:{id:number,name:string,active:number}){try{await request('private/marketing-campaigns/'+item.id+'/active',a.token,{active:!item.active});setCampaigns(items=>items.map(row=>row.id===item.id?{...row,active:item.active?0:1}:row))}catch(e){setCampaignError(message(e))}}
+ async function addCampaign(){const name=campaignName.trim(),token=a.token;if(!name||campaignBusy)return;setCampaignBusy(true);setCampaignError('');try{const created=await request('private/marketing-campaigns',token,{name});if(tokenRef.current!==token)return;setCampaigns(items=>[created,...items]);setCampaignName('')}catch(e){if(tokenRef.current===token)setCampaignError(message(e))}finally{if(tokenRef.current===token)setCampaignBusy(false)}}
+ async function toggleCampaign(item:{id:number,name:string,active:number}){const token=a.token;try{await request('private/marketing-campaigns/'+item.id+'/active',token,{active:!item.active});if(tokenRef.current!==token)return;setCampaigns(items=>items.map(row=>row.id===item.id?{...row,active:item.active?0:1}:row))}catch(e){if(tokenRef.current===token)setCampaignError(message(e))}}
  const money=(value:number)=>rub(value)
  return <div className="qrAnalytics">
   <div className="row"><h2>Аналитика клиентов</h2><label>Считать потерянным после<select value={lostAfter} onChange={e=>setLostAfter(Number(e.target.value))}><option value={60}>60 дней</option><option value={90}>90 дней</option><option value={120}>120 дней</option><option value={180}>180 дней</option><option value={365}>365 дней</option></select></label></div>
