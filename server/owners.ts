@@ -750,7 +750,9 @@ app.post('/api/private/password',async(req,res)=>{
    if(!Number.isSafeInteger(u.version)||u.version!==previous.version)return {status:409 as const,code:'EMPLOYEE_VERSION_CONFLICT',message:'Данные сотрудника были изменены в другом окне или на другом устройстве. Обновите карточку и повторите изменения.'}
    const items=catalog(id,res.locals.biz)
    if(previous.branch!==branch&&visits(id).some(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute())))return {status:409 as const,message:'Перед переводом в другой филиал перенесите предстоящие записи.'}
-   if(visits(id).some(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute())&&!working(u,r.day,r.start,items[r.service].minutes)))return {status:409 as const,message:'Есть записи вне нового графика. Сначала перенесите или отмените их в календаре.'}
+   const upcomingVisits=visits(id).filter(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute()))
+   if(!u.active&&upcomingVisits.length)return {status:409 as const,message:'Нельзя архивировать сотрудника: у него есть '+upcomingVisits.length+' будущих записей. Перенесите или отмените их в календаре.'}
+   if(upcomingVisits.some(r=>!working(u,r.day,r.start,items[r.service].minutes)))return {status:409 as const,message:'Есть записи вне нового графика. Сначала перенесите или отмените их в календаре.'}
    const {version:expectedVersion,...profile}=u
    const updated=sql.prepare('UPDATE members SET profile=?,version=version+1 WHERE account=? AND id=? AND version=?').run(JSON.stringify(profile),id,u.id,expectedVersion)
    if(updated.changes!==1)return {status:409 as const,code:'EMPLOYEE_VERSION_CONFLICT',message:'Данные сотрудника были изменены в другом окне или на другом устройстве. Обновите карточку и повторите изменения.'}
