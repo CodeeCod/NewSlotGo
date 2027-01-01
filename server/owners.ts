@@ -756,7 +756,7 @@ app.post('/api/private/password',async(req,res)=>{
    if(updated.changes!==1)return {status:409 as const,code:'EMPLOYEE_VERSION_CONFLICT',message:'Данные сотрудника были изменены в другом окне или на другом устройстве. Обновите карточку и повторите изменения.'}
    if(!u.active)revoke(u.id)
   }else{
-   const {version:ignoredVersion,...profile}=u
+   const profile={...u};delete profile.version
    sql.prepare('INSERT INTO members(account,profile,version) VALUES(?,?,1)').run(id,JSON.stringify(profile))
   }
   return {status:200 as const,u}
