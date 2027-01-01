@@ -81,14 +81,14 @@ const blank:Employee={id:0,name:'',role:'',from:540,to:1080,days:[0,1,2,3,4],act
 export function initials(name:string){return name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()}
 import {Brand,site} from './Site'
 const brand=<Brand/>
-type Props={page?:string,showServices:boolean,account:Account|null,set:(a:Account|null)=>void,patch:(value:Partial<Account>)=>void,back:()=>void,embedded?:boolean,login?:boolean,plan?:string,choose?:(id:string)=>void}
+type Props={page?:string,showServices:boolean,account:Account|null,set:(a:Account|null)=>void,patch:(value:Partial<Account>|((current:Account)=>Account))=>void,back:()=>void,embedded?:boolean,login?:boolean,plan?:string,choose?:(id:string)=>void}
 export function Owner({account:a,set,patch,back,page:extra="team",embedded,login}:Props){
  const yandexRegistration=new URLSearchParams(window.location.hash.slice(1)),yandexGrant=yandexRegistration.get('yandex')==='register'?yandexRegistration.get('token')||'':'',yandexEmail=yandexRegistration.get('email')||'',yandexName=yandexRegistration.get('name')||''
  const yandexDeleteProof=yandexRegistration.get('yandex')==='delete'?yandexRegistration.get('token')||'':''
  const [greenSmsEnabled,setGreenSmsEnabled]=useState<boolean|null>(null)
  const [staff,portal]=useState(new URLSearchParams(window.location.search).get('recover')==='staff'||new URLSearchParams(window.location.hash.slice(1)).get('yandex')==='staff'||!!localStorage.getItem('slotgo_staff_token'))
  const [planDialog,setPlanDialog]=useState(false)
- const planChangeLock=useRef(false)
+ const planChangeLock=useRef(false),directoryRequest=useRef(0)
  const [staffAccess,setStaffAccess]=useState<{email:string,ready:boolean,until:number}|null>(null)
  const [billingLedger,setBillingLedger]=useState<any[]>([]),[billingLedgerState,setBillingLedgerState]=useState<'idle'|'loading'|'ready'|'error'>('idle'),[billingRefresh,setBillingRefresh]=useState(0),[accessEmail,setAccessEmail]=useState(''),[inviteCode,setInviteCode]=useState(''),[inviteCopied,setInviteCopied]=useState(false),[inviteMailSent,setInviteMailSent]=useState<boolean|null>(null)
  const [reg,R]=useState(site.registration&&!login),[error,E]=useState(''),[pendingVerification,setPendingVerification]=useState(''),[busy,P]=useState(false),[passwordNotice,passNotice]=useState(''),[draft,D]=useState<Employee|null>(null),[archive,H]=useState(false),[search,S]=useState(''),[confirm,C]=useState(false),[deleteDialog,setDeleteDialog]=useState(yandexDeleteProof.length>0),[recover,Rcv]=useState(new URLSearchParams(window.location.search).get('recover')==='owner')
@@ -98,10 +98,10 @@ export function Owner({account:a,set,patch,back,page:extra="team",embedded,login
   planChangeLock.current=true;E('');P(true)
   try{
    const result=await request('private/plan',a!.token,{plan:planId})
-   set({...a!,plan:result.plan,billing:result.billing})
+   patch(current=>({...current,plan:result.plan,billing:result.billing}))
    setPlanDialog(false);E('')
   }catch(e:any){
-   try{const fresh=await request('private/me',a!.token);set({...a!,...fresh,token:a!.token})}catch{}
+   try{const fresh=await request('private/me',a!.token);patch(current=>({...current,...fresh,token:a!.token}))}catch{}
    E(e.status?e.message:'Не удалось изменить тариф. Проверьте подключение и повторите попытку.')
   }finally{P(false);planChangeLock.current=false}
  }
@@ -124,15 +124,15 @@ export function Owner({account:a,set,patch,back,page:extra="team",embedded,login
  const feature=(id:string)=>Array.isArray(owner.plan?.options)&&owner.plan.options.includes(id)
  const hasCalendar=feature('calendar')
  const team=a.team.filter(e=>e.active!==archive),visible=team.filter(e=>(e.name+' '+e.role).toLowerCase().includes(search.trim().toLowerCase()))
- function edit(e:Employee,ask=false){E('');C(ask);D(e);setStaffAccess(null);setAccessEmail('');setInviteCode('');setInviteCopied(false);setInviteMailSent(null);if(e.id>0&&!posts)request('private/directory',owner.token).then((list:any[])=>{const entry=list.find(x=>x.staff===e.id)||null;setStaffAccess(entry);setAccessEmail(entry?.email||'')}).catch(err=>E(err.status?err.message:'Не удалось загрузить доступ сотрудника.'))}
+ function edit(e:Employee,ask=false){const requestId=++directoryRequest.current;E('');C(ask);D(e);setStaffAccess(null);setAccessEmail('');setInviteCode('');setInviteCopied(false);setInviteMailSent(null);if(e.id>0&&!posts)request('private/directory',owner.token).then((list:any[])=>{if(requestId!==directoryRequest.current)return;const entry=list.find(x=>x.staff===e.id)||null;setStaffAccess(entry);setAccessEmail(entry?.email||'')}).catch(err=>{if(requestId===directoryRequest.current)E(err.status?err.message:'Не удалось загрузить доступ сотрудника.')})}
   async function changeStaffAccess(action:'invite'|'revoke'){if(!draft?.id)return;if(action==='revoke'&&!window.confirm('Доступ сотрудника будет закрыт. Продолжить?'))return;const email=accessEmail.trim();if(action==='invite'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){E('Укажите корректную почту сотрудника.');return}await run(async()=>{const result=await request('private/access',owner.token,{action,staff:draft.id,...(action==='invite'?{email}:{})});const entry=result.list.find((x:any)=>x.staff===draft.id)||null;setStaffAccess(entry);setAccessEmail(entry?.email||'');setInviteCode(result.code||'');setInviteCopied(false);setInviteMailSent(action==='invite'?!!result.mailSent:null);if(action==='invite'&&!result.mailSent)E('Приглашение создано, но письмо не отправлено. Скопируйте код и передайте его сотруднику вручную.')})}
  async function uploadAvatar(staff:number,file:File){
  if(file.size>3*1024*1024){E('Изображение должно быть не больше 3 МБ.');return}
  if(!['image/png','image/jpeg','image/webp'].includes(file.type)){E('Поддерживаются PNG, JPEG и WebP.');return}
  const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Не удалось прочитать файл.'));reader.readAsDataURL(file)})
- await run(async()=>{const result=await request('private/team/'+staff+'/avatar',a!.token,{image});set({...a!,team:a!.team.map(e=>e.id===staff?{...e,avatar:result.avatar}:e)})})
+ await run(async()=>{const result=await request('private/team/'+staff+'/avatar',a!.token,{image});patch(current=>({...current,team:current.team.map(e=>e.id===staff?{...e,avatar:result.avatar}:e)}))})
 }
- function save(u:Employee,password=''){run(async()=>{const result=await request('private/team',a!.token,u);if(password&&u.id)await request('private/team/'+u.id+'/password',a!.token,{password});set({...a!,team:result});D(null);S('');H(!u.active)})}
+ function save(u:Employee,password=''){run(async()=>{const result=await request('private/team',a!.token,u);if(password&&u.id)await request('private/team/'+u.id+'/password',a!.token,{password});patch(current=>{const saved=u.id>0?result.find((e:Employee)=>e.id===u.id):result.find((e:Employee)=>!current.team.some(existing=>existing.id===e.id));if(!saved)return current;return {...current,team:[...current.team.filter(e=>e.id!==saved.id),saved].sort((x,y)=>x.id-y.id)}});D(null);S('');H(!u.active)})}
  const posts=profiles[a.biz].post
  const add=<div style={{display:'flex',gap:6,flexWrap:'wrap'}}>{posts&&<button className="border" onClick={()=>edit({...blank,name:'Пост № '+(a.team.length+1),role:profiles[a.biz].label})}><Plus/>Добавить пост</button>}<button className="primary" onClick={()=>edit(blank)}><Plus/>Добавить сотрудника</button></div>
  return <div className="owner ownerManage"><div className="workspace">
