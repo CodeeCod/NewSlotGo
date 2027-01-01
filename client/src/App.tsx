@@ -25,6 +25,8 @@ export default function App(){
  const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register'||yandexRole==='staff'||yandexRole==='delete'||isImpersonating||!!localStorage.getItem('slotgo_staff_token'))
  const [demo,preview]=state(false)
  const accountRevision=useRef(0)
+ const accountRef=useRef(a)
+ accountRef.current=a
  useEffect(()=>{
   if(!a?.token)return
   let active=true
@@ -38,12 +40,21 @@ export default function App(){
  },[])
  function update(u:Account|null){
    accountRevision.current+=1
+   accountRef.current=u
    try{
     if(u){localStorage.setItem('slotgo_token',u.token);localStorage.setItem('slotgo_account',JSON.stringify(u))}
     else{localStorage.removeItem('slotgo_token');localStorage.removeItem('slotgo_account')}
    }catch{}
    if(a&&u){queryClient.clear();set(u);return}
    queryClient.clear();set(u);preview(false);tab(false);O(!!u);window.scrollTo(0,0)
+ }
+ function patchAccount(patch:Partial<Account>){
+   const current=accountRef.current
+   if(!current)return
+   const next={...current,...patch}
+   accountRef.current=next
+   set(next)
+   try{localStorage.setItem('slotgo_token',next.token);localStorage.setItem('slotgo_account',JSON.stringify(next))}catch{}
  }
  const ownerOnly=owner||(!demo&&!!a&&!!a.plan&&!a.plan.options.includes('calendar'))
  async function stopImpersonation(){
@@ -67,8 +78,8 @@ export default function App(){
    catch{window.alert('Не удалось выйти. Повторите попытку.')}
  }}>
   {(page,go,create)=>page==='calendar'?<Calendar a={a} create={create} manage={services=>go(services?'services':'team')} home={()=>go('overview')}/>:
-    <Owner page={page} showServices={false} account={a} set={update} back={()=>go('calendar')}/>}
- </OwnerShell>:ownerOnly?<Owner showServices={showServices} account={a} set={update} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}
+    <Owner page={page} showServices={false} account={a} set={update} patch={patchAccount} back={()=>go('calendar')}/>}
+ </OwnerShell>:ownerOnly?<Owner showServices={showServices} account={a} set={update} patch={patchAccount} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}
  </></QueryClientProvider>
 }
 function Calendar({a,manage,home,create}:{create?:number,a:Account|null,manage:(s?:boolean)=>void,home:()=>void}){
