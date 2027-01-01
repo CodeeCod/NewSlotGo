@@ -3,7 +3,7 @@ import {z} from 'zod'
 import {randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
 import {sql} from './storage'
-import {branches,workspace,revoke,avatar} from './workspace'
+import {branches,workspace,revoke} from './workspace'
 import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Service} from '../shared/model'
 import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
@@ -101,7 +101,7 @@ for(const [column,type] of ownerProfileColumns)if(!existingOwnerColumns.some(c=>
 function load<T>(table:string,col:string,id:number):T[]{
  return (sql.prepare('SELECT id,'+col+' AS val FROM '+table+' WHERE account=? ORDER BY id').all(id) as any[]).map(r=>({...JSON.parse(r.val),id:r.id}))
 }
-const team=(id:number)=>load<Employee>('members','profile',id).map(e=>({branch:0,...e,avatar:avatar(id,e.id)}))
+const team=(id:number)=>(sql.prepare('SELECT m.id,m.profile,a.filename AS avatar_filename FROM members m LEFT JOIN staff_avatars a ON a.account=m.account AND a.staff=m.id WHERE m.account=? ORDER BY m.id').all(id) as {id:number,profile:string,avatar_filename:string|null}[]).map(row=>({branch:0,...JSON.parse(row.profile),id:row.id,avatar:row.avatar_filename?'/avatars/'+row.avatar_filename:null}))
 const visits=(id:number)=>load<Visit>('appointments','details',id)
 for(const row of sql.prepare('SELECT DISTINCT account FROM appointments').all() as {account:number}[])attachLegacyClients(row.account)
 sql.exec('CREATE TABLE IF NOT EXISTS catalogs(account INTEGER PRIMARY KEY,items TEXT NOT NULL)')
