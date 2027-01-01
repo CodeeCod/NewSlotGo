@@ -284,9 +284,9 @@ test('owner balance refreshes when the browser window regains focus', async () =
   }
 });
 
-test('owner team displays all 50 employees without truncation', async () => {
+test('owner team displays all 100 employees without truncation', async () => {
   const { context, page: current } = await openPage();
-  const team = Array.from({ length: 50 }, (_, index) => ({
+  const team = Array.from({ length: 100 }, (_, index) => ({
     id: index + 1,
     name: 'Мастер ' + String(index + 1).padStart(2, '0'),
     role: 'Мастер',
@@ -299,7 +299,7 @@ test('owner team displays all 50 employees without truncation', async () => {
   const account = {
     email: 'large-team@example.test',
     owner: 'Тестовый владелец',
-    company: 'Команда из 50 человек',
+    company: 'Команда из 100 человек',
     biz: 0,
     plan: { id: 'professional', name: 'Профессиональный', price: 1990, limit: 0, online: true, options: ['calendar', 'services'] },
     billing: { balanceKop: 0, debtKop: 0, nextChargeAt: Date.now() + 86400000, trialEndsAt: null, trialActive: false, overdue: false, currency: 'RUB' },
@@ -326,11 +326,11 @@ test('owner team displays all 50 employees without truncation', async () => {
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
 
     const members = current.locator('.members .member');
-    await current.waitForFunction(() => document.querySelectorAll('.members .member').length === 50, undefined, { timeout: 10_000 });
-    assert.equal(await members.count(), 50, 'the owner interface must render all 50 active employees');
+    await current.waitForFunction(() => document.querySelectorAll('.members .member').length === 100, undefined, { timeout: 10_000 });
+    assert.equal(await members.count(), 100, 'the owner interface must render all 100 active employees');
     await members.filter({ hasText: 'Мастер 01' }).waitFor();
-    await members.filter({ hasText: 'Мастер 50' }).waitFor();
-    assert.match(await current.locator('.tools').innerText(), /В команде · 50/);
+    await members.filter({ hasText: 'Мастер 100' }).waitFor();
+    assert.match(await current.locator('.tools').innerText(), /В команде · 100/);
   } finally {
     await context.close();
   }
