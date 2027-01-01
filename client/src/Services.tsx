@@ -1,12 +1,14 @@
-import {useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {Archive,Clock3,Pencil,Plus,RotateCcw,Search,Tags,X} from 'lucide-react'
 import {assigned,offered,serviceOrder,type Service,type PriceUpdate} from '@shared/model'
 import './prices.css'
 import type {Branch,Employee} from '@shared/team'
 const fresh:Service={id:-1,name:'',minutes:60,price:0,active:true}
-export function Services({items,save,team,branches}:{branches:Branch[],items:Service[],save:(item:Service|PriceUpdate)=>Promise<void>,team:Employee[]}){
+export function Services({items,save,team,branches,token}:{branches:Branch[],items:Service[],save:(item:Service|PriceUpdate)=>Promise<void>,team:Employee[],token:string}){
  const [batch,start]=useState<Service[]|null>(null),[saved,tell]=useState(0)
  const [location,filter]=useState(-1)
+ const tokenRef=useRef(token);tokenRef.current=token
+ useEffect(()=>{start(null);tell(0);filter(-1);archive(false);find('');edit(null);ask(false);wait(false);report('')},[token])
  const locations=branches.filter(b=>b.active)
  const allEmployees=team.filter(e=>e.active)
  const caption=(s:Service)=>s.branchIds?branches.filter(b=>s.branchIds!.includes(b.id)).map(b=>b.name+(b.active?'':' (архив)')).join(', '):'Все филиалы'
@@ -22,13 +24,16 @@ export function Services({items,save,team,branches}:{branches:Branch[],items:Ser
  const shown=(archived?hidden:active).filter(s=>s.name.toLowerCase().includes(search.trim().toLowerCase()))
  function open(s:Service,confirm=false){ask(confirm);edit(s);report('');tell(0)}
  async function submit(s:Service){
+ const requestToken=token
  wait(true);report('')
- try{await save(s);edit(null);find('');archive(confirm?archived:!s.active)}
- catch(e:any){report(e.status?e.message:'Не удалось сохранить. Повторите попытку.')}
- finally{wait(false)}
+ try{await save(s);if(tokenRef.current!==requestToken)return;edit(null);find('');archive(confirm?archived:!s.active)}
+ catch(e:any){if(tokenRef.current===requestToken)report(e.status?e.message:'Не удалось сохранить. Повторите попытку.')}
+ finally{if(tokenRef.current===requestToken)wait(false)}
  }
  if(batch)return <PriceEditor branches={branches} rows={batch} cancel={()=>start(null)} commit={async prices=>{
-  await save({prices});tell(prices.length);start(null);find('');archive(false)
+  const requestToken=token
+  await save({prices});if(tokenRef.current!==requestToken)return
+  tell(prices.length);start(null);find('');archive(false)
  }}/>
  return <section className="services">
  <div className="row priceHead"><h1>Услуги</h1>

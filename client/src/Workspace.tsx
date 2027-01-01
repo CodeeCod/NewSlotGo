@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {ArrowLeft,ChevronLeft,ChevronRight,MapPin,Plus,RefreshCw,X} from 'lucide-react'
 import type {Account,Branch,Employee} from '@shared/team'
 import {today,shift,time} from '@shared/model'
@@ -12,10 +12,18 @@ const hours=(m:number)=>Math.floor(m/60)+' ч'+(m%60?' '+m%60+' мин':'')
 const week=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
 export function Branches({a,update}:{a:Account,update:(b:Branch[])=>void}){
  const [draft,edit]=useState<Branch>(),[error,fail]=useState(''),[busy,wait]=useState(false)
+ const tokenRef=useRef(a.token);tokenRef.current=a.token
+ useEffect(()=>{edit(undefined);fail('');wait(false)},[a.token])
  const branchLimit=a.plan.optionLimits?.branches??0,activeBranches=a.branches.filter(b=>b.active).length,atBranchLimit=branchLimit>0&&activeBranches>=branchLimit
  async function save(b:Branch){
+  const token=a.token
   wait(true);fail('')
-  try{update(await request('private/branches',a.token,b));edit(undefined)}catch(e){fail(message(e))}finally{wait(false)}
+  try{
+   const result=await request('private/branches',token,b)
+   if(tokenRef.current!==token)return
+   update(result);edit(undefined)
+  }catch(e){if(tokenRef.current===token)fail(message(e))}
+  finally{if(tokenRef.current===token)wait(false)}
  }
  return <section className="workPanel">
  <div className="row"><h1>Филиалы</h1><button className="primary" disabled={atBranchLimit} title={atBranchLimit?'Достигнут лимит филиалов по тарифу':''} onClick={()=>{fail('');edit({id:-1,name:'',address:'',active:true})}}><Plus/>Добавить филиал</button></div>
@@ -158,12 +166,13 @@ export function Report({a,crmEnabled=false}:{a:Account,crmEnabled?:boolean}){
 type Entry={staff:number,email:string,ready:number,until:number}
 export function Access({a,close}:{a:Account,close:()=>void}){
  const [list,set]=useState<Entry[]>(),[id,pick]=useState(a.team.find(e=>e.active)?.id),[code,C]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false)
- useEffect(()=>{request('private/directory',a.token).then(set).catch(e=>fail(message(e)))},[a.token])
+ const tokenRef=useRef(a.token);tokenRef.current=a.token
+ useEffect(()=>{let active=true;set(undefined);C('');fail('');wait(false);request('private/directory',a.token).then(value=>{if(active)set(value)}).catch(e=>{if(active)fail(message(e))});return()=>{active=false}},[a.token])
  const current=list?.find(e=>e.staff===id)
  async function apply(action:string,email?:string){
   if(current&&!window.confirm('Текущий доступ сотрудника будет закрыт. Продолжить?'))return
-  wait(true);fail('')
-  try{const r=await request('private/access',a.token,{action,staff:id,email});set(r.list);C(r.code||'')}catch(e){fail(message(e))}finally{wait(false)}
+  const requestToken=a.token;wait(true);fail('')
+  try{const r=await request('private/access',requestToken,{action,staff:id,email});if(tokenRef.current!==requestToken)return;set(r.list);C(r.code||'')}catch(e){if(tokenRef.current===requestToken)fail(message(e))}finally{if(tokenRef.current===requestToken)wait(false)}
  }
  return <div className="veil"><article role="dialog"><div className="row"><h2>Личный кабинет сотрудника</h2><button disabled={busy} aria-label="Закрыть" onClick={close}><X/></button></div>
  <p>Сотрудник увидит только свои смены и записи, включая телефон клиента и стоимость услуги в каждой записи. Настройки организации и отчёты ему недоступны.</p>
@@ -178,9 +187,10 @@ export function Access({a,close}:{a:Account,close:()=>void}){
 function StaffTelegramSettings({token}:{token:string}){
  const [settings,setSettings]=useState<{enabled:boolean,linked:boolean,configured:boolean}|null>(null)
  const [link,setLink]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
- useEffect(()=>{let active=true;request('staff/telegram',token).then(value=>{if(active)setSettings(value)}).catch(()=>{if(active)setNotice('Не удалось загрузить настройки Telegram.')});return()=>{active=false}},[token])
- async function toggle(enabled:boolean){setBusy(true);setNotice('');try{setSettings(await request('staff/telegram',token,{enabled}));setNotice('Настройки сохранены.')}catch(e){setNotice(message(e))}finally{setBusy(false)}}
- async function connect(){setBusy(true);setNotice('');setLink('');try{const value=await request('staff/telegram/link',token,{});setLink(value.url);setNotice('Ссылка действует 15 минут. Откройте её и нажмите Start в Telegram.')}catch(e){setNotice(message(e))}finally{setBusy(false)}}
+ const tokenRef=useRef(token);tokenRef.current=token
+ useEffect(()=>{let active=true;setSettings(null);setLink('');setNotice('');setBusy(false);request('staff/telegram',token).then(value=>{if(active)setSettings(value)}).catch(()=>{if(active)setNotice('Не удалось загрузить настройки Telegram.')});return()=>{active=false}},[token])
+ async function toggle(enabled:boolean){const requestToken=token;setBusy(true);setNotice('');try{const value=await request('staff/telegram',requestToken,{enabled});if(tokenRef.current!==requestToken)return;setSettings(value);setNotice('Настройки сохранены.')}catch(e){if(tokenRef.current===requestToken)setNotice(message(e))}finally{if(tokenRef.current===requestToken)setBusy(false)}}
+ async function connect(){const requestToken=token;setBusy(true);setNotice('');setLink('');try{const value=await request('staff/telegram/link',requestToken,{});if(tokenRef.current!==requestToken)return;setLink(value.url);setNotice('Ссылка действует 15 минут. Откройте её и нажмите Start в Telegram.')}catch(e){if(tokenRef.current===requestToken)setNotice(message(e))}finally{if(tokenRef.current===requestToken)setBusy(false)}}
  return <div className="staffTelegramSettings"><h3>Уведомления в Telegram</h3>
  {!settings?<p>{notice||'Загрузка настроек…'}</p>:<>
  {!settings.configured&&<p>Telegram-бот ещё не настроен суперадминистратором.</p>}
@@ -197,7 +207,9 @@ export function StaffPortal({back}:{back:()=>void}){
  const recoveryToken=new URLSearchParams(window.location.search).get('token')||''
  const yandexParams=new URLSearchParams(window.location.hash.slice(1)),yandexToken=yandexParams.get('yandex')==='staff'?yandexParams.get('token')||'':''
  const [token,session]=useState(()=>yandexToken||localStorage.getItem('slotgo_staff_token')||''),[first,toggle]=useState(false),[day,D]=useState(today),[data,set]=useState<Agenda>(),[error,fail]=useState(''),[busy,wait]=useState(false),[rev,R]=useState(0)
+ const staffTokenRef=useRef(token);staffTokenRef.current=token
  useEffect(()=>{if(yandexToken){localStorage.setItem('slotgo_staff_token',yandexToken);window.history.replaceState({},'',window.location.pathname+window.location.search)}},[yandexToken])
+ useEffect(()=>{set(undefined);fail('');wait(false)},[token])
  useEffect(()=>{
   if(!token||!day)return
   let live=true
@@ -206,9 +218,11 @@ export function StaffPortal({back}:{back:()=>void}){
   return ()=>{live=false;clearInterval(interval)}
  },[token,day,rev])
  async function uploadMyAvatar(file:File){
+ const requestToken=token
  if(file.size>3*1024*1024||!['image/png','image/jpeg','image/webp'].includes(file.type)){fail('Выберите PNG, JPEG или WebP размером до 3 МБ.');return}
  const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Не удалось прочитать файл.'));reader.readAsDataURL(file)})
- wait(true);fail('');try{const result=await request('staff/avatar',token,{image});set(current=>current?{...current,person:{...current.person,avatar:result.avatar}}:current)}catch(e){fail(message(e))}finally{wait(false)}
+ if(staffTokenRef.current!==requestToken)return
+ wait(true);fail('');try{const result=await request('staff/avatar',requestToken,{image});if(staffTokenRef.current!==requestToken)return;set(current=>current?{...current,person:{...current.person,avatar:result.avatar}}:current)}catch(e){if(staffTokenRef.current===requestToken)fail(message(e))}finally{if(staffTokenRef.current===requestToken)wait(false)}
 }
  function go(d:string){set(undefined);D(d)}
  if(!token)return <div className="owner auth"><header><Brand/><button onClick={back}><ArrowLeft/>Назад</button></header><article>
@@ -222,7 +236,7 @@ export function StaffPortal({back}:{back:()=>void}){
  <label>{recoveryToken?'Новый пароль':first?'Придумайте пароль':'Пароль'}<input type="password" required minLength={8} maxLength={128} name="password" autoComplete={first?'new-password':'current-password'} placeholder="Не менее 8 символов"/></label>
  {error&&<p role="alert">{error}</p>}<button disabled={busy} className="primary wide">{recoveryToken?'Сохранить пароль':first?'Активировать кабинет':'Войти'}</button>
  <small>Для первого входа получите одноразовый код у владельца.</small></form>{!recoveryToken&&<button type="button" className="border wide" onClick={()=>window.location.assign('/api/auth/yandex/start?role=staff')}>Войти через Yandex ID</button>}{!first&&!recoveryToken&&<button className="link wide" onClick={()=>{const email=(document.querySelector('.owner.auth input[name=email]') as HTMLInputElement)?.value||'';wait(true);fail('');request('staff/password/request','',{email}).then(()=>fail('Если адрес привязан к активному кабинету, письмо со ссылкой отправлено.')).catch(e=>fail(message(e))).finally(()=>wait(false))}}>Забыли пароль?</button>}</article></div>
- return <div className="owner"><header><Brand/><a className="staffHelpLink" href="/help">Справка</a><button className="logout" onClick={async()=>{try{await request('staff/logout',token,{})}finally{localStorage.removeItem('slotgo_staff_token');session('');set(undefined);back()}}}>Выйти</button></header>
+ return <div className="owner"><header><Brand/><a className="staffHelpLink" href="/help">Справка</a><button className="logout" onClick={async()=>{const requestToken=token;try{await request('staff/logout',requestToken,{})}finally{if(staffTokenRef.current===requestToken){localStorage.removeItem('slotgo_staff_token');session('');set(undefined);back()}}}}>Выйти</button></header>
  <div className="myAgenda"><div className="row"><h1>Мои записи</h1><button onClick={()=>R(rev+1)}><RefreshCw/>Обновить</button></div>
  <div className="daySelect"><button aria-label="Вчера" disabled={!day} onClick={()=>go(shift(day,-1))}><ChevronLeft/></button><input type="date" aria-label="День" value={day} onChange={e=>go(e.target.value)}/><button aria-label="Завтра" disabled={!day} onClick={()=>go(shift(day,1))}><ChevronRight/></button><button className="border" onClick={()=>{D(today());R(rev+1)}}>Сегодня</button></div>
  {error?<p role="alert">{error}</p>:!data?<p>{day?'Загрузка…':'Выберите дату'}</p>:<>
@@ -243,6 +257,7 @@ type ClientAnalyticsData={
 export function ClientAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from:string,to:string,branch:number,staff:string,refresh:number}){
  const [data,setData]=useState<ClientAnalyticsData>(),[error,fail]=useState(''),[lostAfter,setLostAfter]=useState(90)
  const [campaigns,setCampaigns]=useState<Array<{id:number,name:string,active:number}>>([]),[bookingSlug,setBookingSlug]=useState<string|null>(null),[campaignName,setCampaignName]=useState(''),[campaignError,setCampaignError]=useState(''),[campaignBusy,setCampaignBusy]=useState(false)
+ const tokenRef=useRef(a.token);tokenRef.current=a.token
  useEffect(()=>{
   let live=true;setData(undefined);fail('')
   if(!from||!to){fail('Выберите обе даты.');return}
@@ -251,9 +266,9 @@ export function ClientAnalytics({a,from,to,branch,staff,refresh}:{a:Account,from
   request('private/client-analytics?'+query.toString(),a.token).then(value=>{if(live)setData(value)}).catch(e=>{if(live)fail(message(e))})
   return ()=>{live=false}
  },[a.token,from,to,branch,staff,refresh,lostAfter])
- useEffect(()=>{let live=true;request('private/marketing-campaigns',a.token).then(value=>{if(live){setCampaigns(value.items||[]);setBookingSlug(value.bookingSlug||null)}}).catch(e=>{if(live)setCampaignError(message(e))});return()=>{live=false}},[a.token])
- async function addCampaign(){const name=campaignName.trim();if(!name||campaignBusy)return;setCampaignBusy(true);setCampaignError('');try{const created=await request('private/marketing-campaigns',a.token,{name});setCampaigns(items=>[created,...items]);setCampaignName('')}catch(e){setCampaignError(message(e))}finally{setCampaignBusy(false)}}
- async function toggleCampaign(item:{id:number,name:string,active:number}){try{await request('private/marketing-campaigns/'+item.id+'/active',a.token,{active:!item.active});setCampaigns(items=>items.map(row=>row.id===item.id?{...row,active:item.active?0:1}:row))}catch(e){setCampaignError(message(e))}}
+ useEffect(()=>{let live=true;setCampaigns([]);setBookingSlug(null);setCampaignName('');setCampaignError('');setCampaignBusy(false);request('private/marketing-campaigns',a.token).then(value=>{if(live){setCampaigns(value.items||[]);setBookingSlug(value.bookingSlug||null)}}).catch(e=>{if(live)setCampaignError(message(e))});return()=>{live=false}},[a.token])
+ async function addCampaign(){const name=campaignName.trim(),token=a.token;if(!name||campaignBusy)return;setCampaignBusy(true);setCampaignError('');try{const created=await request('private/marketing-campaigns',token,{name});if(tokenRef.current!==token)return;setCampaigns(items=>[created,...items]);setCampaignName('')}catch(e){if(tokenRef.current===token)setCampaignError(message(e))}finally{if(tokenRef.current===token)setCampaignBusy(false)}}
+ async function toggleCampaign(item:{id:number,name:string,active:number}){const token=a.token;try{await request('private/marketing-campaigns/'+item.id+'/active',token,{active:!item.active});if(tokenRef.current!==token)return;setCampaigns(items=>items.map(row=>row.id===item.id?{...row,active:item.active?0:1}:row))}catch(e){if(tokenRef.current===token)setCampaignError(message(e))}}
  const money=(value:number)=>rub(value)
  return <div className="qrAnalytics">
   <div className="row"><h2>Аналитика клиентов</h2><label>Считать потерянным после<select value={lostAfter} onChange={e=>setLostAfter(Number(e.target.value))}><option value={60}>60 дней</option><option value={90}>90 дней</option><option value={120}>120 дней</option><option value={180}>180 дней</option><option value={365}>365 дней</option></select></label></div>

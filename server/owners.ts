@@ -3,7 +3,7 @@ import {z} from 'zod'
 import {randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
 import {sql} from './storage'
-import {branches,workspace,revoke,avatar} from './workspace'
+import {branches,workspace,revoke} from './workspace'
 import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Service} from '../shared/model'
 import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
@@ -62,10 +62,10 @@ const name=z.string().trim().min(1).max(60)
 const credentials=z.object({email:z.string().trim().toLowerCase().email().max(200),password:z.string().min(8).max(128)})
 const registration=credentials.extend({owner:name,company:name,biz:z.number().int().min(0).max(profiles.length-1)})
 const hour=z.number().int().min(540).max(1200).multipleOf(30)
-const member=z.object({id:z.number().int().nonnegative(),name,role:name,days:z.array(z.number().int().min(0).max(6)).min(1).max(7),from:hour,to:hour,active:z.boolean()}).refine(u=>u.to>u.from)
+const member=z.object({id:z.number().int().nonnegative(),name,role:name,days:z.array(z.number().int().min(0).max(6)).min(1).max(7),from:hour,to:hour,active:z.boolean(),version:z.number().int().positive().optional()}).refine(u=>u.to>u.from)
 sql.exec(`CREATE TABLE IF NOT EXISTS owners(id INTEGER PRIMARY KEY,email TEXT UNIQUE,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB);
 CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,account INTEGER,expires INTEGER);
-CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY,account INTEGER,profile TEXT);
+CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY,account INTEGER,profile TEXT,version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER,details TEXT);
 CREATE TABLE IF NOT EXISTS booking_idempotency(account INTEGER NOT NULL,key TEXT NOT NULL,request_hash TEXT NOT NULL,response TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(account,key));
 CREATE TABLE IF NOT EXISTS organization_legal_details(account INTEGER PRIMARY KEY,details TEXT NOT NULL,updated INTEGER NOT NULL);
@@ -74,6 +74,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS qr_analytics_session_event_unique ON qr_analyt
 CREATE UNIQUE INDEX IF NOT EXISTS qr_analytics_booking_unique ON qr_analytics_events(account,appointment_id) WHERE appointment_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS qr_analytics_period_idx ON qr_analytics_events(account,occurred);
 CREATE TABLE IF NOT EXISTS qr_booking_attribution(account INTEGER NOT NULL,appointment_id INTEGER NOT NULL,source_type TEXT NOT NULL,source_id INTEGER NOT NULL DEFAULT 0,branch INTEGER,staff INTEGER,created INTEGER NOT NULL,PRIMARY KEY(account,appointment_id));`)
+const memberColumns=sql.prepare('PRAGMA table_info(members)').all() as {name:string}[]
+if(!memberColumns.some(column=>column.name==='version'))sql.exec('ALTER TABLE members ADD COLUMN version INTEGER NOT NULL DEFAULT 1')
 for(const row of sql.prepare('SELECT id,details FROM appointments').all() as {id:number,details:string}[]){
  try{const details=JSON.parse(row.details) as {phone?:string};const normalized=details.phone?normalizePhone(details.phone):null;if(normalized&&normalized!==details.phone)sql.prepare('UPDATE appointments SET details=? WHERE id=?').run(JSON.stringify({...details,phone:normalized}),row.id)}catch{}
 }
@@ -101,7 +103,7 @@ for(const [column,type] of ownerProfileColumns)if(!existingOwnerColumns.some(c=>
 function load<T>(table:string,col:string,id:number):T[]{
  return (sql.prepare('SELECT id,'+col+' AS val FROM '+table+' WHERE account=? ORDER BY id').all(id) as any[]).map(r=>({...JSON.parse(r.val),id:r.id}))
 }
-const team=(id:number)=>load<Employee>('members','profile',id).map(e=>({branch:0,...e,avatar:avatar(id,e.id)}))
+const team=(id:number)=>(sql.prepare('SELECT m.id,m.profile,m.version,a.filename AS avatar_filename FROM members m LEFT JOIN staff_avatars a ON a.account=m.account AND a.staff=m.id WHERE m.account=? ORDER BY m.id').all(id) as {id:number,profile:string,version:number,avatar_filename:string|null}[]).map(row=>({branch:0,...JSON.parse(row.profile),id:row.id,version:row.version,avatar:row.avatar_filename?'/avatars/'+row.avatar_filename:null}))
 const visits=(id:number)=>load<Visit>('appointments','details',id)
 for(const row of sql.prepare('SELECT DISTINCT account FROM appointments').all() as {account:number}[])attachLegacyClients(row.account)
 sql.exec('CREATE TABLE IF NOT EXISTS catalogs(account INTEGER PRIMARY KEY,items TEXT NOT NULL)')
@@ -745,15 +747,27 @@ app.post('/api/private/password',async(req,res)=>{
   }
   if(u.id){
    if(!previous)return {status:404 as const,message:'Сотрудник не найден.'}
+   if(!Number.isSafeInteger(u.version)||u.version!==previous.version)return {status:409 as const,code:'EMPLOYEE_VERSION_CONFLICT',message:'Данные сотрудника были изменены в другом окне или на другом устройстве. Обновите карточку и повторите изменения.'}
    const items=catalog(id,res.locals.biz)
+   if(!previous.active&&u.active){
+    const incompatible=items.filter(service=>service.active&&service.staffIds?.includes(u.id)&&service.branchIds&&!service.branchIds.includes(branch))
+    if(incompatible.length)return {status:409 as const,message:'Нельзя восстановить сотрудника в выбранном филиале: назначенные услуги недоступны в нём ('+incompatible.map(service=>service.name).join(', ')+'). Выберите другой филиал или измените назначения услуг.'}
+   }
    if(previous.branch!==branch&&visits(id).some(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute())))return {status:409 as const,message:'Перед переводом в другой филиал перенесите предстоящие записи.'}
-   if(visits(id).some(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute())&&!working(u,r.day,r.start,items[r.service].minutes)))return {status:409 as const,message:'Есть записи вне нового графика. Сначала перенесите или отмените их в календаре.'}
-   sql.prepare('UPDATE members SET profile=? WHERE account=? AND id=?').run(JSON.stringify(u),id,u.id)
+   const upcomingVisits=visits(id).filter(r=>r.staff===u.id&&(r.day>today()||r.day===today()&&r.start+items[r.service].minutes>minute()))
+   if(!u.active&&upcomingVisits.length)return {status:409 as const,message:'Нельзя архивировать сотрудника: у него есть '+upcomingVisits.length+' будущих записей. Перенесите или отмените их в календаре.'}
+   if(upcomingVisits.some(r=>!working(u,r.day,r.start,items[r.service].minutes)))return {status:409 as const,message:'Есть записи вне нового графика. Сначала перенесите или отмените их в календаре.'}
+   const {version:expectedVersion,...profile}=u
+   const updated=sql.prepare('UPDATE members SET profile=?,version=version+1 WHERE account=? AND id=? AND version=?').run(JSON.stringify(profile),id,u.id,expectedVersion)
+   if(updated.changes!==1)return {status:409 as const,code:'EMPLOYEE_VERSION_CONFLICT',message:'Данные сотрудника были изменены в другом окне или на другом устройстве. Обновите карточку и повторите изменения.'}
    if(!u.active)revoke(u.id)
-  }else sql.prepare('INSERT INTO members(account,profile) VALUES(?,?)').run(id,JSON.stringify(u))
+  }else{
+   const profile={...u};delete profile.version
+   sql.prepare('INSERT INTO members(account,profile,version) VALUES(?,?,1)').run(id,JSON.stringify(profile))
+  }
   return {status:200 as const,u}
  }).immediate()
- if(result.status!==200){res.status(result.status).send(result.message);return}
+ if(result.status!==200){if('code' in result)res.status(result.status).json({code:result.code,message:result.message});else res.status(result.status).send(result.message);return}
  if(res.locals.adminKey)audit('Изменена команда организации','№ '+id+' · '+result.u.name+' · '+result.u.role+' · Филиал '+result.u.branch+' · '+(result.u.active?'Активен':'В архиве'))
  res.json(team(id))
  })

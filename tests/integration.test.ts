@@ -84,6 +84,7 @@ test('owner registration, authentication, workspace and public booking flow', as
   let staffId = 0;
   let slug = '';
   let appointmentDay = '';
+  let appointmentId = 0;
 
   await t.test('requires authentication for private owner endpoints', async () => {
     const response = await api('/api/private/page');
@@ -252,7 +253,7 @@ test('owner registration, authentication, workspace and public booking flow', as
       ...json(employee), headers: ownerHeaders,
     });
     assert.equal(created.status, 200);
-    const team = await created.json() as Array<{ id: number; name: string; branch: number }>;
+    const team = await created.json() as Array<{ id: number; name: string; branch: number; version: number }>;
     const member = team.find((item) => item.name === employee.name);
     assert.ok(member);
     staffId = member.id;
@@ -265,12 +266,229 @@ test('owner registration, authentication, workspace and public booking flow', as
       'a newly created employee must be present in the owner account after a fresh API read');
 
     const updated = await api('/api/private/team', {
-      ...json({ ...employee, id: staffId, name: 'Тестовый мастер обновлён' }),
+      ...json({ ...employee, id: staffId, version: member.version, name: 'Тестовый мастер обновлён' }),
       headers: ownerHeaders,
     });
     assert.equal(updated.status, 200);
-    const updatedTeam = await updated.json() as Array<{ id: number; name: string }>;
-    assert.ok(updatedTeam.some((item) => item.id === staffId && item.name === 'Тестовый мастер обновлён'));
+    const updatedTeam = await updated.json() as Array<{ id: number; name: string; version: number }>;
+    const updatedMember = updatedTeam.find((item) => item.id === staffId);
+    assert.ok(updatedMember && updatedMember.name === 'Тестовый мастер обновлён');
+    assert.equal(updatedMember.version, member.version + 1);
+    const staleUpdate = await api('/api/private/team', {
+      ...json({ ...employee, id: staffId, version: member.version, role: 'Устаревшая должность' }),
+      headers: ownerHeaders,
+    });
+    assert.equal(staleUpdate.status, 409, 'a stale employee version must be rejected');
+    const afterConflict = await api('/api/private/me', { headers: ownerHeaders });
+    const currentAccount = await afterConflict.json() as { team: Array<{ id: number; name: string; role: string }> };
+    assert.ok(currentAccount.team.some(item => item.id === staffId && item.name === 'Тестовый мастер обновлён' && item.role === 'Мастер'),
+      'a stale update must not overwrite the latest employee profile');
+  });
+
+  await t.test('concurrent employee edits with the same version allow exactly one update', async () => {
+    const accountResponse = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(accountResponse.status, 200);
+    const account = await accountResponse.json() as {
+      team: Array<{ id: number; name: string; role: string; days: number[]; from: number; to: number; active: boolean; branch: number; version: number }>;
+    };
+    const employee = account.team.find(item => item.id === staffId);
+    assert.ok(employee);
+    const [first, second] = await Promise.all([
+      api('/api/private/team', {
+        ...json({ ...employee, name: 'Параллельное изменение A' }),
+        headers: ownerHeaders,
+      }),
+      api('/api/private/team', {
+        ...json({ ...employee, name: 'Параллельное изменение B' }),
+        headers: ownerHeaders,
+      }),
+    ]);
+    assert.deepEqual([first.status, second.status].sort((a, b) => a - b), [200, 409],
+      'only one concurrent update using the same employee version may succeed');
+
+    const refreshed = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(refreshed.status, 200);
+    const latest = await refreshed.json() as { team: Array<{ id: number; name: string; version: number }> };
+    const saved = latest.team.find(item => item.id === staffId);
+    assert.ok(saved);
+    assert.ok(['Параллельное изменение A', 'Параллельное изменение B'].includes(saved.name));
+    assert.equal(saved.version, employee.version + 1,
+      'the employee version must advance exactly once for competing updates');
+  });
+
+  await t.test('concurrent employee move and branch archive never leave an active employee in an archived branch', async () => {
+    const accountResponse = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(accountResponse.status, 200);
+    const account = await accountResponse.json() as {
+      team: Array<{ id: number; name: string; role: string; days: number[]; from: number; to: number; active: boolean; branch: number; version: number }>;
+      branches: Array<{ id: number; name: string; address: string; active: boolean }>;
+    };
+    const employee = account.team.find(item => item.id === staffId);
+    const branch = account.branches.find(item => item.id === branchId);
+    assert.ok(employee && branch?.active);
+
+    const [move, archive] = await Promise.all([
+      api('/api/private/team', {
+        ...json({ ...employee, branch: 0, name: 'Мастер — перевод филиала' }),
+        headers: ownerHeaders,
+      }),
+      api('/api/private/branches', {
+        ...json({ ...branch, active: false }),
+        headers: ownerHeaders,
+      }),
+    ]);
+    assert.ok([200, 409].includes(move.status), 'the employee move must either succeed or be rejected by the branch state');
+    assert.ok([200, 409].includes(archive.status), 'branch archiving must either succeed after the move or be rejected while the employee remains there');
+
+    let refreshed = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(refreshed.status, 200);
+    let latest = await refreshed.json() as {
+      team: Array<{ id: number; name: string; role: string; days: number[]; from: number; to: number; active: boolean; branch: number; version: number }>;
+      branches: Array<{ id: number; name: string; address: string; active: boolean }>;
+    };
+    let currentEmployee = latest.team.find(item => item.id === staffId);
+    let currentBranch = latest.branches.find(item => item.id === branchId);
+    assert.ok(currentEmployee && currentBranch);
+    assert.ok(currentBranch.active || !currentEmployee.active || currentEmployee.branch !== branchId,
+      'an active employee must never remain assigned to an archived branch');
+
+    if (!currentBranch.active) {
+      const restoredBranch = await api('/api/private/branches', {
+        ...json({ ...currentBranch, active: true }),
+        headers: ownerHeaders,
+      });
+      assert.equal(restoredBranch.status, 200);
+    }
+    refreshed = await api('/api/private/me', { headers: ownerHeaders });
+    latest = await refreshed.json() as typeof latest;
+    currentEmployee = latest.team.find(item => item.id === staffId);
+    assert.ok(currentEmployee);
+    if (currentEmployee.branch !== branchId) {
+      const returned = await api('/api/private/team', {
+        ...json({ ...currentEmployee, branch: branchId }),
+        headers: ownerHeaders,
+      });
+      assert.equal(returned.status, 200, 'the employee fixture must be returned to its original active branch');
+    }
+  });
+
+  await t.test('employee restoration validates assigned-service branch compatibility', async () => {
+    const accountResponse = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(accountResponse.status, 200);
+    const account = await accountResponse.json() as {
+      team: Array<{ id: number; name: string; role: string; days: number[]; from: number; to: number; active: boolean; branch: number; version: number }>;
+      catalog: Array<{ id: number; name: string; price: number; minutes: number; active: boolean }>;
+    };
+    const employee = account.team.find(item => item.id === staffId);
+    const service = account.catalog.find(item => item.id === 0);
+    assert.ok(employee?.active && service?.active);
+
+    const assignment = await api('/api/private/services', {
+      ...json({ ...service, staffIds: [staffId], branchIds: [branchId] }),
+      headers: ownerHeaders,
+    });
+    assert.equal(assignment.status, 200, 'the service should be assigned to the employee and their current branch');
+
+    const archivedResponse = await api('/api/private/team', {
+      ...json({ ...employee, active: false }),
+      headers: ownerHeaders,
+    });
+    assert.equal(archivedResponse.status, 200);
+    const archivedTeam = await archivedResponse.json() as typeof account.team;
+    const archivedEmployee = archivedTeam.find(item => item.id === staffId);
+    assert.ok(archivedEmployee && !archivedEmployee.active);
+
+    const incompatibleRestore = await api('/api/private/team', {
+      ...json({ ...archivedEmployee, active: true, branch: 0 }),
+      headers: ownerHeaders,
+    });
+    assert.equal(incompatibleRestore.status, 409,
+      'restoration into a branch excluded by an explicitly assigned service must be rejected');
+    const incompatibleBody = await incompatibleRestore.text();
+    assert.match(incompatibleBody, /назначенные услуги недоступны/i);
+
+    const compatibleRestore = await api('/api/private/team', {
+      ...json({ ...archivedEmployee, active: true, branch: branchId }),
+      headers: ownerHeaders,
+    });
+    assert.equal(compatibleRestore.status, 200, 'restoration into the service-compatible branch must succeed');
+  });
+
+  await t.test('employee restoration respects the active employee tariff limit', async () => {
+    const pricingRow = sql.prepare('SELECT document FROM pricing WHERE id=1').get() as { document: string };
+    const originalPricing = JSON.parse(pricingRow.document);
+    const limitedPricing = {
+      ...originalPricing,
+      plans: originalPricing.plans.map((plan: { id: string; limit?: number | null }) =>
+        plan.id === 'professional' ? { ...plan, limit: 1 } : plan,
+      ),
+    };
+    sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(limitedPricing));
+    let temporaryStaffId = 0;
+    try {
+      const accountResponse = await api('/api/private/me', { headers: ownerHeaders });
+      assert.equal(accountResponse.status, 200);
+      const account = await accountResponse.json() as {
+        team: Array<{ id: number; name: string; role: string; days: number[]; from: number; to: number; active: boolean; branch: number; version: number }>;
+      };
+      const employee = account.team.find(item => item.id === staffId);
+      assert.ok(employee?.active);
+
+      const archivedResponse = await api('/api/private/team', {
+        ...json({ ...employee, active: false }),
+        headers: ownerHeaders,
+      });
+      assert.equal(archivedResponse.status, 200);
+      const archivedTeam = await archivedResponse.json() as typeof account.team;
+      const archivedEmployee = archivedTeam.find(item => item.id === staffId);
+      assert.ok(archivedEmployee && !archivedEmployee.active);
+
+      const created = await api('/api/private/team', {
+        ...json({
+          id: 0, name: 'Временный сотрудник для лимита', role: 'Мастер',
+          days: [0, 1, 2, 3, 4, 5, 6], from: 540, to: 1200,
+          active: true, branch: branchId,
+        }),
+        headers: ownerHeaders,
+      });
+      assert.equal(created.status, 200);
+      const createdTeam = await created.json() as typeof account.team;
+      const temporary = createdTeam.find(item => item.name === 'Временный сотрудник для лимита');
+      assert.ok(temporary);
+      temporaryStaffId = temporary.id;
+
+      const deniedRestore = await api('/api/private/team', {
+        ...json({ ...archivedEmployee, active: true }),
+        headers: ownerHeaders,
+      });
+      assert.equal(deniedRestore.status, 409, 'restoration must not exceed the current plan employee limit');
+      assert.match(await deniedRestore.text(), /лимит активных сотрудников/i);
+
+      const currentTeam = await api('/api/private/me', { headers: ownerHeaders });
+      const currentAccount = await currentTeam.json() as typeof account;
+      const temporaryCurrent = currentAccount.team.find(item => item.id === temporaryStaffId);
+      assert.ok(temporaryCurrent);
+      const archivedTemporary = await api('/api/private/team', {
+        ...json({ ...temporaryCurrent, active: false }),
+        headers: ownerHeaders,
+      });
+      assert.equal(archivedTemporary.status, 200);
+      const restored = await api('/api/private/team', {
+        ...json({ ...archivedEmployee, active: true }),
+        headers: ownerHeaders,
+      });
+      assert.equal(restored.status, 200, 'restoration should succeed after an active seat is freed');
+    } finally {
+      const currentTeam = await api('/api/private/me', { headers: ownerHeaders });
+      const currentAccount = await currentTeam.json() as { team: Array<{ id: number; name: string; role: string; days: number[]; from: number; to: number; active: boolean; branch: number; version: number }> };
+      if (temporaryStaffId) {
+        const temporary = currentAccount.team.find(item => item.id === temporaryStaffId && item.active);
+        if (temporary) await api('/api/private/team', { ...json({ ...temporary, active: false }), headers: ownerHeaders });
+      }
+      const originalEmployee = currentAccount.team.find(item => item.id === staffId && !item.active);
+      if (originalEmployee) await api('/api/private/team', { ...json({ ...originalEmployee, active: true }), headers: ownerHeaders });
+      sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(originalPricing));
+    }
   });
 
   await t.test('returns all 50 employees after creation and after archiving one', async () => {
@@ -382,6 +600,31 @@ test('owner registration, authentication, workspace and public booking flow', as
       service.people.some((person) => person.id === staffId && person.branch === branchId)));
   });
 
+  await t.test('owner API returns all 500 employees without truncation', async () => {
+    const ownerId = (sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number }).id;
+    const insert = sql.prepare('INSERT INTO members(account,profile,version) VALUES(?,?,1)');
+    const createBatch = sql.transaction(() => {
+      for (let index = 1; index <= 500; index++) {
+        insert.run(ownerId, JSON.stringify({
+          name: 'Стресс-сотрудник ' + String(index).padStart(3, '0'),
+          role: 'Мастер', days: [0, 1, 2, 3, 4, 5, 6],
+          from: 540, to: 1080, active: false, branch: 0,
+        }));
+      }
+    });
+    createBatch();
+
+    const response = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(response.status, 200);
+    const account = await response.json() as { team: Array<{ id: number; name: string; active: boolean }> };
+    const stressTeam = account.team.filter(item => item.name.startsWith('Стресс-сотрудник '));
+    assert.equal(stressTeam.length, 500, 'the owner API must return every stored employee');
+    assert.equal(stressTeam.filter(item => item.active).length, 0,
+      'archived stress fixtures must not become eligible for new bookings');
+    assert.ok(stressTeam.some(item => item.name === 'Стресс-сотрудник 001'));
+    assert.ok(stressTeam.some(item => item.name === 'Стресс-сотрудник 500'));
+  });
+
   await t.test('returns available slots and accepts a public booking exactly once', async () => {
     const date = new Date();
     date.setUTCDate(date.getUTCDate() + 14);
@@ -440,6 +683,7 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.equal(created.status, 201);
     const first = await created.json() as { id: number };
     assert.ok(first.id > 0);
+    appointmentId = first.id;
     const ownerId = (sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number }).id;
     const stored = sql.prepare('SELECT account,details FROM appointments WHERE id=?').get(first.id) as { account: number; details: string };
     assert.equal(stored.account, ownerId);
@@ -480,6 +724,7 @@ test('owner registration, authentication, workspace and public booking flow', as
     assert.ok(analytics.sources.some(source =>
       source.sourceType === 'staff' && source.sourceId === staffId && source.bookings === 1));
   });
+
 
   await t.test('owner cannot edit or cancel another organization appointment by forged ID', async () => {
     const ownerA = sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number };
@@ -529,6 +774,47 @@ test('owner registration, authentication, workspace and public booking flow', as
     });
     assert.equal(response.status, 409);
   });
+
+  await t.test('archiving an employee preserves historical appointments in the owner calendar API', async () => {
+    const stored = sql.prepare('SELECT details FROM appointments WHERE id=? AND account=(SELECT id FROM owners WHERE email=?)')
+      .get(appointmentId, email) as { details: string };
+    const details = JSON.parse(stored.details) as { day: string; staff: number; name: string };
+    assert.equal(details.staff, staffId);
+    const past = new Date();
+    past.setUTCDate(past.getUTCDate() - 2);
+    details.day = past.toISOString().slice(0, 10);
+    sql.prepare('UPDATE appointments SET details=? WHERE id=?')
+      .run(JSON.stringify(details), appointmentId);
+
+    const accountResponse = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(accountResponse.status, 200);
+    const account = await accountResponse.json() as { team: Array<{ id: number; active: boolean; version: number }> };
+    const employee = account.team.find(item => item.id === staffId);
+    assert.ok(employee && employee.active);
+
+    const archived = await api('/api/private/team', {
+      ...json({ ...employee, active: false }),
+      headers: ownerHeaders,
+    });
+    assert.equal(archived.status, 200);
+    const archivedTeam = await archived.json() as Array<{ id: number; name: string; role: string; days: number[]; from: number; to: number; active: boolean; branch: number; version: number }>;
+    assert.ok(archivedTeam.some(item => item.id === staffId && !item.active));
+
+    const calendar = await api('/api/private/calendar', { headers: ownerHeaders });
+    assert.equal(calendar.status, 200);
+    const result = await calendar.json() as { rows: Array<{ staff: number; name: string; day: string }> };
+    assert.ok(result.rows.some(item => item.staff === staffId && item.name === details.name && item.day === details.day),
+      'archiving an employee must not remove historical appointments from the calendar API');
+
+    const archivedEmployee = archivedTeam.find(item => item.id === staffId);
+    assert.ok(archivedEmployee);
+    const restored = await api('/api/private/team', {
+      ...json({ ...archivedEmployee, active: true }),
+      headers: ownerHeaders,
+    });
+    assert.equal(restored.status, 200, 'the fixture employee is restored for subsequent password-reset tests');
+  });
+
 
   await t.test('logs out the owner and revokes the private session', async () => {
     const logout = await api('/api/private/logout', {
