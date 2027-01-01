@@ -89,19 +89,23 @@ function Calendar({a,manage,home,create}:{create?:number,a:Account|null,manage:(
  const [branch,selectBranch]=state(-1)
  const team=a?.team.filter(e=>e.active)||[]
  const active=team.filter(e=>branch===-1||(e.branch??0)===branch)
- const ids=a?active.map(e=>e.id):range(4)
- const names=a?[] as string[]:demoNames,roles=a?shops.map(()=>[] as string[]):demoRoles,businesses=[...shops]
- if(a){businesses[a.biz]=a.company;for(const e of active){names[e.id]=e.name;roles[a.biz][e.id]=e.role}}
- const avatar=(i:number)=>{if(!a)return demoAvatar(i);const person=a.team.find(e=>e.id===i);return person?.avatar?<img className="initial staffAvatar" src={person.avatar} alt={'Аватар '+person.name}/>:<span className={'initial c'+i%4}>{initials(names[i]||'')}</span>}
- const work=(i:number,d:string,t:number,len:number)=>!a||working(active.find(e=>e.id===i),d,t,len)
- const [day,D]=state(today),[month,M]=state(today().slice(0,7)+'-01'),[biz,B]=state(a?.biz??0),[shown,F]=state(ids),[list,L]=state(()=>matchMedia('(max-width:760px)').matches),[dialog,A]=state(''),[v,V]=state<Visit>(empty),[error,E]=state(''),[busy,P]=state(false),[clock,T]=state(minute),[mobile]=state(()=>matchMedia('(max-width:760px)').matches)
- const previousIds=useRef(ids)
- useEffect(()=>{const previous=previousIds.current,allPreviouslyVisible=previous.length>0&&previous.every(id=>shown.includes(id)),valid=shown.filter(id=>ids.includes(id)),next=allPreviouslyVisible?ids:valid.length?valid:ids;if(next.length!==shown.length||next.some((id,index)=>id!==shown[index]))F(next);previousIds.current=ids},[ids.join(','),shown])
+ const initialIds=a?active.map(e=>e.id):range(4)
+ const [day,D]=state(today),[month,M]=state(today().slice(0,7)+'-01'),[biz,B]=state(a?.biz??0),[shown,F]=state(initialIds),[list,L]=state(()=>matchMedia('(max-width:760px)').matches),[dialog,A]=state(''),[v,V]=state<Visit>(empty),[error,E]=state(''),[busy,P]=state(false),[clock,T]=state(minute),[mobile]=state(()=>matchMedia('(max-width:760px)').matches)
  const {data:bundle,isError,refetch,isPending}=useQuery<{rows:Visit[],items:Service[]}>({queryKey:a?['private',a.email]:['demo',biz],queryFn:async()=>a?request('private/calendar',a.token):{rows:await request('visits'),items:initialCatalog(biz)},refetchOnMount:'always',refetchOnWindowFocus:'always',refetchInterval:10000})
  const data=bundle?.rows||[],items=bundle?.items||a?.catalog||initialCatalog(biz)
+ // Archived employees remain visible only on dates with existing appointments; they never become eligible for new bookings.
+ const historical=a?a.team.filter(e=>!e.active&&data.some(r=>r.staff===e.id&&r.biz===biz&&r.day===day&&(branch<0||(r.branch??0)===branch))):[]
+ const calendarPeople=[...active,...historical]
+ const ids=a?calendarPeople.map(e=>e.id):initialIds
+ const names=a?[] as string[]:demoNames,roles=a?shops.map(()=>[] as string[]):demoRoles,businesses=[...shops]
+ if(a){businesses[a.biz]=a.company;for(const e of calendarPeople){names[e.id]=e.name;roles[a.biz][e.id]=e.role}}
+ const avatar=(i:number)=>{if(!a)return demoAvatar(i);const person=a.team.find(e=>e.id===i);return person?.avatar?<img className="initial staffAvatar" src={person.avatar} alt={'Аватар '+person.name}/>:<span className={'initial c'+i%4}>{initials(names[i]||'')}</span>}
+ const work=(i:number,d:string,t:number,len:number)=>!a||working(active.find(e=>e.id===i),d,t,len)
+ const previousIds=useRef(ids)
+ useEffect(()=>{const previous=previousIds.current,allPreviouslyVisible=previous.length>0&&previous.every(id=>shown.includes(id)),valid=shown.filter(id=>ids.includes(id)),next=allPreviouslyVisible?ids:valid.length?valid:ids;if(next.length!==shown.length||next.some((id,index)=>id!==shown[index]))F(next);previousIds.current=ids},[ids.join(','),shown])
  const [fixed,lock]=state<number|null>(null)
- const assigned=(service:Service,id:number)=>canServe(service,id,active.find(e=>e.id===id)?.branch??0)
- const eligible=(service:Service)=>ids.filter(id=>assigned(service,id))
+ const assigned=(service:Service,id:number)=>active.some(e=>e.id===id)&&canServe(service,id,active.find(e=>e.id===id)?.branch??0)
+ const eligible=(service:Service)=>active.map(e=>e.id).filter(id=>assigned(service,id))
  const original=(s:Service)=>data.some(r=>r.id===v.id&&r.service===s.id)
  const choices=items.filter(s=>original(s)||s.active&&(fixed===null?eligible(s).length>0:assigned(s,fixed)))
  const specialists=items[v.service]?eligible(items[v.service]).filter(i=>fixed===null||fixed===i):[]
@@ -123,7 +127,7 @@ function Calendar({a,manage,home,create}:{create?:number,a:Account|null,manage:(
  const slots=choices.some(s=>s.id===v.service)&&specialists.includes(v.staff)?times.filter(t=>free(v,t)):[]
  useEffect(()=>{if(create) open('Новая запись')},[create])
  function open(mode:string,staff=shown[0],start=-1){
- if(!ids.length){manage();return}
+ if(!active.length){manage();return}
  const pinned=a&&start>=0?staff:null
  lock(pinned)
  const options=items.filter(s=>s.active&&(pinned===null?eligible(s).length>0:assigned(s,pinned)))
