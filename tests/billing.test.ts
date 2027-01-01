@@ -11,7 +11,7 @@ process.env.NODE_ENV='test'
 const {sql}=await import('../server/storage')
 sql.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY,email TEXT,owner TEXT,company TEXT,biz INTEGER,salt TEXT,pass BLOB); CREATE TABLE platform_admin(id INTEGER PRIMARY KEY,email TEXT,salt TEXT,pass BLOB)')
 const {assign}=await import('../server/plans')
-const {ensureWallet,billingSummary,ledger,processDueSubscriptions,credit,changeOwnerPlan,billingRoutes}=await import('../server/billing')
+const {ensureWallet,billingSummary,ledger,processDueSubscriptions,credit,changeOwnerPlan,billingRoutes,prorationEvents}=await import('../server/billing')
 const now=Date.UTC(2026,0,31,12)
 sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(1,?,?,?,0)').run('billing@example.test','Владелец','Тестовая организация')
 const pricing=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
@@ -495,6 +495,12 @@ test('upgrade compares the frozen 990-ruble period with the current 1990-ruble t
  assert.equal((result as any).chargedKop,50000)
  assert.equal(billingSummary(account,changeAt).balanceKop,50000)
  assert.equal(billingSummary(account,changeAt).periodPlanPriceKop,199000)
+ const event=prorationEvents(account)[0] as any
+ assert.equal(event.currentPriceKop,99000)
+ assert.equal(event.targetPriceKop,199000)
+ assert.equal(event.chargedKop,50000)
+ assert.equal(event.creditedKop,0)
+ assert.equal(event.priceSource,'renewal')
 })
 
 test('downgrade after catalogue price increase credits against the frozen Professional price',()=>{
