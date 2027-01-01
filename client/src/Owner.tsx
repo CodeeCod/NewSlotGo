@@ -77,7 +77,8 @@ function LegalDetailsSettings({token}:{token:string}){
 
 const week=['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
 const hours=Array.from({length:23},(_,i)=>540+i*30)
-const scheduleOf=(employee:Employee):WeeklyShift[]=>weeklyShifts(employee)\nconst blank:Employee={id:0,name:'',role:'',from:540,to:1080,days:[0,1,2,3,4],schedule:[0,1,2,3,4].map(day=>({day,from:540,to:1080})),active:true}
+const scheduleOf=(employee:Employee):WeeklyShift[]=>weeklyShifts(employee)
+const blank:Employee={id:0,name:'',role:'',from:540,to:1080,days:[0,1,2,3,4],schedule:[0,1,2,3,4].map(day=>({day,from:540,to:1080})),active:true}
 export function initials(name:string){return name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase()}
 import {Brand,site} from './Site'
 const brand=<Brand/>
