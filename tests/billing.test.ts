@@ -616,3 +616,21 @@ test('a stale target-price quote is rejected without changing wallet or subscrip
  assert.equal((sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}).plan,'start')
  assert.equal(prorationEvents(account).length,0)
 })
+
+
+test('a stale displayed proration amount is rejected even when catalogue prices are unchanged',()=>{
+ const account=91,start=Date.UTC(2027,0,1),changeAt=Date.UTC(2027,0,16),end=Date.UTC(2027,0,31)
+ const config=JSON.parse((sql.prepare('SELECT document FROM pricing WHERE id=1').get() as {document:string}).document)
+ const base=config.plans.find((p:any)=>p.id==='paid')||config.plans[0]
+ config.plans=[{...base,id:'start',name:'Старт',price:0,status:'active'},{...base,id:'paid',name:'Бизнес',price:990,status:'active'}]
+ sql.prepare('UPDATE pricing SET document=? WHERE id=1').run(JSON.stringify(config))
+ sql.prepare('INSERT INTO owners(id,email,owner,company,biz) VALUES(?,?,?,?,0)').run(account,'stale-amount@billing.test','Владелец','Устаревшая сумма')
+ assign(account,'start');ensureWallet(account,start)
+ sql.prepare('UPDATE billing_wallets SET balance_kop=100000,next_charge_at=?,period_started_at=? WHERE account=?').run(end,start,account)
+ const result=changeOwnerPlan(account,'paid',changeAt,{currentPriceKop:0,targetPriceKop:99000,prorationKop:49499})
+ assert.equal(result.ok,false)
+ assert.equal((result as any).reason,'quote_changed')
+ assert.equal((result as any).prorationKop,49500)
+ assert.equal(billingSummary(account,changeAt).balanceKop,100000)
+ assert.equal((sql.prepare('SELECT plan FROM subscriptions WHERE account=?').get(account) as {plan:string}).plan,'start')
+})
