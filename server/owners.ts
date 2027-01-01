@@ -73,9 +73,9 @@ CREATE TABLE IF NOT EXISTS qr_analytics_events(id INTEGER PRIMARY KEY AUTOINCREM
 CREATE UNIQUE INDEX IF NOT EXISTS qr_analytics_session_event_unique ON qr_analytics_events(account,event_type,session_hash,source_type,source_id) WHERE session_hash<>'';
 CREATE UNIQUE INDEX IF NOT EXISTS qr_analytics_booking_unique ON qr_analytics_events(account,appointment_id) WHERE appointment_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS qr_analytics_period_idx ON qr_analytics_events(account,occurred);
+CREATE TABLE IF NOT EXISTS qr_booking_attribution(account INTEGER NOT NULL,appointment_id INTEGER NOT NULL,source_type TEXT NOT NULL,source_id INTEGER NOT NULL DEFAULT 0,branch INTEGER,staff INTEGER,created INTEGER NOT NULL,PRIMARY KEY(account,appointment_id));`)
 const memberColumns=sql.prepare('PRAGMA table_info(members)').all() as {name:string}[]
 if(!memberColumns.some(column=>column.name==='version'))sql.exec('ALTER TABLE members ADD COLUMN version INTEGER NOT NULL DEFAULT 1')
-CREATE TABLE IF NOT EXISTS qr_booking_attribution(account INTEGER NOT NULL,appointment_id INTEGER NOT NULL,source_type TEXT NOT NULL,source_id INTEGER NOT NULL DEFAULT 0,branch INTEGER,staff INTEGER,created INTEGER NOT NULL,PRIMARY KEY(account,appointment_id));`)
 for(const row of sql.prepare('SELECT id,details FROM appointments').all() as {id:number,details:string}[]){
  try{const details=JSON.parse(row.details) as {phone?:string};const normalized=details.phone?normalizePhone(details.phone):null;if(normalized&&normalized!==details.phone)sql.prepare('UPDATE appointments SET details=? WHERE id=?').run(JSON.stringify({...details,phone:normalized}),row.id)}catch{}
 }
