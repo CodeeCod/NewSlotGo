@@ -18,6 +18,7 @@ test('GreenSMS financial analytics aggregates all services, time buckets and pro
     const db = storage.sql
     // Keep the 24-hour sample window inside one calendar month, including on Jan 1.
     const reportDate = new Date()
+    reportDate.setUTCMonth(reportDate.getUTCMonth() - 1)
     reportDate.setUTCDate(15)
     reportDate.setUTCHours(12, 0, 0, 0)
     const now = reportDate.getTime()
