@@ -410,7 +410,7 @@ test('a pending billing response from a logged-out organization cannot affect th
     while (!firstBillingStarted && Date.now() < deadline) await current.waitForTimeout(25);
     assert.equal(firstBillingStarted, true, 'the first organization billing request should be pending');
 
-    await current.getByRole('button', { name: 'Профиль владельца' }).click();
+    await current.locator('button[title="Профиль владельца"]').click();
     await current.getByRole('button', { name: 'Выйти' }).click();
     await current.getByRole('heading', { name: /онлайн-запись/i }).waitFor();
 
