@@ -267,6 +267,9 @@ test('owner balance refreshes when the browser window regains focus', async () =
     await current.evaluate(() => window.dispatchEvent(new Event('focus')));
     await balance.getByText('250 ₽').waitFor({ timeout: 5000 });
     await current.getByText('Сотрудник после billing', { exact: true }).waitFor();
+    const persistedAccount = await current.evaluate(() => JSON.parse(localStorage.getItem('slotgo_account') || 'null'));
+    assert.equal(persistedAccount.team.length, 1, 'billing refresh must preserve the employee in localStorage');
+    assert.equal(persistedAccount.team[0].name, 'Сотрудник после billing');
     assert.ok(billingRequests >= 2, 'owner billing endpoint should be requested again after focus');
     assert.deepEqual(billingFailures, [], 'owner billing endpoint must not return an authorization or server error');
     // The owner workspace can probe optional protected modules that are intentionally
