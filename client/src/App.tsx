@@ -25,6 +25,8 @@ export default function App(){
  const [showServices,tab]=state(false),[authPending,authWait]=state(yandexRole==='owner'&&!!yandexToken),[a,set]=state<Account|null>(()=>{try{if(yandexRole==='owner'&&yandexToken){window.history.replaceState({},'',window.location.pathname+window.location.search);return {token:yandexToken} as Account}const saved=localStorage.getItem('slotgo_account'),token=localStorage.getItem('slotgo_token');return saved&&token?{...JSON.parse(saved),token}:null}catch{return null}}),[owner,O]=state(!!recovery||yandexRole==='register'||yandexRole==='staff'||yandexRole==='delete'||isImpersonating||!!localStorage.getItem('slotgo_staff_token'))
  const [demo,preview]=state(false)
  const accountRevision=useRef(0)
+ const accountRef=useRef<Account|null>(a)
+ accountRef.current=a
  useEffect(()=>{
   if(!a?.token)return
   let active=true
@@ -36,7 +38,9 @@ export default function App(){
   })
   return ()=>{active=false}
  },[])
- function update(u:Account|null){
+ function update(value:Account|null|((current:Account|null)=>Account|null)){
+   const u=typeof value==='function'?value(accountRef.current):value
+   accountRef.current=u
    accountRevision.current+=1
    try{
     if(u){localStorage.setItem('slotgo_token',u.token);localStorage.setItem('slotgo_account',JSON.stringify(u))}
