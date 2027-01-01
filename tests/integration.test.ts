@@ -494,6 +494,38 @@ test('owner registration, authentication, workspace and public booking flow', as
       source.sourceType === 'staff' && source.sourceId === staffId && source.bookings === 1));
   });
 
+  await t.test('archiving an employee preserves historical appointments in the owner calendar API', async () => {
+    const stored = sql.prepare('SELECT details FROM appointments WHERE id=? AND account=(SELECT id FROM owners WHERE email=?)')
+      .get(appointmentId, email) as { details: string };
+    const details = JSON.parse(stored.details) as { day: string; staff: number; name: string };
+    assert.equal(details.staff, staffId);
+    const past = new Date();
+    past.setUTCDate(past.getUTCDate() - 2);
+    details.day = past.toISOString().slice(0, 10);
+    sql.prepare('UPDATE appointments SET details=? WHERE id=?')
+      .run(JSON.stringify(details), appointmentId);
+
+    const accountResponse = await api('/api/private/me', { headers: ownerHeaders });
+    assert.equal(accountResponse.status, 200);
+    const account = await accountResponse.json() as { team: Array<{ id: number; active: boolean; version: number }> };
+    const employee = account.team.find(item => item.id === staffId);
+    assert.ok(employee && employee.active);
+
+    const archived = await api('/api/private/team', {
+      ...json({ ...employee, active: false }),
+      headers: ownerHeaders,
+    });
+    assert.equal(archived.status, 200);
+    const archivedTeam = await archived.json() as Array<{ id: number; active: boolean }>;
+    assert.ok(archivedTeam.some(item => item.id === staffId && !item.active));
+
+    const calendar = await api('/api/private/calendar', { headers: ownerHeaders });
+    assert.equal(calendar.status, 200);
+    const result = await calendar.json() as { rows: Array<{ staff: number; name: string; day: string }> };
+    assert.ok(result.rows.some(item => item.staff === staffId && item.name === details.name && item.day === details.day),
+      'archiving an employee must not remove historical appointments from the calendar API');
+  });
+
   await t.test('owner cannot edit or cancel another organization appointment by forged ID', async () => {
     const ownerA = sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as { id: number };
     const ownerB = sql.prepare(
