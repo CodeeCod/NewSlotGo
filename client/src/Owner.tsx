@@ -91,15 +91,15 @@ export function Owner({account:a,set,patch=()=>{},back,page:extra="team",embedde
  const [greenSmsEnabled,setGreenSmsEnabled]=useState<boolean|null>(null)
  const [staff,portal]=useState(new URLSearchParams(window.location.search).get('recover')==='staff'||new URLSearchParams(window.location.hash.slice(1)).get('yandex')==='staff'||!!localStorage.getItem('slotgo_staff_token'))
  const [planDialog,setPlanDialog]=useState(false)
- const planChangeLock=useRef(false),directoryRequest=useRef(0),ownerTokenRef=useRef(a?.token);ownerTokenRef.current=a?.token
+ const planChangeLock=useRef<string|null>(null),directoryRequest=useRef(0),ownerTokenRef=useRef(a?.token);ownerTokenRef.current=a?.token
  const [staffAccess,setStaffAccess]=useState<{email:string,ready:boolean,until:number}|null>(null)
  const [billingLedger,setBillingLedger]=useState<any[]>([]),[billingLedgerState,setBillingLedgerState]=useState<'idle'|'loading'|'ready'|'error'>('idle'),[billingRefresh,setBillingRefresh]=useState(0),[accessEmail,setAccessEmail]=useState(''),[staffPassword,setStaffPassword]=useState(''),[employeeConflict,setEmployeeConflict]=useState(false),[inviteCode,setInviteCode]=useState(''),[inviteCopied,setInviteCopied]=useState(false),[inviteMailSent,setInviteMailSent]=useState<boolean|null>(null)
  const [reg,R]=useState(site.registration&&!login),[error,E]=useState(''),[pendingVerification,setPendingVerification]=useState(''),[busy,P]=useState(false),[passwordNotice,passNotice]=useState(''),[draft,D]=useState<Employee|null>(null),[archive,H]=useState(false),[search,S]=useState(''),[confirm,C]=useState(false),[deleteDialog,setDeleteDialog]=useState(yandexDeleteProof.length>0),[recover,Rcv]=useState(new URLSearchParams(window.location.search).get('recover')==='owner')
  async function run(fn:()=>Promise<void>,isCurrent:()=>boolean=()=>true){if(!isCurrent())return;E('');P(true);try{await fn()}catch(e:any){if(isCurrent())E(e.status?e.message:'Проверьте подключение и повторите попытку.')}finally{if(isCurrent())P(false)}}
  async function changeOwnerPlan(planId:string){
-  if(planChangeLock.current)return
   const ownerToken=a!.token
-  planChangeLock.current=true;E('');P(true)
+  if(planChangeLock.current===ownerToken)return
+  planChangeLock.current=ownerToken;E('');P(true)
   try{
    const result=await request('private/plan',ownerToken,{plan:planId})
    if(ownerTokenRef.current!==ownerToken)return
@@ -108,11 +108,11 @@ export function Owner({account:a,set,patch=()=>{},back,page:extra="team",embedde
   }catch(e:any){
    if(ownerTokenRef.current===ownerToken){try{const fresh=await request('private/me',ownerToken);patch(current=>current.token===ownerToken?({...current,...fresh,token:ownerToken}):current)}catch{}}
    if(ownerTokenRef.current===ownerToken)E(e.status?e.message:'Не удалось изменить тариф. Проверьте подключение и повторите попытку.')
-  }finally{if(ownerTokenRef.current===ownerToken)P(false);planChangeLock.current=false}
+  }finally{if(ownerTokenRef.current===ownerToken)P(false);if(planChangeLock.current===ownerToken)planChangeLock.current=null}
  }
  const warn=error&&<p role="alert">{error}</p>
  useEffect(()=>{let active=true;if(!a?.token){setGreenSmsEnabled(null);return}setGreenSmsEnabled(null);request('private/greensms',a.token).then(value=>{if(active)setGreenSmsEnabled(value.moduleEnabled!==false)}).catch(()=>{if(active)setGreenSmsEnabled(false)});return()=>{active=false}},[a?.token])
- useEffect(()=>{directoryRequest.current++;D(null);P(false);E('');setStaffAccess(null);setAccessEmail('');setStaffPassword('');setInviteCode('');setInviteCopied(false);setInviteMailSent(null);setEmployeeConflict(false)},[a?.token])
+ useEffect(()=>{directoryRequest.current++;D(null);P(false);E('');setStaffAccess(null);setAccessEmail('');setStaffPassword('');setInviteCode('');setInviteCopied(false);setInviteMailSent(null);setEmployeeConflict(false);setPlanDialog(false);setDeleteDialog(false);passNotice('');if(planChangeLock.current!==a?.token)planChangeLock.current=null},[a?.token])
  useEffect(()=>{if(!a?.token){setBillingLedger([]);setBillingLedgerState('idle');return}let active=true,requestRevision=0;const refresh=()=>{if(document.visibilityState==='hidden')return;const revision=++requestRevision;request('private/billing',a.token).then(value=>{if(!active||revision!==requestRevision)return;if(value.wallet)patch({billing:value.wallet});setBillingLedger(Array.isArray(value.ledger)?value.ledger:[]);setBillingLedgerState('ready')}).catch(()=>{if(active&&revision===requestRevision)setBillingLedgerState('error')})};setBillingLedgerState('loading');refresh();const timer=window.setInterval(refresh,15000);window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);return()=>{active=false;requestRevision++;window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)}},[a?.token,billingRefresh])
  if(!a&&staff)return <StaffPortal back={()=>portal(false)}/>
  if(!a)return <div className="owner auth">{!embedded&&<header>{brand}<button onClick={back}><ArrowLeft/>{login?'На главную':'Календарь'}</button></header>}
