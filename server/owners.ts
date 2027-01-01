@@ -737,7 +737,8 @@ app.post('/api/private/password',async(req,res)=>{
   const previous=team(id).find(e=>e.id===p.data.id)
   const branch=req.body.branch??previous?.branch??0
   if(!branches(id).some(b=>b.id===branch&&(!p.data.active||b.active)))return {status:400 as const,message:'Выберите действующий филиал.'}
-  const schedule=p.data.schedule\n  const u=schedule?{...p.data,days:schedule.map(s=>s.day),from:Math.min(...schedule.map(s=>s.from)),to:Math.max(...schedule.map(s=>s.to)),branch}:{...p.data,branch}
+  const schedule=p.data.schedule
+  const u=schedule?{...p.data,days:schedule.map(s=>s.day),from:Math.min(...schedule.map(s=>s.from)),to:Math.max(...schedule.map(s=>s.to)),branch}:{...p.data,branch}
   if(!hasOption(id,'branches')&&branch!==0&&branch!==previous?.branch)return {status:403 as const,message:'Несколько филиалов не входят в тариф.'}
   const {limit}=assignedPlan(id)
   if(limit&&u.active){
