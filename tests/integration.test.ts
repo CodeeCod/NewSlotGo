@@ -591,7 +591,7 @@ test('owner registration, authentication, workspace and public booking flow', as
       headers: ownerHeaders,
     });
     assert.equal(archived.status, 200);
-    const archivedTeam = await archived.json() as Array<{ id: number; active: boolean }>;
+    const archivedTeam = await archived.json() as Array<{ id: number; name: string; role: string; days: number[]; from: number; to: number; active: boolean; branch: number; version: number }>;
     assert.ok(archivedTeam.some(item => item.id === staffId && !item.active));
 
     const calendar = await api('/api/private/calendar', { headers: ownerHeaders });
