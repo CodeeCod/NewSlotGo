@@ -111,12 +111,15 @@ test('MAX adapter queues a shared reminder occurrence for linked recipients', as
     const bot=bots.saveBot('organization',7,'org-token','Org bot')
     const delivery=createMaxDelivery(db)
     db.exec('CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER,details TEXT)')
-    const visit={id:99,phone:'+79990000000',staff:2,service:0,day:'2099-01-02',start:600}
+    const visit={id:99,phone:'+79990000000',staff:2,service:0,day:'2027-01-02',start:600}
     db.prepare('INSERT INTO appointments(id,account,details) VALUES(?,?,?)').run(99,7,JSON.stringify(visit))
     db.prepare("INSERT INTO max_user_links(bot_id,account,role,ref,user_id,chat_id,consent_at,created_at,updated_at) VALUES(?,7,'owner','owner','55','55',1,1,1)").run(bot.id)
     assert.equal((db.prepare('SELECT enabled FROM max_module_settings WHERE id=1').get() as any).enabled,1)
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_user_links WHERE account=7 AND role='owner' AND ref='owner'").get() as any).n,1)
-    const target=Date.UTC(2099,0,2,7,0)
+    const {moscowAppointmentTimestamp}=await import('../server/appointments/reminders')
+    const target=Date.UTC(2027,0,2,7,0)
+    assert.equal(moscowAppointmentTimestamp(visit.day,visit.start),target)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_notification_settings WHERE account=7 AND role='owner' AND enabled=0").get() as any).n,0)
     Date.now=()=>target-22*60*60_000
     assert.equal(delivery.queueReminder(7,visit,'reminder24h'),1)
     const queued=db.prepare("SELECT event FROM max_notification_outbox WHERE account=7").all() as {event:string}[]
