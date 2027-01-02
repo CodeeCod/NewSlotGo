@@ -36,11 +36,36 @@
 .osTabs button[aria-current]{border-color:#5948e9;color:#523bce}
 .osSheet{margin:auto;border:none;border-radius:18px;width:min(380px,94vw);padding:16px;max-height:88dvh}
 .osSheet::backdrop{background:#16193566}
-.osOverview{margin:5% auto;width:min(90%,860px)}
-.osOverview h1,.osOverview h2{margin:12px 0 22px;overflow-wrap:anywhere}
-.osOverview h2{margin-top:36px}
-.osOverview>div{display:grid;grid-template-columns:60px 1fr 1fr;gap:14px;padding:16px;background:white;border-bottom:1px solid #e4e6ef;overflow-wrap:anywhere}
-.osOverview .primary{margin-top:24px}
+ .osSectionTitle{padding:16px 4% 12px;font-size:13px;font-weight:650;color:#626981;background:white;overflow-wrap:anywhere;border-bottom:1px solid #e4e6ef}
+.osSectionTitle:has(+.osTabs){border-bottom:0;padding-bottom:0}
+.osOverview{padding:26px 4% 40px;max-width:1450px;margin:auto;overflow-wrap:anywhere}
+.osOverviewHeading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+.osOverviewHeading h1{font-size:30px;margin:6px 0;letter-spacing:-.03em}
+.osOverviewHeading p,.osOverviewHeading small,.osOverviewCard p,.osOverviewCard small,.osStat small{color:#697189;margin:0}
+.osPlanName{background:#eeecff;color:#5948e9;padding:7px 12px;border-radius:8px;font-size:13px}
+.osStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:14px;margin-bottom:18px}
+.osShell .osStat{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto auto auto;gap:6px;text-align:left;background:#fff;border:1px solid #e4e6ef;border-radius:13px;padding:17px;color:#20233b;min-width:0}
+.osStat svg{width:20px;height:20px;grid-column:2;grid-row:1;color:#5948e9}
+.osStat span{grid-row:1;grid-column:1;font-size:13px;color:#626981}
+.osStat strong{font-size:30px;grid-column:1/-1;line-height:1.2}
+.osStat small{grid-column:1/-1;display:block;font-size:12px}
+.osOverviewGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.osOverviewCard{min-width:0;background:#fff;border:1px solid #e4e6ef;border-radius:13px;padding:20px}
+.osOverviewCard h2{font-size:17px;margin:0 0 15px}
+.osOverviewCard ul{list-style:none;padding:0;margin:12px 0}
+.osAppointments li{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid #e4e6ef}
+.osAppointments li>b{min-width:41px}
+.osAppointments small,.osChecklist small,.osNextSteps small{display:block;font-size:12px;margin:3px 0}
+.osOverviewCard progress{width:100%;height:8px;margin:12px 0;accent-color:#5948e9}
+.osOverviewCard .osChecklist button,.osNextSteps button{display:flex;align-items:center;text-align:left;gap:10px;width:100%;padding:10px 0;border-bottom:1px solid #e4e6ef;background:none;color:#20233b;border-radius:0}
+.osChecklist button span,.osNextSteps button span{flex:1;min-width:0}
+.osChecklist button svg,.osNextSteps button svg,.osTextAction svg,.osAttention svg{width:18px;height:18px;flex:none;color:#5948e9}
+.osChecklist button .osDone{color:#16825b}
+.osOverviewCard .osTextAction{display:inline-flex;align-items:center;gap:6px;color:#5948e9;background:none;padding:5px 0;font-weight:650}
+.osAttention{display:flex;align-items:center;flex-wrap:wrap;gap:10px;background:#fff3dc;color:#87500e;padding:12px 16px;border-radius:10px;margin-bottom:16px}
+.osAttention button{display:inline-flex;align-items:center;gap:6px;color:#87500e;background:none;font-weight:650}
+.osShell .osStat:hover{border-color:#5948e9}
+@media(max-width:680px){.osOverviewGrid{grid-template-columns:1fr}.osOverview{padding:18px 4% 26px}.osOverviewCard{padding:16px}.osOverviewHeading h1{font-size:25px}}
 @media(max-width:1020px){
  .osShell,.osShell.osCompact{display:block;--bar:calc(68px + env(safe-area-inset-bottom));padding-bottom:var(--bar)}
  .osRail{display:none}
@@ -52,3 +77,9 @@
  .osTabs button{font-size:13px}
  .osSheet button,.osSheet a{min-height:46px}
 }
+
+/* The calendar shares the viewport with the workspace tabs, rather than adding a second viewport. */
+.osBody:has(>main){display:flex;flex-direction:column;height:100dvh;min-height:0}
+.osBody:has(>main)>.osSectionTitle,.osBody:has(>main)>.osTabs{flex:none}
+.osBody:has(>main)>main{flex:1;height:auto;min-height:0}
+@media(max-width:1020px){.osBody:has(>main){height:calc(100dvh - var(--bar))}}

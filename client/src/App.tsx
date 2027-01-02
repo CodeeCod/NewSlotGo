@@ -76,12 +76,12 @@ export default function App(){
  return <QueryClientProvider client={queryClient}><>
  {isImpersonating&&<div className="impersonationBanner" role="status"><div><strong>Режим имперсонации</strong><span>{a?<>Вы работаете от имени владельца {a.owner} · {a.company}</>:'Сессия владельца завершена. Вернитесь в панель суперадминистратора.'}</span></div><button onClick={stopImpersonation}>Вернуться в Суперадминистратор</button></div>}
  {authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div> :a?.plan&&!localStorage.getItem('slotgo_staff_token')?
- <OwnerShell a={a} initial={yandexRole==='delete'?'settings':ownerOnly?'team':'calendar'} logout={async()=>{
+ <OwnerShell a={a} initial={yandexRole==='delete'?'settings':'overview'} logout={async()=>{
    try{await request('private/logout',a.token,{});if(accountRef.current?.token===a.token){history.replaceState(null,'',location.pathname);update(null)}}
    catch{if(accountRef.current?.token===a.token)window.alert('Не удалось выйти. Повторите попытку.')}
  }}>
-  {(page,go,create)=>page==='calendar'?<Calendar a={a} create={create} manage={services=>go(services?'services':'team')} home={()=>go('overview')}/>:
-    <Owner page={page} showServices={false} account={a} set={update} patch={patchAccount} back={()=>go('calendar')}/>}
+  {(page,go,create,overview)=>page==='calendar'?<Calendar a={a} create={create} manage={services=>go(services?'services':'team')} home={()=>go('overview')}/>:
+    <Owner page={page} overview={overview} showServices={false} account={a} set={update} patch={patchAccount} back={()=>go('calendar')}/>}
  </OwnerShell>:ownerOnly?<Owner showServices={showServices} account={a} set={update} patch={patchAccount} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}
  </></QueryClientProvider>
 }

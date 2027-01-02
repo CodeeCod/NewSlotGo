@@ -1,64 +1,34 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react'
-import {LayoutDashboard, CalendarDays, Contact, ChartColumn, Store, Link2, Megaphone,
+import {LayoutDashboard, CalendarDays, Contact, ChartColumn, Store,
   Bell, Wallet, Settings, PanelLeftClose, PanelLeftOpen, Plus, Ellipsis, X, LogOut,
   CircleHelp, UserRound, type LucideIcon} from 'lucide-react'
-import {useQuery} from '@tanstack/react-query'
 import type {Account} from '@shared/team'
-import type {Visit} from '@shared/schema'
-import {today,time,minute,profiles} from '@shared/model'
+import {profiles} from '@shared/model'
 import {Brand} from './Site'
-import {request} from './Owner'
+import {OwnerOverview} from './OwnerOverview'
+import {ownerNavigation,resolveOwnerPage,type OwnerGroup,type OwnerGroupId,type OwnerPage} from './owner-navigation'
 import './owner-shell.css'
 
-type Item={label:string,icon:LucideIcon,tabs:[string,string][]}
-export function ownerMenu(a:Account){
-  const has=(option:string)=>a.plan.options.includes(option)
-  const groups:Record<string,Item[]>={'Работа':[], 'Управление':[], 'Система':[]}
-  const work=groups['Работа'], business=groups['Управление'], system=groups['Система']
-  function add(group:Item[],key:string,label:string,icon:LucideIcon){
-    const item:Item={label,icon,tabs:[[key,label]]}
-    group.push(item)
-    return item.tabs
-  }
-  add(work,'overview','Обзор',LayoutDashboard)
-  if(has('calendar')) add(work,'calendar','Календарь',CalendarDays)
-  if(has('crm')){
-    const crm=add(work,'clients','Клиенты',Contact)
-    crm[0][1]='База клиентов'
-    crm.push(['loyalty','Лояльность'],['crm','Настройки CRM'])
-  }
-  if(has('reports')) add(work,'report','Отчёты',ChartColumn)
-  const team=add(business,'team','Бизнес',Store)
-  team[0][1]=profiles[a.biz].post?'Команда и посты':'Сотрудники'
-  if(has('services')) team.push(['services','Услуги и цены'])
-  if(has('branches')) team.push(['branches','Филиалы'])
-  if(has('calendar') && a.plan.online) add(business,'booking','Онлайн-запись',Link2)
-  if(has('crm')) add(business,'promos','Маркетинг',Megaphone)
-  const channels=add(system,'notifications','Уведомления',Bell)
-  channels[0][1]='Каналы связи'
-  channels.push(['templates','Шаблоны'])
-  add(system,'billing','Тариф и оплата',Wallet)
-  add(system,'settings','Настройки',Settings)
-  return groups
-}
+const icons:Record<OwnerGroupId,LucideIcon>={home:LayoutDashboard,clients:CalendarDays,organization:Store,communications:Bell,analytics:ChartColumn,settings:Settings}
+export function ownerMenu(a:Account){return ownerNavigation(a,!!profiles[a.biz].post)}
 
 type Go=(page:string)=>void
-type Props={a:Account,initial:string,logout:()=>void,children:(page:string,go:Go,create:number)=>ReactNode}
+type Props={a:Account,initial:string,logout:()=>void,children:(page:string,go:Go,create:number,overview?:ReactNode)=>ReactNode}
 export function OwnerShell({a,initial,logout,children}:Props){
   const groups=ownerMenu(a)
-  const items=Object.values(groups).flat()
-  const valid=(page:string)=>items.some(i=>i.tabs.some(([id])=>page===id))
+  const valid=(page:string)=>groups.some(group=>group.tabs.some(([id])=>page===id))
   const read=()=>location.hash.startsWith('#/owner/')?location.hash.slice(8):initial
   const [target,setTarget]=useState(read)
   const [compact,collapse]=useState(()=>localStorage.getItem('slotgo.compact')==='1')
   const [create,setCreate]=useState(0)
   const dialog=useRef<HTMLDialogElement>(null)
-  const page=valid(target)?target:'team'
-  const current=items.find(i=>i.tabs.some(([id])=>id===page))!
+  const page=resolveOwnerPage(groups,target)
+  const current=groups.find(group=>group.tabs.some(([id])=>id===page))!
   useEffect(()=>{
     const change=()=>{setTarget(read());setCreate(0);dialog.current?.close();window.scrollTo(0,0)}
     window.addEventListener('popstate',change)
-    return ()=>window.removeEventListener('popstate',change)
+    window.addEventListener('hashchange',change)
+    return ()=>{window.removeEventListener('popstate',change);window.removeEventListener('hashchange',change)}
   },[initial])
   function go(next:string){
     dialog.current?.close()
@@ -72,22 +42,24 @@ export function OwnerShell({a,initial,logout,children}:Props){
     window.scrollTo(0,0)
   }
   function start(){
+    if(!valid('calendar'))return
     go('calendar')
     setCreate(Date.now())
   }
-  function entry(item:Item){
-    const Icon=item.icon
-    return <button key={item.label} title={item.label} aria-label={item.label} aria-current={item===current?'page':undefined}
-      onClick={()=>go(item.tabs[0][0])}><Icon/><span>{item.label}</span></button>
+  function entry(group:OwnerGroup){
+    const Icon=icons[group.id]
+    return <button key={group.id} title={group.label} aria-label={group.label} aria-current={group===current?'page':undefined}
+      onClick={()=>go(group===current?page:group.tabs[0][0])}><Icon/><span>{group.label}</span></button>
   }
-  const menu=Object.entries(groups).map(([title,rows])=><div className="osGroup" key={title}>
-    <b>{title}</b>{rows.map(entry)}</div>)
+  const menu=<div className="osGroup">{groups.map(entry)}</div>
   const profile=<div className="osGroup osProfile">
     <button onClick={()=>go('settings')} title={a.owner}><UserRound/><span>{a.owner}</span></button>
     <a href="/help" title="Справка"><CircleHelp/><span>Справка</span></a>
     <button onClick={logout} title="Выйти"><LogOut/><span>Выйти</span></button>
   </div>
-  const quick=items.filter(i=>['overview','calendar','clients'].includes(i.tabs[0][0]))
+  const quick:{id:OwnerPage,label:string,icon:LucideIcon}[]=[{id:'overview',label:'Главная',icon:LayoutDashboard},{id:'calendar',label:'Календарь',icon:CalendarDays},{id:'clients',label:'Клиенты',icon:Contact}]
+  const shortcuts=quick.filter(item=>valid(item.id))
+  const quickEntry=(item:typeof quick[number])=><button key={item.id} aria-current={page===item.id?'page':undefined} onClick={()=>go(item.id)}><item.icon/><span>{item.label}</span></button>
   return <div className={'osShell'+(compact?' osCompact':'')}>
     <div className="osRail" role="navigation" aria-label="Кабинет владельца">
       <div className="osLogo"><Brand/><button aria-label={compact?'Развернуть меню':'Свернуть меню'} onClick={()=>{
@@ -105,31 +77,17 @@ export function OwnerShell({a,initial,logout,children}:Props){
       <div className="osPhoneMenu">{menu}</div>{profile}
     </dialog>
     <div className="osBody">
+      {page!=='overview'&&<div className="osSectionTitle">{current.label}</div>}
       {current.tabs.length>1&&<div className="osTabs" role="navigation" aria-label={current.label}>
         {current.tabs.map(([id,label])=><button key={id} aria-current={page===id?'page':undefined} onClick={()=>go(id)}>{label}</button>)}
       </div>}
-      {page==='overview'?<Overview a={a} go={go}/>:children(page,go,create)}
+      {children(page,go,create,page==='overview'?<OwnerOverview a={a} go={go}/>:undefined)}
     </div>
     <div className="osBottom" role="navigation" aria-label="Быстрый доступ">
-      {quick.slice(0,2).map(entry)}
+      {shortcuts.slice(0,2).map(quickEntry)}
       {valid('calendar')&&<button className="osCreate" aria-label="Новая запись" onClick={start}><Plus/></button>}
-      {quick.slice(2).map(entry)}
-      <button aria-current={!quick.includes(current)?'page':undefined} onClick={()=>dialog.current?.showModal()}><Ellipsis/>Ещё</button>
+      {shortcuts.slice(2).map(quickEntry)}
+      <button aria-current={!shortcuts.some(item=>item.id===page)?'page':undefined} onClick={()=>dialog.current?.showModal()}><Ellipsis/>Ещё</button>
     </div>
-  </div>
-}
-
-function Overview({a,go}:{a:Account,go:Go}){
-  const enabled=a.plan.options.includes('calendar')
-  const q=useQuery<{rows:Visit[]}>({queryKey:['private',a.email],queryFn:()=>request('private/calendar',a.token),enabled,refetchInterval:30000})
-  const rows=(q.data?.rows??[]).filter(r=>r.day===today()&&r.biz===a.biz).sort((x,y)=>x.start-y.start)
-  const upcoming=rows.filter(r=>r.start>=minute())
-  return <div className="osOverview"><small>{profiles[a.biz].label} · Москва, UTC+3</small><h1>{a.company}</h1>
-    <button className="border" onClick={()=>go('team')}>Команда: {a.team.filter(e=>e.active).length}</button>
-    {enabled&&(q.isError?<button onClick={()=>q.refetch()}>Не удалось загрузить записи. Повторить</button>:q.isPending?<p>Загрузка…</p>:<>
-      <h2>Записи сегодня: {rows.length}</h2>
-      {upcoming.length===0?<p>На сегодня больше нет предстоящих записей.</p>:upcoming.map(r=>
-        <div key={r.id}><b>{time(r.start)}</b><span>{r.name}</span><span>{a.team.find(e=>e.id===r.staff)?.name}</span></div>)}
-      <button className="primary" onClick={()=>go('calendar')}>Открыть календарь</button></>)}
   </div>
 }

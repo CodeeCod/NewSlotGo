@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../client/src/Owner.tsx', import.meta.url), 'utf8')
 const shell = readFileSync(new URL('../client/src/OwnerShell.tsx', import.meta.url), 'utf8')
+const navigation = readFileSync(new URL('../client/src/owner-navigation.ts', import.meta.url), 'utf8')
 
 test('owner navigation groups notification channels and message templates in one workspace', () => {
-  assert.match(shell, /const channels=add\(system,'notifications','Уведомления',Bell\)/)
-  assert.match(shell, /channels\.push\(\['templates','Шаблоны'\]\)/)
+  assert.match(navigation, /id:'communications',label:'Коммуникации',tabs:\[\['notifications','Каналы связи'\],\['templates','Шаблоны сообщений'\]\]/)
   assert.match(shell, /current\.tabs\.length>1/)
   assert.match(source, /extra==='notifications'\?<section/)
   assert.match(source, /extra==='templates'\?<section/)
