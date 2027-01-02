@@ -9,7 +9,7 @@ import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
 import {registerMaxOwnerRoutes} from './max'
-import {queueMaxAppointment} from './max-delivery'
+import {queueMaxAppointment,queueMaxReminder} from './max-delivery'
 import {ownerMessageTemplateRoutes} from './message-templates'
 import {notify,enqueueNotification,sendVerificationMail,queueClientBookingConfirmation,cancelClientBookingConfirmation} from './mail'
 import {telegramRoutes} from './telegram'
@@ -24,13 +24,14 @@ import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
 import {AppointmentService, getAvailableSlots, createAppointmentEventDispatcher} from './appointments'
+import {claimAppointmentReminderJob,finishAppointmentReminderJob,retryAppointmentReminderJob,reconcileAppointmentReminderJobs,type AppointmentReminderChannel} from './appointments/reminder-scheduler'
 import {dispatchAppointmentNotification} from './appointments/notification-routing'
 import {upsertClient,attachLegacyClients,registerClientCrmRoutes} from './client-crm'
 import {registerClientLoyaltyRoutes,awardCompletedVisit,previewPromoForBooking,redeemPromoForBooking,clientDiscountSnapshot} from './client-loyalty'
 import {registerClientCrmTransferRoutes} from './client-crm-transfer'
 import {requestClientOtp,verifyClientOtp,consumeClientPhoneVerification,getClientHistorySession,getClientCrmSettings} from './client-otp'
 import {notifyNewAppointment} from './push'
-import {queueGreenSms,cancelPendingGreenSmsReminders} from './greensms'
+import {queueGreenSms,queueGreenSmsReminder,cancelPendingGreenSmsReminders} from './greensms'
 import {requestRecovery,resetPassword} from './recovery'
 import {sendApiError} from './api-error'
 const derive=promisify(scrypt)
@@ -517,6 +518,33 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const vk=registerVkRoutes(app,sql,audit)
  const telegram=telegramRoutes(app,sql,audit)
  if(!appointmentNotificationDispatcherStarted){
+  // The shared durable scheduler dispatches work into provider queues; it never sends network requests itself.
+  reconcileAppointmentReminderJobs(sql)
+  const reminderChannels:AppointmentReminderChannel[]=['telegram','max','sms']
+  const drainReminderJobs=()=>{
+   for(const channel of reminderChannels){
+    for(let count=0;count<50;count++){
+     const job=claimAppointmentReminderJob(sql,channel)
+     if(!job)break
+     try{
+      const snapshot=JSON.parse(job.payload) as {id:number;accountId:number;version:number;details:Record<string,unknown>}
+      if(snapshot.id!==job.appointment_id||snapshot.accountId!==job.account_id||snapshot.version!==job.appointment_version)throw new Error('Invalid reminder snapshot')
+      const visit={...snapshot.details,id:snapshot.id} as Visit
+      const queued=channel==='telegram'
+       ? telegram.queueReminder(job.account_id,visit,job.event)
+       : channel==='max'
+        ? queueMaxReminder(job.account_id,visit,job.event)
+        : queueGreenSmsReminder(job.account_id,{id:visit.id,details:visit},job.event)
+      finishAppointmentReminderJob(sql,job,queued?'dispatched':'skipped')
+     }catch(error){
+      retryAppointmentReminderJob(sql,job,error)
+     }
+    }
+   }
+  }
+  const reminderTimer=setInterval(drainReminderJobs,5000)
+  reminderTimer.unref?.()
+  drainReminderJobs()
   const dispatcher=createAppointmentEventDispatcher(sql,async job=>{
    if(job.channel!=='slotgo_fanout')throw new Error('Unsupported appointment delivery channel')
    const event=JSON.parse(job.payload) as {
