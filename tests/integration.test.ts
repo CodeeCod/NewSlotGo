@@ -744,13 +744,13 @@ test('owner registration, authentication, workspace and public booking flow', as
       .get(foreignAppointmentId) as { account: number; details: string };
 
     const forgedEdit = await api('/api/private/visits', {
-      ...json({ ...foreignDetails, id: foreignAppointmentId, start: 930, name: 'Подменённая запись', cancel: false }),
+      ...json({ ...foreignDetails, id: foreignAppointmentId, version:1, start: 930, name: 'Подменённая запись', cancel: false }),
       headers: ownerHeaders,
     });
     assert.equal(forgedEdit.status, 409);
 
     const forgedCancel = await api('/api/private/visits', {
-      ...json({ ...foreignDetails, id: foreignAppointmentId, cancel: true }),
+      ...json({ ...foreignDetails, id: foreignAppointmentId, version:1, cancel: true }),
       headers: ownerHeaders,
     });
     assert.equal(forgedCancel.status, 409);

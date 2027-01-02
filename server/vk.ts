@@ -186,7 +186,7 @@ export function createVkService(
     const response=await fetcher(new URL(path,publicSite.url).toString(),{method,headers,body:body===undefined?undefined:JSON.stringify(body)})
     const raw=await response.text();let result:any={}
     try{result=raw?JSON.parse(raw):{}}catch{result={error:raw}}
-    if(!response.ok)throw new Error(result.error||result.message||'Запрос не выполнен.')
+    if(!response.ok)throw Object.assign(new Error(result.error?.message||result.message||'Запрос не выполнен.'),{code:result.error?.code,status:response.status})
     return result
   }
   function choiceIndex(message:any,options:any[]){
@@ -314,13 +314,13 @@ export function createVkService(
   }
   async function confirmClientCancellation(account:number,peer:string,session:ClientSession,data:any){
     const appointment=data.selectedAppointment
-    await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/client/appointments/'+appointment.id+'/cancel','POST',{},undefined,decryptPlatformSecret(data.sessionTokenEncrypted))
+    await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/client/appointments/'+appointment.id+'/cancel','POST',{version:appointment.version},undefined,decryptPlatformSecret(data.sessionTokenEncrypted))
     dropClientSession(peer)
     await sendClient(account,peer,'Запись №'+appointment.id+' отменена.')
   }
   async function confirmClientReschedule(account:number,peer:string,session:ClientSession,data:any){
     const appointment=data.selectedAppointment
-    await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/client/appointments/'+appointment.id+'/reschedule','POST',{day:data.newDay,start:Number(data.newStart)},undefined,decryptPlatformSecret(data.sessionTokenEncrypted))
+    await publicRequest('/api/book/'+encodeURIComponent(session.slug)+'/client/appointments/'+appointment.id+'/reschedule','POST',{day:data.newDay,start:Number(data.newStart),version:appointment.version},undefined,decryptPlatformSecret(data.sessionTokenEncrypted))
     dropClientSession(peer)
     await sendClient(account,peer,'Запись №'+appointment.id+' перенесена на '+data.newDay+' в '+String(Math.floor(data.newStart/60)).padStart(2,'0')+':'+String(data.newStart%60).padStart(2,'0')+'.')
   }
@@ -444,7 +444,8 @@ export function createVkService(
         }else{
           void handleClientMessage(account,String(fromId),message).catch(error=>{
             audit('Ошибка VK-клиентской записи','Организация № '+account+' · '+(error instanceof Error?error.message:'ошибка'))
-            void sendClient(account,String(fromId),'Не удалось выполнить запрос. Попробуйте ещё раз.').catch(()=>{})
+            if(error?.code==='APPOINTMENT_VERSION_CONFLICT'||error?.status===404){dropClientSession(String(fromId));void sendClient(account,String(fromId),'Запись изменилась или уже отменена. Откройте «Мои записи» заново и проверьте актуальные данные.').catch(()=>{})}
+            else void sendClient(account,String(fromId),'Не удалось выполнить запрос. Попробуйте ещё раз.').catch(()=>{})
           })
         }
       }

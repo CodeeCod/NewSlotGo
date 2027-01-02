@@ -82,13 +82,15 @@ export class AppointmentService {
     const operationId = context.idempotencyKey || context.requestId || randomUUID()
     const requestHash = createHash('sha256').update(JSON.stringify({
       operation, appointmentId: appointmentId ?? null, details, source:context.source,
-      role:context.actor.role, actorId:context.actor.actorId, staffId:context.actor.staffId, clientId:context.actor.clientId,
+      expectedVersion:context.expectedVersion, role:context.actor.role, actorId:context.actor.actorId, staffId:context.actor.staffId, clientId:context.actor.clientId,
     })).digest('hex')
     try {
       return this.db.transaction((): AppointmentOutcome<AppointmentSnapshot> => {
         const denied=checkAppointmentAccess(context,operation,this.dependencies.access)
         if (denied) return denied
-        const replay = this.repository.getOperation(context.accountId, operationId)
+        if (operation!=='create' && (!Number.isSafeInteger(context.expectedVersion) || Number(context.expectedVersion)<1))
+           return appointmentFailure('APPOINTMENT_VERSION_CONFLICT')
+         const replay = this.repository.getOperation(context.accountId, operationId)
         if (replay) {
           if (replay.requestHash !== requestHash) return appointmentFailure('IDEMPOTENCY_CONFLICT')
           return { ok: true, data: JSON.parse(replay.response) as AppointmentSnapshot, operationId, replayed: true }
@@ -111,7 +113,7 @@ export class AppointmentService {
         if (!current) return appointmentFailure('APPOINTMENT_VERSION_CONFLICT')
         const eventType: AppointmentEventType = operation === 'create' ? 'appointment.created'
           : operation === 'cancel' ? 'appointment.cancelled'
-          : operation === 'reschedule' ? 'appointment.rescheduled' : 'appointment.updated'
+          : (operation === 'reschedule' || (operation === 'update' && (previous!.details.day!==current.details.day || previous!.details.start!==current.details.start))) ? 'appointment.rescheduled' : 'appointment.updated'
         const hookInput = { context, operation, previous, current, db: this.db }
         const crmPatch = this.dependencies.syncCrm?.(hookInput)
         if (operation !== 'cancel' && crmPatch && !this.repository.replaceDetails(current, { ...current.details, ...crmPatch })) {

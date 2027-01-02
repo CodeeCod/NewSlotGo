@@ -1,9 +1,10 @@
 import {useEffect,useState} from 'react'
 import {Search,UsersRound,Phone,CalendarDays,Clock3,Save,ArrowLeft,History} from 'lucide-react'
+import {apiErrorFromResponse} from './lib/api-error'
 import {API_BASE} from './lib/queryClient'
 
 type ClientRow={id:number,name:string,phone:string,notes:string,createdAt:number,updatedAt:number,interactions:number,lastInteraction:number|null}
-type ClientDetail={client:ClientRow,events:Array<{id:number,appointmentId:number|null,type:string,payload:Record<string,unknown>,createdAt:number}>,interactions:Array<{id:number,eventType:string,channel:string,direction:string,status:string,summary:string,provider:string|null,metadata:Record<string,unknown>,occurredAt:number}>,appointments:Array<{id:number,day:string,start:number,service:number,staff:number,branch?:number,visitStatus?:'arrived'|'no_show'|'completed'|null}>}
+type ClientDetail={client:ClientRow,events:Array<{id:number,appointmentId:number|null,type:string,payload:Record<string,unknown>,createdAt:number}>,interactions:Array<{id:number,eventType:string,channel:string,direction:string,status:string,summary:string,provider:string|null,metadata:Record<string,unknown>,occurredAt:number}>,appointments:Array<{id:number,version:number,day:string,start:number,service:number,staff:number,branch?:number,visitStatus?:'arrived'|'no_show'|'completed'|null}>}
 type Page<T>={items:T[],total:number,page:number,pageSize:number,pages:number}
 type ClientPreferences={preferredTime:'any'|'morning'|'afternoon'|'evening',preferredDays:number[],preferredServices:string[],preferredStaff:string}
 type ClientSegment={id:number,name:string,filters:{q:string,branch:number|null,staff:number|null,category:number|null,tag:string}}
@@ -16,7 +17,7 @@ const visitStatusName=(status?:string|null)=>({arrived:'Клиент пришё�
 async function api<T>(path:string,token:string,body?:unknown,method?:'GET'|'PUT'|'POST'|'DELETE'):Promise<T>{
  const requestMethod=method||(body?'PUT':'GET')
  const response=await fetch(API_BASE+'/api/private/'+path,{method:requestMethod,headers:{...(body?{'Content-Type':'application/json'}:{}),'X-Slot':token},body:body?JSON.stringify(body):undefined})
- if(!response.ok)throw new Error(await response.text()||'Не удалось загрузить данные.')
+ if(!response.ok)throw await apiErrorFromResponse(response)
  return response.json()
 }
 export function Clients({token}:{token:string}){
@@ -34,11 +35,11 @@ export function Clients({token}:{token:string}){
  async function loadTimeline(id:number,nextPage=1){const params=new URLSearchParams({page:String(nextPage),pageSize:'30'});if(timelineChannel)params.set('channel',timelineChannel);if(timelineType)params.set('type',timelineType);if(timelineFrom)params.set('from',timelineFrom);if(timelineTo)params.set('to',timelineTo);const result=await api<Page<TimelineItem>>('clients/'+id+'/timeline?'+params.toString(),token);setTimeline(result.items);setTimelinePage(result.page);setTimelinePages(Math.max(1,result.pages));setTimelineTotal(result.total)}
  async function open(id:number){setBusy(true);setError('');try{const value=await api<ClientDetail>('clients/'+id,token);setSelected(value);setNotes(value.client.notes||'');const [tags,categories,category,prefs]=await Promise.all([api<{items:Array<{id:number,name:string}>}>('clients/'+id+'/tags',token),api<{items:Array<{id:number,name:string,clients:number}>}>('client-categories',token),api<{category:{id:number,name:string}|null}>('clients/'+id+'/category',token),api<{preferences:ClientPreferences}>('clients/'+id+'/preferences',token)]);setClientTags(tags.items);setTagDraft(tags.items.map(x=>x.name).join(', '));setCategoryOptions(categories.items);setCategoryDraft(category.category?.name||'');const p=prefs.preferences||{preferredTime:'any',preferredDays:[],preferredServices:[],preferredStaff:''};setPreferences(p);setDaysDraft((p.preferredDays||[]).join(', '));setServicesDraft((p.preferredServices||[]).join(', '));await loadTimeline(id,1)}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  useEffect(()=>{if(selected)void loadTimeline(selected.client.id,1).catch((e:any)=>setError(e.message))},[timelineChannel,timelineType,timelineFrom,timelineTo])
- async function saveVisitStatus(appointmentId:number,status:'arrived'|'no_show'|'completed'){
+ async function saveVisitStatus(appointmentId:number,version:number,status:'arrived'|'no_show'|'completed'){
   if(!selected)return
   setBusy(true);setError('')
-  try{await api('visits/'+appointmentId+'/status',token,{status});await open(selected.client.id)}
-  catch(e:any){setError(e.message)}
+  try{await api('visits/'+appointmentId+'/status',token,{status,version});await open(selected.client.id)}
+  catch(e:any){if(e.code==='APPOINTMENT_VERSION_CONFLICT')await open(selected.client.id);setError(e.message)}
   finally{setBusy(false)}
  }
  async function saveClientTags(){if(!selected)return;setBusy(true);setError('');try{const result=await api<{items:Array<{id:number,name:string}>}>('clients/'+selected.client.id+'/tags',token,{tags:tagDraft.split(',').map(v=>v.trim()).filter(Boolean)});setClientTags(result.items);setTagDraft(result.items.map(x=>x.name).join(', '))}catch(e:any){setError(e.message)}finally{setBusy(false)}}
@@ -97,9 +98,9 @@ export function Clients({token}:{token:string}){
    <article className="settingsCard"><div className="settingsHeading"><CalendarDays/><div><h2>Текущие записи</h2></div></div>
     {!selected.appointments.length?<p>Активных записей нет.</p>:selected.appointments.map(item=><div className="member" key={item.id}><b>{item.day} · {String(Math.floor(item.start/60)).padStart(2,'0')}:{String(item.start%60).padStart(2,'0')}</b><small>Запись №{item.id} · услуга #{item.service} · сотрудник #{item.staff} · {visitStatusName(item.visitStatus)}</small>
      {!item.visitStatus?<div className="row" style={{gap:8,flexWrap:'wrap'}}>
-      <button type="button" className="border" disabled={busy} onClick={()=>saveVisitStatus(item.id,'arrived')}>Клиент пришёл</button>
-      <button type="button" className="border" disabled={busy} onClick={()=>saveVisitStatus(item.id,'no_show')}>Неявка</button>
-     </div>:item.visitStatus==='arrived'?<button type="button" className="border" disabled={busy} onClick={()=>saveVisitStatus(item.id,'completed')}>Услуга завершена</button>:null}
+      <button type="button" className="border" disabled={busy} onClick={()=>saveVisitStatus(item.id,item.version,'arrived')}>Клиент пришёл</button>
+      <button type="button" className="border" disabled={busy} onClick={()=>saveVisitStatus(item.id,item.version,'no_show')}>Неявка</button>
+     </div>:item.visitStatus==='arrived'?<button type="button" className="border" disabled={busy} onClick={()=>saveVisitStatus(item.id,item.version,'completed')}>Услуга завершена</button>:null}
     </div>)}
    </article>
   </>:<><label className="search"><Search/><input value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="Имя или телефон клиента"/></label><div className="row" style={{gap:8,flexWrap:'wrap'}}><label>Филиал<select value={branch} onChange={e=>{setBranch(e.target.value);setPage(1)}}><option value="">Все филиалы</option>{filterOptions.branches.map(v=><option key={v} value={String(v)}>Филиал #{v}</option>)}</select></label><label>Сотрудник<select value={staff} onChange={e=>{setStaff(e.target.value);setPage(1)}}><option value="">Все сотрудники</option>{filterOptions.staff.map(v=><option key={v} value={String(v)}>Сотрудник #{v}</option>)}</select></label></div>

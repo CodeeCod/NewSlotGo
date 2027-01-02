@@ -144,7 +144,7 @@ test('completion rolls back with loyalty failure and can safely be retried',asyn
  const clientId=Number(sql.prepare("INSERT INTO clients(account,phone,name,notes,created_at,updated_at) VALUES(?,?,'Клиент','',?,?)").run(account,phone,now,now).lastInsertRowid)
  const details={clientId,phone,day:'2020-01-01',start:600,service:0,staff:1,visitStatus:'arrived'}
  const id=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(account,JSON.stringify(details)).lastInsertRowid)
- const complete=()=>api('/api/private/visits/'+id+'/status','PUT',{status:'completed'},owner.token)
+ const complete=(version=1)=>api('/api/private/visits/'+id+'/status','PUT',{status:'completed',version},owner.token)
  const status=()=>JSON.parse((sql.prepare('SELECT details FROM appointments WHERE id=?').get(id) as {details:string}).details).visitStatus
  sql.exec("CREATE TEMP TRIGGER fail_loyalty BEFORE INSERT ON loyalty_processed_visits BEGIN SELECT RAISE(ABORT,'loyalty failure'); END")
  try {
@@ -153,7 +153,7 @@ test('completion rolls back with loyalty failure and can safely be retried',asyn
   assert.equal(sql.prepare("SELECT * FROM client_events WHERE appointment_id=? AND type='visit_completed'").all(id).length,0)
  } finally {sql.exec('DROP TRIGGER fail_loyalty')}
  assert.equal((await complete()).status,200)
- assert.equal((await complete()).status,200)
+ assert.equal((await complete(2)).status,200)
  assert.equal(status(),'completed')
  assert.equal(sql.prepare('SELECT * FROM loyalty_processed_visits WHERE account=? AND appointment_id=?').all(account,id).length,1)
  assert.equal(sql.prepare("SELECT * FROM client_events WHERE appointment_id=? AND type='visit_completed'").all(id).length,1)

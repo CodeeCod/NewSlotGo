@@ -111,7 +111,7 @@ function load<T>(table:string,col:string,id:number):T[]{
  return (sql.prepare('SELECT id,'+col+' AS val FROM '+table+' WHERE account=? ORDER BY id').all(id) as any[]).map(r=>({...JSON.parse(r.val),id:r.id}))
 }
 const team=(id:number)=>(sql.prepare('SELECT m.id,m.profile,m.version,a.filename AS avatar_filename FROM members m LEFT JOIN staff_avatars a ON a.account=m.account AND a.staff=m.id WHERE m.account=? ORDER BY m.id').all(id) as {id:number,profile:string,version:number,avatar_filename:string|null}[]).map(row=>({branch:0,...JSON.parse(row.profile),id:row.id,version:row.version,avatar:row.avatar_filename?'/avatars/'+row.avatar_filename:null}))
-const visits=(id:number)=>load<Visit>('appointments','details',id)
+const visits=(id:number):Visit[]=>(sql.prepare('SELECT id,details,version FROM appointments WHERE account=? ORDER BY id').all(id) as {id:number,details:string,version:number}[]).map(row=>({...JSON.parse(row.details),id:row.id,version:row.version}))
 for(const row of sql.prepare('SELECT DISTINCT account FROM appointments').all() as {account:number}[])attachLegacyClients(row.account)
 sql.exec('CREATE TABLE IF NOT EXISTS catalogs(account INTEGER PRIMARY KEY,items TEXT NOT NULL)')
 function catalog(id:number,biz:number):Service[]{
@@ -240,8 +240,8 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!client){sendApiError(res,404,'История клиента не найдена.');return}
   const events=sql.prepare('SELECT id,appointment_id AS appointmentId,type,payload,created_at AS createdAt FROM client_events WHERE account=? AND client_id=? ORDER BY created_at DESC,id DESC LIMIT 300').all(id,client.id) as Array<{payload:string,[key:string]:unknown}>
   const history=events.map(({payload,...event})=>({...event,payload:JSON.parse(payload||'{}')}))
-  const appointments=(sql.prepare('SELECT id,details FROM appointments WHERE account=? ORDER BY id DESC').all(id) as Array<{id:number,details:string}>)
-   .flatMap(row=>{try{const d=JSON.parse(row.details);return d.clientId===client.id?[{id:row.id,day:d.day,start:d.start,service:d.service,staff:d.staff,branch:d.branch}]:[]}catch{return []}})
+  const appointments=(sql.prepare('SELECT id,details,version FROM appointments WHERE account=? ORDER BY id DESC').all(id) as Array<{id:number,details:string,version:number}>)
+   .flatMap(row=>{try{const d=JSON.parse(row.details);return d.clientId===client.id?[{id:row.id,version:row.version,day:d.day,start:d.start,service:d.service,staff:d.staff,branch:d.branch}]:[]}catch{return []}})
   res.json({client,events:history,appointments})
  })
 
@@ -252,6 +252,8 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const phone=getClientHistorySession(id,authorization.startsWith('Bearer ')?authorization.slice(7):'')
   if(!phone){sendApiError(res,401,'Сессия клиента истекла. Подтвердите телефон ещё раз.');return}
   const appointmentId=Number(req.params.appointmentId)
+  const version=z.number().int().positive().safeParse(req.body?.version)
+  if(!version.success){sendApiError(res,409,'Обновите список записей перед отменой.',undefined,'APPOINTMENT_VERSION_CONFLICT');return}
   if(!Number.isSafeInteger(appointmentId)||appointmentId<=0){sendApiError(res,400,'Некорректный номер записи.');return}
   const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number}|undefined
   const current=client && appointmentService.getAppointment({accountId:id,source:'public_web',actor:{role:'client',clientId:client.id}},appointmentId)
@@ -268,10 +270,10 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    })
    const result=operationService.cancelAppointment({
     accountId:id,source:'public_web',actor:{role:'client',clientId:client.id},
-    requestId:'client-cancel:'+appointmentId+':'+current.version,
-    idempotencyKey:'client-cancel:'+appointmentId+':'+current.version,expectedVersion:current.version,
+    requestId:'client-cancel:'+appointmentId+':'+version.data,
+    idempotencyKey:'client-cancel:'+appointmentId+':'+version.data,expectedVersion:version.data,
    },appointmentId)
-   if(!result.ok){sendApiError(res,result.error.code==='APPOINTMENT_NOT_FOUND'?404:409,result.error.message);return}
+   if(!result.ok){sendApiError(res,result.error.code==='APPOINTMENT_NOT_FOUND'?404:409,result.error.message,undefined,result.error.code);return}
    const appointment={...result.data.details,id:result.data.id} as Visit
   void telegram.drain()
   res.json({ok:true,id:appointment.id})
@@ -283,8 +285,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const phone=getClientHistorySession(id,authorization.startsWith('Bearer ')?authorization.slice(7):'')
   if(!phone){sendApiError(res,401,'Сессия клиента истекла. Подтвердите телефон ещё раз.');return}
   const appointmentId=Number(req.params.appointmentId)
-  const parsed=z.object({day:z.string().date(),start:z.number().int().min(540).max(1170).refine(value=>value%15===0)}).strict().safeParse(req.body)
+  const parsed=z.object({day:z.string().date(),start:z.number().int().min(540).max(1170).refine(value=>value%15===0),version:z.number().int().positive().optional()}).strict().safeParse(req.body)
   if(!Number.isSafeInteger(appointmentId)||appointmentId<=0||!parsed.success){sendApiError(res,400,'Проверьте дату и время новой записи.');return}
+  if(!parsed.data.version){sendApiError(res,409,'Обновите список записей перед переносом.',undefined,'APPOINTMENT_VERSION_CONFLICT');return}
   const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number}|undefined
   const current=client && appointmentService.getAppointment({accountId:id,source:'public_web',actor:{role:'client',clientId:client.id}},appointmentId)
    if(!current){sendApiError(res,404,'Запись не найдена.');return}
@@ -294,9 +297,9 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    if(!Number.isFinite(starts)||starts<=Date.now()){sendApiError(res,409,'Запись уже началась или завершилась. Перенос через VK недоступен.');return}
    const context={
     accountId:id,source:'public_web' as const,actor:{role:'client' as const,clientId:client.id},
-    requestId:'client-reschedule:'+appointmentId+':'+current.version+':'+parsed.data.day+':'+parsed.data.start,
-    idempotencyKey:'client-reschedule:'+appointmentId+':'+current.version+':'+parsed.data.day+':'+parsed.data.start,
-    expectedVersion:current.version,
+    requestId:'client-reschedule:'+appointmentId+':'+parsed.data.version+':'+parsed.data.day+':'+parsed.data.start,
+    idempotencyKey:'client-reschedule:'+appointmentId+':'+parsed.data.version+':'+parsed.data.day+':'+parsed.data.start,
+    expectedVersion:parsed.data.version,
    }
    const service=new AppointmentService(sql,{access:appointmentAccess,dispatchNotifications:true,
     isAllowed:(_context,_operation,snapshot)=>!!snapshot&&Number(snapshot.details.clientId)===client.id&&normalizePhone(String(snapshot.details.phone||''))===phone,
@@ -313,10 +316,10 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
     return available(ctx.accountId,biz,String(next.day),prior.staff,prior.service,prior.id,false,prior.branch??team(ctx.accountId).find(member=>member.id===prior.staff)?.branch??0).includes(Number(next.start))
    }})
    const result=service.rescheduleAppointment(context,appointmentId,{day:parsed.data.day,start:parsed.data.start})
-   if(!result.ok){sendApiError(res,result.error.code==='APPOINTMENT_NOT_FOUND'?404:409,result.error.message);return}
+   if(!result.ok){sendApiError(res,result.error.code==='APPOINTMENT_NOT_FOUND'?404:409,result.error.message,undefined,result.error.code);return}
   const appointment={...result.data.details,id:result.data.id} as Visit
   void telegram.drain()
-  res.json({ok:true,id:appointment.id,day:appointment.day,start:appointment.start})
+  res.json({ok:true,id:appointment.id,day:appointment.day,start:appointment.start,version:result.data.version})
  })
 
  app.post('/api/book/:slug/analytics',(req,res)=>{
@@ -923,19 +926,18 @@ app.post('/api/private/password',async(req,res)=>{
   if(!hasOption(id,'calendar')){sendApiError(res,403,'Календарь и расписания не входят в тариф.');return}
   const parsed=booking.safeParse(req.body)
   if(!parsed.success){sendApiError(res,400,'Некорректный запрос.');return}
-  const {cancel,...input}=parsed.data
+  const {cancel,version,...input}=parsed.data
+   if(input.id&&!version){sendApiError(res,409,'Обновите запись перед изменением.',undefined,'APPOINTMENT_VERSION_CONFLICT');return}
+  if(cancel&&!input.id){sendApiError(res,400,'Некорректный номер записи.');return}
   const phone=normalizePhone(input.phone)
   if(!cancel&&!phone){sendApiError(res,400,'Укажите корректный номер телефона.');return}
   if(phone)input.phone=phone
   const employee=team(id).find(e=>e.id===input.staff)
   const details={...input,branch:employee?.branch??0}
-  const previous=details.id?appointmentService.getAppointment({accountId:id,source:'owner',actor:{role:'owner',actorId:id}},details.id):null
-  if(details.id&&!previous){res.sendStatus(409);return}
-  const isReschedule=!!previous&&(previous.details.day!==details.day||previous.details.start!==details.start)
   const operationService=new AppointmentService(sql,{access:appointmentAccess,dispatchNotifications:true,
    isAvailable:({previous:old,details:next})=>{
     const candidate={...(old?.details||{}),...next} as Visit
-    if(candidate.biz!==biz||!normalizePhone(candidate.phone))return false
+    if(!serviceIsValid(candidate,id,biz)||!normalizePhone(candidate.phone))return false
     return available(id,biz,candidate.day,candidate.staff,candidate.service,old?.id,
       !!old&&old.details.service===candidate.service,candidate.branch??0).includes(candidate.start)
    },
@@ -947,29 +949,21 @@ app.post('/api/private/password',async(req,res)=>{
   })
   const operationKey=req.get('Idempotency-Key')||'owner-visit:'+randomBytes(18).toString('hex')
   const context={accountId:id,source:'owner' as const,actor:{role:'owner' as const,actorId:id},
-   requestId:operationKey,idempotencyKey:operationKey,...(previous?{expectedVersion:previous.version}:{})}
+   requestId:operationKey,idempotencyKey:operationKey,...(details.id?{expectedVersion:version}:{})}
   const result=cancel&&details.id
    ? operationService.cancelAppointment(context,details.id)
-   : !serviceIsValid(details,id,biz)
-    ? null
-    : previous
-     ? (isReschedule?operationService.rescheduleAppointment(context,details.id!,details as unknown as Record<string,unknown>)
-       :operationService.updateAppointment(context,details.id!,details as unknown as Record<string,unknown>))
-     : operationService.createAppointment(context,details as unknown as Record<string,unknown>)
-  if(!result||!result.ok){
-   if(result&&!result.ok)sendApiError(res,409,result.error.message)
-   else sendApiError(res,422,'Услуга или сотрудник недоступны. Проверьте данные записи.')
-   return
-  }
-  const visit={...result.data.details,id:result.data.id} as Visit
-  const event=cancel?'cancelled':previous?'changed':'created'
+   : details.id
+    ? operationService.updateAppointment(context,details.id,details as unknown as Record<string,unknown>)
+    : operationService.createAppointment(context,details as unknown as Record<string,unknown>)
+  if(!result.ok){sendApiError(res,409,result.error.message,undefined,result.error.code);return}
+  const visit={...result.data.details,id:result.data.id,version:result.data.version} as Visit
   void telegram.drain()
   res.json(visit)
  })
 app.put('/api/private/visits/:id/status',(req,res)=>{
   const account=res.locals.id,appointmentId=Number(req.params.id)
   if(!hasOption(account,'calendar')||!hasOption(account,'crm')){sendApiError(res,403,'Управление посещениями доступно при включённой CRM и календаре.');return}
-  const parsed=z.object({status:z.enum(['arrived','no_show','completed'])}).safeParse(req.body)
+  const parsed=z.object({status:z.enum(['arrived','no_show','completed']),version:z.number().int().positive().optional()}).safeParse(req.body)
   if(!Number.isSafeInteger(appointmentId)||appointmentId<=0||!parsed.success){sendApiError(res,400,'Проверьте запись и статус посещения.');return}
   const target=parsed.data.status
   const current=appointmentService.getAppointment({accountId:account,source:'owner',actor:{role:'owner',actorId:account}},appointmentId)
@@ -978,7 +972,8 @@ app.put('/api/private/visits/:id/status',(req,res)=>{
    const clientId=Number(details.clientId)
    if(!Number.isSafeInteger(clientId)||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,clientId)){sendApiError(res,409,'Для записи не найдена карточка клиента.');return}
    const currentStatus=details.visitStatus as string|undefined
-   if(currentStatus===target){res.json({ok:true,unchanged:true,visit:details});return}
+   if(!parsed.data.version||parsed.data.version!==current.version){sendApiError(res,409,'Запись изменена. Обновите карточку клиента.',undefined,'APPOINTMENT_VERSION_CONFLICT');return}
+    if(currentStatus===target){res.json({ok:true,unchanged:true,visit:{...details,version:current.version}});return}
    if(currentStatus!==undefined&&!(currentStatus==='arrived'&&target==='completed')){sendApiError(res,409,'Это посещение уже завершено или отмечено как неявка.');return}
    const started=String(details.day)<today()||(details.day===today()&&Number(details.start)<=minute())
    const service=catalog(account,res.locals.biz)[Number(details.service)]
@@ -999,10 +994,10 @@ app.put('/api/private/visits/:id/status',(req,res)=>{
     accountId:account,source:'owner',actor:{role:'owner',actorId:account},
     requestId:'visit-status:'+appointmentId+':'+current.version+':'+target,
     idempotencyKey:'visit-status:'+appointmentId+':'+current.version+':'+target,
-    expectedVersion:current.version,
+    expectedVersion:parsed.data.version,
    },appointmentId,{visitStatus:target,visitStatusUpdatedAt:now})
-   if(!result.ok){sendApiError(res,409,result.error.message);return}
-   const updatedDetails=result.data.details
+   if(!result.ok){sendApiError(res,409,result.error.message,undefined,result.error.code);return}
+   const updatedDetails={...result.data.details,version:result.data.version}
   res.json({ok:true,unchanged:false,visit:updatedDetails})
  })
 

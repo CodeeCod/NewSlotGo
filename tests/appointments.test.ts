@@ -349,15 +349,15 @@ test('current organization permissions and actor identity gate writes, reads and
     const staff={...owner,source:'staff' as const,actor:{role:'staff' as const,staffId:3}}
     assert.equal(service.getAppointment(staff,id),null)
     assert.equal(service.createAppointment(staff,{...details,clientId:11}).ok,false)
-    assert.equal(service.updateAppointment({...staff,idempotencyKey:'update-wrong-staff'},id,{staff:3}).ok,false)
-    const client={...owner,source:'public_web' as const,actor:{role:'client' as const,clientId:12},idempotencyKey:'cancel-other-client'}
+    assert.equal(service.updateAppointment({...staff,idempotencyKey:'update-wrong-staff',expectedVersion:1},id,{staff:3}).ok,false)
+    const client={...owner,source:'public_web' as const,actor:{role:'client' as const,clientId:12},idempotencyKey:'cancel-other-client',expectedVersion:1}
     assert.equal(service.getAppointment(client,id),null)
     assert.equal(service.cancelAppointment(client,id).ok,false)
     flags.blocked=true
     assert.equal(service.createAppointment(owner,{...details,clientId:11}).ok,false)
     flags.blocked=false
     flags.calendar=false
-    assert.equal(service.cancelAppointment(context('blocked-calendar'),id).ok,false)
+    assert.equal(service.cancelAppointment(context('blocked-calendar',1),id).ok,false)
     assert.equal(db.prepare('SELECT * FROM appointment_events').all().length,1)
   } finally {db.close()}
 })
@@ -388,7 +388,7 @@ test('client cannot cancel after start or change identity during a move',()=>{
   try {
     const result=service.createAppointment(context('client-policy-create'),{...details,clientId:11})
     assert.ok(result.ok)
-    const client={accountId:7,actor:{role:'client' as const,clientId:11},source:'public_web' as const,idempotencyKey:'client-policy-move'}
+    const client={accountId:7,actor:{role:'client' as const,clientId:11},source:'public_web' as const,idempotencyKey:'client-policy-move',expectedVersion:1}
     assert.equal(service.rescheduleAppointment(client,result.data.id,{day:'2027-01-11',start:600,clientId:22}).ok,false)
     clock=Date.UTC(2027,0,10,7)
     const cancelled=service.cancelAppointment(client,result.data.id)
@@ -420,10 +420,26 @@ test('legacy appointments allow only valid status transitions without new contac
     db.prepare('INSERT INTO appointments(id,account,details) VALUES(41,7,?)').run(JSON.stringify({
       day:'2020-01-01',start:600,staff:1,service:0,clientId:11,
     }))
-    assert.equal(service.updateAppointment(context('skip-arrival'),41,{visitStatus:'completed'}).ok,false)
-    assert.equal(service.updateAppointment(context('change-fields'),41,{visitStatus:'arrived',phone:'123'}).ok,false)
-    assert.equal(service.updateAppointment(context('arrive'),41,{visitStatus:'arrived'}).ok,true)
-    assert.equal(service.updateAppointment(context('complete'),41,{visitStatus:'completed'}).ok,true)
-    assert.equal(service.updateAppointment(context('undo-complete'),41,{visitStatus:'arrived'}).ok,false)
+    assert.equal(service.updateAppointment(context('skip-arrival',1),41,{visitStatus:'completed'}).ok,false)
+    assert.equal(service.updateAppointment(context('change-fields',1),41,{visitStatus:'arrived',phone:'123'}).ok,false)
+    assert.equal(service.updateAppointment(context('arrive',1),41,{visitStatus:'arrived'}).ok,true)
+    assert.equal(service.updateAppointment(context('complete',2),41,{visitStatus:'completed'}).ok,true)
+    assert.equal(service.updateAppointment(context('undo-complete',3),41,{visitStatus:'arrived'}).ok,false)
   } finally {db.close()}
 })
+
+ test('a stale owner, Telegram or client snapshot cannot overwrite a newer appointment',()=>{
+  const {db,service}=setup()
+  try {
+   const initial=service.createAppointment(context('cross-create'),{...details,clientId:11});assert.ok(initial.ok)
+   const id=initial.data.id,version=initial.data.version
+   const owner=service.updateAppointment(context('cross-owner',version),id,{name:'Новое имя'});assert.ok(owner.ok)
+   const telegram={...context('cross-telegram',version),source:'telegram' as const,actor:{role:'client' as const,clientId:11}}
+   const publicClient={...telegram,source:'public_web' as const,idempotencyKey:'cross-public'}
+   for(const result of [service.cancelAppointment(telegram,id),service.rescheduleAppointment(publicClient,id,{day:details.day,start:details.start+30}),service.updateAppointment(context('cross-blind'),id,{name:'Устаревшее имя'})]){
+    assert.equal(result.ok,false);if(!result.ok)assert.equal(result.error.code,'APPOINTMENT_VERSION_CONFLICT')
+   }
+   assert.equal(service.getAppointment(context('cross-read'),id)?.details.name,'Новое имя')
+   assert.equal(db.prepare('SELECT * FROM appointment_events').all().length,2)
+  }finally{db.close()}
+ })

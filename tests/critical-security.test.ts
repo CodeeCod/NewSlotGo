@@ -113,6 +113,7 @@ test('owner sessions cannot read or cancel another organization appointments', a
   const forgedCancel = await api('/api/private/visits', {
     ...json({
       id: secondVisit.id,
+      version:1,
       biz: 0,
       staff: firstStaff,
       service: 0,

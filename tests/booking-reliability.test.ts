@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
 import { createServer } from 'node:http';
+import {createHash} from 'node:crypto';
 
 const directory = await mkdtemp(join(tmpdir(), 'newslotgo-booking-'));
 process.env.SLOTGO_DB = join(directory, 'booking.sqlite');
@@ -110,13 +111,17 @@ test('parallel booking, branch isolation, move and cancellation', async () => {
     day, name: 'Запись для переноса', phone: '+79991234567', cancel: false,
   }, token);
   assert.equal(created.status, 200);
-  const appointment = await created.json() as { id: number };
+  const appointment = await created.json() as { id: number; version:number };
   const moved = await api('/api/private/visits', {
-    id: appointment.id, biz: 0, staff: staffA, service: 0, start: 690,
+    id: appointment.id, version:appointment.version, biz: 0, staff: staffA, service: 0, start: 690,
     day, name: 'Запись для переноса', phone: '+79991234567', cancel: false,
   }, token);
   assert.equal(moved.status, 200);
-  assert.equal((await moved.json() as { start: number }).start, 690);
+  const movedVisit=await moved.json() as {start:number,version:number};
+  assert.equal(movedVisit.start,690);assert.equal(movedVisit.version,appointment.version+1);
+  const stale=await api('/api/private/visits',{id:appointment.id,version:appointment.version,biz:0,staff:staffA,service:0,start:660,day,name:'Устаревшая форма',phone:'+79991234567',cancel:true},token);
+  assert.equal(stale.status,409);assert.equal((await stale.json() as {error:{code:string}}).error.code,'APPOINTMENT_VERSION_CONFLICT');
+  appointment.version=movedVisit.version;
 
   // A failed reschedule must leave the original appointment untouched.
   const blockerResponse = await api('/api/private/visits', {
@@ -126,7 +131,7 @@ test('parallel booking, branch isolation, move and cancellation', async () => {
   assert.equal(blockerResponse.status, 200);
   const blocker = await blockerResponse.json() as { id: number };
   const rejectedMove = await api('/api/private/visits', {
-    id: appointment.id, biz: 0, staff: staffA, service: 0, start: 780,
+    id: appointment.id, version:appointment.version, biz: 0, staff: staffA, service: 0, start: 780,
     day, name: 'Запись для переноса', phone: '+79991234567', cancel: false,
   }, token);
   assert.equal(rejectedMove.status, 409);
@@ -135,8 +140,30 @@ test('parallel booking, branch isolation, move and cancellation', async () => {
   assert.ok(unchangedRows.some((row) => row.id === appointment.id && row.start === 690));
   assert.ok(unchangedRows.some((row) => row.id === blocker.id && row.start === 780));
 
+  const account=(sql.prepare('SELECT account FROM appointments WHERE id=?').get(appointment.id) as {account:number}).account;
+  sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(?,'professional')").run(account);
+  const historyToken='booking-reliability-history-token-000000001';
+  const now=Date.now();
+  sql.prepare('INSERT INTO client_history_sessions(token_hash,account,phone,expires_at,created_at,last_used_at) VALUES(?,?,?,?,?,?)').run(createHash('sha256').update(historyToken).digest('hex'),account,common.phone,now+60000,now,now);
+  const auth={Authorization:'Bearer '+historyToken};
+  const history=await api(`/api/book/${slug}/client/history`,undefined,undefined,auth);
+  assert.equal(history.status,200);
+  const snapshot=(await history.json() as {appointments:Array<{id:number,version:number}>}).appointments.find(x=>x.id===appointment.id);
+  assert.equal(snapshot?.version,appointment.version);
+  const race=await Promise.all([
+   api('/api/private/visits',{id:appointment.id,version:appointment.version,biz:0,staff:staffA,service:0,start:690,day,name:'Изменено владельцем',phone:common.phone,cancel:false},token),
+   api(`/api/book/${slug}/client/appointments/${appointment.id}/reschedule`,{day,start:720,version:appointment.version},undefined,auth),
+  ]);
+  assert.deepEqual(race.map(x=>x.status).sort(),[200,409]);
+  const conflict=race.find(x=>x.status===409)!;
+  assert.equal((await conflict.json() as {error:{code:string}}).error.code,'APPOINTMENT_VERSION_CONFLICT');
+  const fresh=(await (await api('/api/private/visits',undefined,token)).json() as Array<{id:number,version:number,start:number}>).find(x=>x.id===appointment.id)!;
+  assert.equal(fresh.version,appointment.version+1);
+  const staleCancel=await api(`/api/book/${slug}/client/appointments/${appointment.id}/cancel`,{version:appointment.version},undefined,auth);
+  assert.equal(staleCancel.status,409);
+  appointment.version=fresh.version;
   const cancelled = await api('/api/private/visits', {
-    id: appointment.id, biz: 0, staff: staffA, service: 0, start: 690,
+    id: appointment.id, version:appointment.version, biz: 0, staff: staffA, service: 0, start: 690,
     day, name: 'Запись для переноса', phone: '+79991234567', cancel: true,
   }, token);
   assert.equal(cancelled.status, 200);
