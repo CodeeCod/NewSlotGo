@@ -281,7 +281,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       if(disabled.has(recipient.role))continue
       const link=db.prepare('SELECT bot_id,user_id FROM max_user_links WHERE account=? AND role=? AND ref=? ORDER BY updated_at DESC LIMIT 1').get(account,recipient.role,recipient.ref) as any
       if(!link)continue
-      enqueue(link.bot_id,account,event,link.user_id,text,'appointment:'+account+':'+visit.id+':'+event+':'+visit.day+':'+visit.start+':'+recipient.role)
+      enqueue(link.bot_id,account,event,link.user_id,text,'appointment:'+account+':'+visit.id+':'+event+':'+visit.day+':'+visit.start+':'+String(visit.service??'')+':'+recipient.role)
       count++
     }
     return count

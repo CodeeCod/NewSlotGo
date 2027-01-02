@@ -37,15 +37,18 @@ test('GreenSMS documentation distinguishes tariff option from module master swit
 })
 
 test('private visit API documents and enforces owner tenant isolation', () => {
-  const security = read('docs/PUBLIC-BOOKING-SECURITY.md');
-  const owners = read('server/owners.ts');
-  const integration = read('tests/integration.test.ts');
-  assert.match(security, /\/api\/private\/visits.*аккаунт.*id/i);
-  assert.match(owners, /rows\.some\(r=>r\.id===u\.id\)/);
-  assert.match(owners, /DELETE FROM appointments WHERE account=\? AND id=\?/);
-  assert.match(owners, /UPDATE appointments SET details=\? WHERE account=\? AND id=\?/);
-  assert.match(integration, /owner cannot edit or cancel another organization appointment by forged ID/);
-});
+  const security = read('docs/PUBLIC-BOOKING-SECURITY.md')
+  const owners = read('server/owners.ts')
+  const repository = read('server/appointments/repository.ts')
+  const service = read('server/appointments/service.ts')
+  const integration = read('tests/integration.test.ts')
+  assert.match(security, /\/api\/private\/visits.*аккаунт.*id/i)
+  assert.match(owners, /AppointmentService/)
+  assert.match(owners, /operationService\.(createAppointment|updateAppointment|cancelAppointment)/)
+  assert.match(repository, /WHERE account=\? AND id=\?/)
+  assert.match(service, /expectedVersion/)
+  assert.match(integration, /owner cannot edit or cancel another organization appointment by forged ID/)
+})
 
 test('README no longer describes tariff changes as an immediate full-month charge', () => {
   const readme = read('README.md')

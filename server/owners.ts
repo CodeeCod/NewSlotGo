@@ -11,7 +11,7 @@ import {adminRoutes,access,audit} from './admin'
 import {registerMaxOwnerRoutes} from './max'
 import {queueMaxAppointment} from './max-delivery'
 import {ownerMessageTemplateRoutes} from './message-templates'
-import {notify,enqueueNotification,sendVerificationMail,sendClientBookingConfirmation} from './mail'
+import {notify,enqueueNotification,sendVerificationMail,queueClientBookingConfirmation,cancelClientBookingConfirmation} from './mail'
 import {telegramRoutes} from './telegram'
 import {registerVkRoutes} from './vk'
 import {publicSite,avatarDir} from './config'
@@ -23,6 +23,7 @@ import {registerYooKassaOwnerRoutes} from './yookassa'
 import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
+import {AppointmentService, getAvailableSlots, createAppointmentEventDispatcher} from './appointments'
 import {upsertClient,attachLegacyClients,registerClientCrmRoutes} from './client-crm'
 import {registerClientLoyaltyRoutes,awardCompletedVisit,previewPromoForBooking,redeemPromoForBooking,clientDiscountSnapshot} from './client-loyalty'
 import {registerClientCrmTransferRoutes} from './client-crm-transfer'
@@ -33,6 +34,7 @@ import {requestRecovery,resetPassword} from './recovery'
 import {sendApiError} from './api-error'
 const derive=promisify(scrypt)
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
+let appointmentNotificationDispatcherStarted=false
 type AnalyticsSource={sourceType:'direct'|'organization'|'branch'|'staff'|'campaign',sourceId:number,branch:number|null,staff:number|null}
 function analyticsSource(account:number,raw:any):AnalyticsSource{
  const type=raw?.sourceType??(raw?.sg_campaign!==undefined||raw?.campaignId!==undefined?'campaign':raw?.sg_source==='qr'?raw?.sg_qr:raw?.staff!==undefined?'staff':raw?.branch!==undefined?'branch':'direct')
@@ -117,7 +119,12 @@ const priceBatch=z.object({prices:z.array(serviceSchema.pick({price:true,minutes
 function storeCatalog(id:number,items:Service[],admin:boolean){
  sql.prepare('INSERT INTO catalogs(account,items) VALUES(?,?) ON CONFLICT(account) DO UPDATE SET items=excluded.items').run(id,JSON.stringify(items))
 }
+function serviceIsValid(input:Visit,id:number,biz:number){
+ const items=catalog(id,biz),service=items[input.service],employee=team(id).find(e=>e.id===input.staff)
+ return !!service&&!!employee?.active&&assigned(service,input.staff,input.branch??employee.branch)&&input.biz===biz
+}
 export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolean}>){
+ const appointmentService=new AppointmentService(sql)
  sql.exec('CREATE TABLE IF NOT EXISTS booking_pages(account INTEGER PRIMARY KEY,slug TEXT UNIQUE NOT NULL,enabled INTEGER NOT NULL DEFAULT 0)')
   const bookingPageColumns=sql.prepare('PRAGMA table_info(booking_pages)').all() as {name:string}[]
   if(!bookingPageColumns.some(column=>column.name==='promo_enabled'))sql.exec('ALTER TABLE booking_pages ADD COLUMN promo_enabled INTEGER NOT NULL DEFAULT 1')
@@ -158,17 +165,18 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const paused=!!access(id).paused||restricted||billingPaused
  return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted,billingPaused,promoEnabled:row.promo_enabled!==0}
  }
- function available(id:number,biz:number,day:string,staff:number,service:number){
- const items=catalog(id,biz),s=items[service],employee=team(id).find(e=>e.id===staff)
- if(!s?.active||!employee?.active||!assigned(s,staff,employee.branch)||day<today()||day>shift(today(),90))return []
- const busy=visits(id).filter(r=>r.staff===staff&&r.day===day)
- const times:number[]=[]
- for(let t=540;t+s.minutes<=1200;t+=15){
- if(day===today()&&t<=minute()||!working(employee,day,t,s.minutes))continue
- if(!busy.some(r=>r.start<t+s.minutes&&r.start+items[r.service].minutes>t))times.push(t)
- }
- return times
- }
+ function available(id:number,biz:number,day:string,staff:number,service:number,excludeAppointmentId?:number,allowInactiveCurrent=false,branchId?:number){
+ const items=catalog(id,biz),selected=items[service],employee=team(id).find(e=>e.id===staff),branch=branchId??employee?.branch??0
+ if(!selected||(!selected.active&&!allowInactiveCurrent)||!employee?.active||!assigned(selected,staff,branch)||day>shift(today(),90))return []
+ return getAvailableSlots(sql,{
+  accountId:id,day,staffId:staff,serviceId:service,durationMinutes:selected.minutes,
+  nowDay:today(),nowMinute:minute(),excludeAppointmentId,
+  isWorking:(slotDay,start,duration)=>working(employee,slotDay,start,duration),
+  isServiceAvailable:()=>!!selected&&(selected.active||allowInactiveCurrent)&&assigned(selected,staff,branch),
+  isStaffAvailable:()=>!!employee.active,
+  getServiceDuration:serviceId=>items[serviceId]?.minutes??null,
+ })
+}
  app.use('/api/book/:slug',(req,res,next)=>{
  const org=sql.prepare('SELECT id,company,biz FROM owners JOIN booking_pages ON account=id WHERE (slug=? OR EXISTS (SELECT 1 FROM booking_page_aliases a WHERE a.account=owners.id AND a.slug=?)) AND enabled=1').get(req.params.slug,req.params.slug)
  if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online||!hasOption((org as any).id,'calendar')||billingSummary((org as any).id).overdue){sendApiError(res,404,'Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
@@ -235,36 +243,25 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!phone){sendApiError(res,401,'Сессия клиента истекла. Подтвердите телефон ещё раз.');return}
   const appointmentId=Number(req.params.appointmentId)
   if(!Number.isSafeInteger(appointmentId)||appointmentId<=0){sendApiError(res,400,'Некорректный номер записи.');return}
-  const result=sql.transaction(()=>{
-   const row=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(id,appointmentId) as {details:string}|undefined
-   if(!row)return {status:404 as const,message:'Запись не найдена.'}
-   let appointment:any
-   try{appointment={...JSON.parse(row.details),id:appointmentId}}catch{return {status:409 as const,message:'Не удалось прочитать запись.'}}
-   const normalized=normalizePhone(appointment.phone)
+  const current=appointmentService.getAppointment({accountId:id,source:'public_web',actor:{role:'client'}},appointmentId)
+   if(!current){sendApiError(res,404,'Запись не найдена.');return}
+   const originalAppointment={...current.details,id:current.id} as Visit
    const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number}|undefined
-   if(!client||normalized!==phone||Number(appointment.clientId)!==client.id)return {status:404 as const,message:'Запись не найдена.'}
-   const starts=Date.parse(appointment.day+'T'+String(Math.floor(appointment.start/60)).padStart(2,'0')+':'+String(appointment.start%60).padStart(2,'0')+':00+03:00')
-   if(!Number.isFinite(starts)||starts<=Date.now())return {status:409 as const,message:'Запись уже началась или завершилась. Отмена через VK недоступна.'}
-   upsertClient(id,appointment.name,phone,appointmentId,'booking_cancelled',{day:appointment.day,start:appointment.start,service:appointment.service,staff:appointment.staff,branch:appointment.branch??0})
-   const deleted=sql.prepare('DELETE FROM appointments WHERE account=? AND id=?').run(id,appointmentId)
-   if(!deleted.changes)return {status:404 as const,message:'Запись не найдена.'}
-   enqueueNotification('cancelled',id,appointment.day+' '+time(appointment.start)+' МСК')
-   return {status:200 as const,appointment}
-  }).immediate()
-  if(result.status!==200){sendApiError(res,result.status,result.message);return}
-  const appointment=result.appointment
-  vk.notifyAppointment(id,appointment,'cancelled')
-  queueMaxAppointment(id,appointment,'cancelled')
-  cancelPendingGreenSmsReminders(id,appointment.id)
-  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
-  const serviceName=catalog(id,biz)[appointment.service]?.name||'услуга'
-  queueGreenSms(id,'cancelled','client-vk-'+appointment.id+'-cancelled-'+Date.now(),phone,company+': запись отменена на '+appointment.day+' в '+time(appointment.start)+'. Услуга: '+serviceName+'.',{
-   client_name:appointment.name,service_name:serviceName,employee_name:team(id).find(e=>e.id===appointment.staff)?.name||'',
-   booking_date:appointment.day,booking_time:time(appointment.start),company_name:company,
-   branch_name:branches(id).find(b=>b.id===appointment.branch)?.name||'',
-  })
-  telegram.notifyAppointment(id,appointment,'cancelled')
-  telegram.notifyTeamAppointment(id,appointment,'cancelled')
+   if(!client||normalizePhone(originalAppointment.phone)!==phone||Number((current.details as Record<string,unknown>).clientId)!==client.id){sendApiError(res,404,'Запись не найдена.');return}
+   const starts=Date.parse(originalAppointment.day+'T'+String(Math.floor(originalAppointment.start/60)).padStart(2,'0')+':'+String(originalAppointment.start%60).padStart(2,'0')+':00+03:00')
+   if(!Number.isFinite(starts)||starts<=Date.now()){sendApiError(res,409,'Запись уже началась или завершилась. Отмена через VK недоступна.');return}
+   const operationService=new AppointmentService(sql,{dispatchNotifications:true,
+    isAllowed:(_context,_operation,snapshot)=>!!snapshot&&Number(snapshot.details.clientId)===client.id&&normalizePhone(String(snapshot.details.phone||''))===phone,
+    syncCrm:({previous})=>{if(previous)upsertClient(id,originalAppointment.name,phone,appointmentId,'booking_cancelled',{day:originalAppointment.day,start:originalAppointment.start,service:originalAppointment.service,staff:originalAppointment.staff,branch:originalAppointment.branch??0})},
+    syncReminders:({previous})=>{if(previous){const item={...previous.details,id:previous.id} as Visit;telegram.notifyAppointment(id,item,'cancelled');telegram.notifyTeamAppointment(id,item,'cancelled')}},
+   })
+   const result=operationService.cancelAppointment({
+    accountId:id,source:'public_web',actor:{role:'client',clientId:client.id},
+    requestId:'client-cancel:'+appointmentId+':'+current.version,
+    idempotencyKey:'client-cancel:'+appointmentId+':'+current.version,expectedVersion:current.version,
+   },appointmentId)
+   if(!result.ok){sendApiError(res,result.error.code==='APPOINTMENT_NOT_FOUND'?404:409,result.error.message);return}
+   const appointment={...result.data.details,id:result.data.id} as Visit
   void telegram.drain()
   audit('Клиент отменил запись через VK','Организация № '+id+' · Запись № '+appointment.id)
   res.json({ok:true,id:appointment.id})
@@ -278,38 +275,35 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const appointmentId=Number(req.params.appointmentId)
   const parsed=z.object({day:z.string().date(),start:z.number().int().min(540).max(1170).refine(value=>value%15===0)}).strict().safeParse(req.body)
   if(!Number.isSafeInteger(appointmentId)||appointmentId<=0||!parsed.success){sendApiError(res,400,'Проверьте дату и время новой записи.');return}
-  const result=sql.transaction(()=>{
-   const row=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(id,appointmentId) as {details:string}|undefined
-   if(!row)return {status:404 as const,message:'Запись не найдена.'}
-   let appointment:any
-   try{appointment={...JSON.parse(row.details),id:appointmentId}}catch{return {status:409 as const,message:'Не удалось прочитать запись.'}}
+  const current=appointmentService.getAppointment({accountId:id,source:'public_web',actor:{role:'client'}},appointmentId)
+   if(!current){sendApiError(res,404,'Запись не найдена.');return}
+   const originalAppointment={...current.details,id:current.id} as Visit
    const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number}|undefined
-   if(!client||normalizePhone(appointment.phone)!==phone||Number(appointment.clientId)!==client.id)return {status:404 as const,message:'Запись не найдена.'}
-   const starts=Date.parse(appointment.day+'T'+String(Math.floor(appointment.start/60)).padStart(2,'0')+':'+String(appointment.start%60).padStart(2,'0')+':00+03:00')
-   if(!Number.isFinite(starts)||starts<=Date.now())return {status:409 as const,message:'Запись уже началась или завершилась. Перенос через VK недоступен.'}
-   if(!available(id,biz,parsed.data.day,appointment.staff,appointment.service).includes(parsed.data.start))return {status:409 as const,message:'Это время уже недоступно. Выберите другой интервал.'}
-   const updated={...appointment,day:parsed.data.day,start:parsed.data.start}
-   const clientId=upsertClient(id,updated.name,phone,appointmentId,'booking_updated',{day:updated.day,start:updated.start,service:updated.service,staff:updated.staff,branch:updated.branch??0})
-   if(clientId)updated.clientId=clientId
-   const changed=sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify(updated),id,appointmentId)
-   if(!changed.changes)return {status:404 as const,message:'Запись не найдена.'}
-   enqueueNotification('changed',id,updated.day+' '+time(updated.start)+' МСК')
-   return {status:200 as const,appointment:updated}
-  }).immediate()
-  if(result.status!==200){sendApiError(res,result.status,result.message);return}
-  const appointment=result.appointment
-  vk.notifyAppointment(id,appointment,'changed')
-  queueMaxAppointment(id,appointment,'changed')
-  cancelPendingGreenSmsReminders(id,appointment.id)
-  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
-  const serviceName=catalog(id,biz)[appointment.service]?.name||'услуга'
-  queueGreenSms(id,'changed','client-vk-'+appointment.id+'-changed-'+appointment.day+'-'+appointment.start,phone,company+': запись перенесена на '+appointment.day+' в '+time(appointment.start)+'. Услуга: '+serviceName+'.',{
-   client_name:appointment.name,service_name:serviceName,employee_name:team(id).find(e=>e.id===appointment.staff)?.name||'',
-   booking_date:appointment.day,booking_time:time(appointment.start),company_name:company,
-   branch_name:branches(id).find(b=>b.id===appointment.branch)?.name||'',
-  })
-  telegram.notifyAppointment(id,appointment,'changed')
-  telegram.notifyTeamAppointment(id,appointment,'changed')
+   if(!client||normalizePhone(originalAppointment.phone)!==phone||Number((current.details as Record<string,unknown>).clientId)!==client.id){sendApiError(res,404,'Запись не найдена.');return}
+   const starts=Date.parse(originalAppointment.day+'T'+String(Math.floor(originalAppointment.start/60)).padStart(2,'0')+':'+String(originalAppointment.start%60).padStart(2,'0')+':00+03:00')
+   if(!Number.isFinite(starts)||starts<=Date.now()){sendApiError(res,409,'Запись уже началась или завершилась. Перенос через VK недоступен.');return}
+   const context={
+    accountId:id,source:'public_web' as const,actor:{role:'client' as const,clientId:client.id},
+    requestId:'client-reschedule:'+appointmentId+':'+current.version+':'+parsed.data.day+':'+parsed.data.start,
+    idempotencyKey:'client-reschedule:'+appointmentId+':'+current.version+':'+parsed.data.day+':'+parsed.data.start,
+    expectedVersion:current.version,
+   }
+   const service=new AppointmentService(sql,{dispatchNotifications:true,
+    isAllowed:(_context,_operation,snapshot)=>!!snapshot&&Number(snapshot.details.clientId)===client.id&&normalizePhone(String(snapshot.details.phone||''))===phone,
+    syncCrm:({current})=>{
+     if(!current)return
+     const clientId=upsertClient(id,String(current.details.name||originalAppointment.name),phone,appointmentId,'booking_updated',{day:current.details.day,start:current.details.start,service:current.details.service,staff:current.details.staff,branch:current.details.branch??0})
+     return clientId?{clientId}:undefined
+    },
+    syncReminders:({current})=>{if(current){const item={...current.details,id:current.id} as Visit;telegram.notifyAppointment(id,item,'changed');telegram.notifyTeamAppointment(id,item,'changed')}},
+    isAvailable:({context:ctx,previous,details:next})=>{
+    if(!previous)return false
+    const prior={...previous.details,id:previous.id} as Visit
+    return available(ctx.accountId,biz,String(next.day),prior.staff,prior.service,prior.id,false,prior.branch??team(ctx.accountId).find(member=>member.id===prior.staff)?.branch??0).includes(Number(next.start))
+   }})
+   const result=service.rescheduleAppointment(context,appointmentId,{day:parsed.data.day,start:parsed.data.start})
+   if(!result.ok){sendApiError(res,result.error.code==='APPOINTMENT_NOT_FOUND'?404:409,result.error.message);return}
+  const appointment={...result.data.details,id:result.data.id} as Visit
   void telegram.drain()
   audit('Клиент перенёс запись через VK','Организация № '+id+' · Запись № '+appointment.id)
   res.json({ok:true,id:appointment.id,day:appointment.day,start:appointment.start})
@@ -336,54 +330,74 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const p=selection.extend({name,branch:z.number().int().nonnegative().optional(),detail:z.string().trim().max(160).optional(),phone:z.string().max(30),email:z.union([z.string().trim().toLowerCase().email().max(200),z.literal('')]).optional(),emailConsent:z.preprocess(value=>value===true||value==='on'||value==='true',z.boolean()).optional().default(false),verificationToken:z.string().min(32).max(128).optional(),promoCode:z.string().trim().max(32).optional(),start:z.number().int(),analyticsSession:z.string().regex(/^[A-Za-z0-9._:-]{16,128}$/).optional(),attribution:z.unknown().optional()}).refine(value=>!value.emailConsent||!!value.email).safeParse(req.body)
  if(!p.success){sendApiError(res,400,'Проверьте имя и телефон.');return}
  const u=p.data,{analyticsSession,attribution,verificationToken,promoCode,...bookingData}=u,source=analyticsSource(id,attribution),sessionHash=analyticsSessionHash(analyticsSession),requestHash=digest(JSON.stringify({...bookingData,promoCode:promoCode||''}))
- const result=sql.transaction(()=>{
-  const previous=sql.prepare('SELECT request_hash,response FROM booking_idempotency WHERE account=? AND key=?').get(id,key) as {request_hash:string,response:string}|undefined
-  if(previous){
-   if(previous.request_hash!==requestHash)return {status:409 as const,message:'Ключ запроса уже использован для другой записи.'}
-   return {status:200 as const,response:JSON.parse(previous.response),replayed:true}
-  }
-  if(!available(id,biz,u.day,u.staff,u.service).includes(u.start))return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
-  const promoVisibility=sql.prepare('SELECT promo_enabled FROM booking_pages WHERE account=?').get(id) as {promo_enabled:number}|undefined
-   if(promoCode&&promoVisibility?.promo_enabled===0)return {status:409 as const,message:'Промокоды отключены для онлайн-записи.'}
-   const promo=promoCode?previewPromoForBooking(id,promoCode,u.phone):null
-  if(promoCode&&!promo)return {status:409 as const,message:'Промокод недействителен, уже использован или больше не действует.'}
-  const branch=team(id).find(e=>e.id===u.staff)!.branch??0
-  if(u.branch!==undefined&&u.branch!==branch)return {status:409 as const,message:'Время недоступно. Выберите другой интервал.'}
-  if(hasOption(id,'crm')&&getClientCrmSettings(id).smsVerificationEnabled&&!consumeClientPhoneVerification(id,u.phone,verificationToken||''))return {status:403 as const,message:'Сначала подтвердите номер телефона по SMS.'}
-  const bookingSource={...source,branch,staff:u.staff}
-  const appointmentId=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify({...bookingData,biz,branch})).lastInsertRowid)
-  const clientId=upsertClient(id,bookingData.name,bookingData.phone,appointmentId,'booking_created',{day:bookingData.day,start:bookingData.start,service:bookingData.service,staff:bookingData.staff,branch})
-  const promoSnapshot=promo&&clientId?redeemPromoForBooking(id,promo,clientId,appointmentId,catalog(id,biz)[bookingData.service]?.price||0):null
-  const loyaltyDiscount=clientId?clientDiscountSnapshot(id,clientId):null
-  if(clientId)sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...bookingData,biz,branch,clientId,...(promoSnapshot?{promo:promoSnapshot}:{}),...(loyaltyDiscount?{loyaltyDiscount}:{})}),id,appointmentId)
-  const response={ok:true,id:appointmentId}
-  sql.prepare('INSERT INTO booking_idempotency(account,key,request_hash,response,created) VALUES(?,?,?,?,?)')
-   .run(id,key,requestHash,JSON.stringify(response),Date.now())
-  sql.prepare('INSERT INTO qr_booking_attribution(account,appointment_id,source_type,source_id,branch,staff,created) VALUES(?,?,?,?,?,?,?)')
-   .run(id,appointmentId,bookingSource.sourceType,bookingSource.sourceId,bookingSource.branch,bookingSource.staff,Date.now())
-  recordAnalyticsEvent(id,'booking_created',bookingSource,sessionHash,appointmentId)
-  enqueueNotification('created',id,u.day+' '+time(u.start)+' МСК')
-  return {status:201 as const,response,replayed:false}
- }).immediate()
- if('message'in result){sendApiError(res,result.status,result.message||'Не удалось выполнить запись.');return}
- if(result.status===201){
-  vk.notifyAppointment(id,{...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0},'created')
-  queueMaxAppointment(id,{...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0,phone:normalizePhone(u.phone)||u.phone},'created')
-  notifyNewAppointment(id,u.staff,result.response.id,u.day,u.start)
+ const existing=sql.prepare('SELECT request_hash,response FROM booking_idempotency WHERE account=? AND key=?').get(id,key) as {request_hash:string,response:string}|undefined
+ if(existing){
+  if(existing.request_hash!==requestHash){sendApiError(res,409,'Ключ запроса уже использован для другой записи.');return}
+  const response=JSON.parse(existing.response) as {ok:boolean,id:number}
+  res.status(200).json(response)
+  return
+ }
+ const promoVisibility=sql.prepare('SELECT promo_enabled FROM booking_pages WHERE account=?').get(id) as {promo_enabled:number}|undefined
+ if(promoCode&&promoVisibility?.promo_enabled===0){sendApiError(res,409,'Промокоды отключены для онлайн-записи.');return}
+ const promo=promoCode?previewPromoForBooking(id,promoCode,u.phone):null
+ if(promoCode&&!promo){sendApiError(res,409,'Промокод недействителен, уже использован или больше не действует.');return}
+ const employee=team(id).find(e=>e.id===u.staff)
+ if(!employee){sendApiError(res,409,'Время недоступно. Выберите другой интервал.');return}
+ const branch=employee.branch??0
+ if(u.branch!==undefined&&u.branch!==branch){sendApiError(res,409,'Время недоступно. Выберите другой интервал.');return}
+ const bookingSource={...source,branch,staff:u.staff}
+ const details={...bookingData,biz,branch}
+ const operationService=new AppointmentService(sql,{dispatchNotifications:true,
+  validate:(_context,_operation,_previous)=>{
+   if(hasOption(id,'crm')&&getClientCrmSettings(id).smsVerificationEnabled&&
+      !consumeClientPhoneVerification(id,u.phone,verificationToken||'')){
+    return {ok:false,error:{code:'VERIFICATION_REQUIRED',message:'Сначала подтвердите номер телефона по SMS.'}}
+   }
+   return null
+  },
+  isAvailable:()=>available(id,biz,u.day,u.staff,u.service).includes(u.start),
+  syncCrm:({current})=>{
+   if(!current)return
+   const clientId=upsertClient(id,bookingData.name,bookingData.phone,current.id,'booking_created',{
+    day:bookingData.day,start:bookingData.start,service:bookingData.service,staff:bookingData.staff,branch,
+   })
+   if(clientId){
+    const promoSnapshot=promo?redeemPromoForBooking(id,promo,clientId,current.id,catalog(id,biz)[bookingData.service]?.price||0):null
+    const loyaltyDiscount=clientDiscountSnapshot(id,clientId)
+    return {clientId,...(promoSnapshot?{promo:promoSnapshot}:{}),...(loyaltyDiscount?{loyaltyDiscount}:{})}
+   }
+   return {}
+  },
+  syncReminders:({current})=>{if(current){const item={...current.details,id:current.id} as Visit;telegram.notifyAppointment(id,item,'created');telegram.notifyTeamAppointment(id,item,'created')}},
+  syncAudit:({current})=>{
+   if(!current)return
+   const response={ok:true,id:current.id}
+   sql.prepare('INSERT INTO booking_idempotency(account,key,request_hash,response,created) VALUES(?,?,?,?,?)')
+    .run(id,key,requestHash,JSON.stringify(response),Date.now())
+   sql.prepare('INSERT INTO qr_booking_attribution(account,appointment_id,source_type,source_id,branch,staff,created) VALUES(?,?,?,?,?,?,?)')
+    .run(id,current.id,bookingSource.sourceType,bookingSource.sourceId,bookingSource.branch,bookingSource.staff,Date.now())
+   recordAnalyticsEvent(id,'booking_created',bookingSource,sessionHash,current.id)
+  },
+ })
+ const operationKey=key
+ const result=operationService.createAppointment({
+  accountId:id,source:'public_web',actor:{role:'guest'},requestId:'public-booking:'+key,idempotencyKey:operationKey,
+ },details)
+ if(!result.ok){
+  const status=result.error.code==='VERIFICATION_REQUIRED'?403:409
+  sendApiError(res,status,result.error.message)
+  return
+ }
+ const response={ok:true,id:result.data.id}
+ const operationResult={status:result.replayed?200:201,response,replayed:!!result.replayed}
+ if(operationResult.status===201){
   const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
   const serviceName=catalog(id,biz)[u.service]?.name||'услуга'
-  void sendClientBookingConfirmation({account:id,phone:u.phone,email:u.email,consent:u.emailConsent,appointmentId:result.response.id,clientName:u.name,companyName:company,serviceName,day:u.day,time:time(u.start),employeeName:team(id).find(e=>e.id===u.staff)?.name||''})
-  queueGreenSms(id,'created','public-booking-'+result.response.id+'-created',u.phone,
-   company+': запись создана на '+u.day+' в '+time(u.start)+'. Услуга: '+serviceName+'.',{
-    client_name:u.name,service_name:serviceName,employee_name:team(id).find(e=>e.id===u.staff)?.name||'',
-    booking_date:u.day,booking_time:time(u.start),company_name:company,
-    branch_name:branches(id).find(b=>b.id===bookingData.branch)?.name||'',
-   })
  }
- const appointment={...bookingData,id:result.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0}
- const telegramLink=telegram.issueLink(id,u.phone,result.response.id)
- if(result.status===201){telegram.notifyAppointment(id,appointment,'created');telegram.notifyTeamAppointment(id,appointment,'created');void telegram.drain()}
- res.status(result.status).json({...result.response,...(telegramLink?{telegramLink}:{})})
+ const appointment={...bookingData,id:operationResult.response.id,biz,branch:team(id).find(e=>e.id===u.staff)?.branch??0}
+ const telegramLink=telegram.issueLink(id,u.phone,operationResult.response.id)
+ if(operationResult.status===201){void telegram.drain()}
+ res.status(operationResult.status).json({...operationResult.response,...(telegramLink?{telegramLink}:{})})
  })
  app.get('/api/account/email/verify',(req,res)=>{
   const token=typeof req.query.token==='string'?req.query.token:''
@@ -500,7 +514,53 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  registerMaxOwnerRoutes(app,audit)
  ownerMessageTemplateRoutes(app,audit)
  const vk=registerVkRoutes(app,sql,audit)
- const telegram=telegramRoutes(app,sql,audit,(account,appointment,event)=>vk.notifyAppointment(account,appointment,event))
+ const telegram=telegramRoutes(app,sql,audit)
+ if(!appointmentNotificationDispatcherStarted){
+  const dispatcher=createAppointmentEventDispatcher(sql,async job=>{
+   if(job.channel!=='slotgo_fanout')throw new Error('Unsupported appointment delivery channel')
+   const event=JSON.parse(job.payload) as {
+    eventId:string;eventType:string;accountId:number;appointmentId:number;appointmentVersion:number;source:string;
+    previousState?:{id:number;details:Record<string,unknown>};currentState?:{id:number;details:Record<string,unknown>}
+   }
+   if(event.eventId!==job.event_id||!Number.isSafeInteger(event.accountId))throw new Error('Invalid appointment event payload')
+   const snapshot=event.currentState||event.previousState
+   if(!snapshot)return
+   const account=event.accountId
+   const visit={...snapshot.details,id:snapshot.id} as Visit
+   const eventName=event.eventType==='appointment.created'?'created':event.eventType==='appointment.cancelled'?'cancelled':'changed'
+   vk.notifyAppointment(account,visit,eventName)
+   // Telegram's own transaction hook queues client reminders and team notifications.
+   // Preserve the previous cross-channel behavior for Telegram-originated actions.
+   if(event.source==='telegram')return
+   queueMaxAppointment(account,visit,eventName)
+   if(eventName==='created')notifyNewAppointment(account,Number(visit.staff),visit.id,String(visit.day),Number(visit.start))
+   if(eventName==='changed'||eventName==='cancelled')cancelPendingGreenSmsReminders(account,visit.id)
+   const owner=sql.prepare('SELECT company,biz FROM owners WHERE id=?').get(account) as {company:string;biz:number}|undefined
+   const company=owner?.company||'SlotGo'
+   const biz=Number(visit.biz)
+   const items=catalog(account,Number.isSafeInteger(biz)?biz:(owner?.biz??0))
+   const serviceName=items[Number(visit.service)]?.name||'услуга'
+   const employeeName=team(account).find(person=>person.id===Number(visit.staff))?.name||''
+   if(eventName==='created'&&event.source==='public_web')queueClientBookingConfirmation({
+    account,phone:String(visit.phone||''),email:typeof snapshot.details.email==='string'?snapshot.details.email:null,consent:snapshot.details.emailConsent===true,
+    appointmentId:visit.id,appointmentVersion:event.appointmentVersion,clientName:String(visit.name||''),companyName:company,serviceName,day:String(visit.day),time:time(Number(visit.start)),employeeName,
+   })
+   if(eventName==='changed'||eventName==='cancelled')cancelClientBookingConfirmation(account,visit.id)
+   const branchName=branches(account).find(branch=>branch.id===Number(visit.branch??0))?.name||''
+   const label=eventName==='created'?'запись создана':eventName==='cancelled'?'запись отменена':'запись изменена'
+   const when=String(visit.day)+' в '+time(Number(visit.start))
+   queueGreenSms(account,eventName,'appointment-'+visit.id+'-'+event.eventId,String(visit.phone||''),
+    company+': '+label+' на '+String(visit.day)+' в '+time(Number(visit.start))+'. Услуга: '+serviceName+'.',{
+     client_name:String(visit.name||''),service_name:serviceName,employee_name:employeeName,
+     booking_date:String(visit.day),booking_time:time(Number(visit.start)),company_name:company,branch_name:branchName,
+    })
+   enqueueNotification(eventName,account,when+' МСК','appointment:'+event.eventId)
+  })
+  const timer=setInterval(()=>{void dispatcher.drain()},1000)
+  timer.unref?.()
+  void dispatcher.drain()
+  appointmentNotificationDispatcherStarted=true
+ }
  app.get('/api/private/telegram-notifications',(_,res)=>{if(!hasOption(res.locals.id,'telegram')){sendApiError(res,403,'Telegram-бот не входит в ваш тариф.');return}res.json(telegram.getSettings(res.locals.id))})
  app.post('/api/private/telegram-notifications',(req,res)=>{
   if(!hasOption(res.locals.id,'telegram')){sendApiError(res,403,'Telegram-бот недоступен на платформе или не входит в ваш тариф.');return}
@@ -796,88 +856,100 @@ app.post('/api/private/password',async(req,res)=>{
  res.json(team(id))
  })
  app.post('/api/private/visits',(req,res)=>{
- const {id,biz}=res.locals
- if(!hasOption(id,'calendar')){sendApiError(res,403,'Календарь и расписания не входят в тариф.');return}
- const p=booking.safeParse(req.body)
- if(!p.success){sendApiError(res,400,'Некорректный запрос.');return}
- const {cancel,...details}=p.data
-  const phone=normalizePhone(details.phone)
+  const {id,biz}=res.locals
+  if(!hasOption(id,'calendar')){sendApiError(res,403,'Календарь и расписания не входят в тариф.');return}
+  const parsed=booking.safeParse(req.body)
+  if(!parsed.success){sendApiError(res,400,'Некорректный запрос.');return}
+  const {cancel,...input}=parsed.data
+  const phone=normalizePhone(input.phone)
   if(!cancel&&!phone){sendApiError(res,400,'Укажите корректный номер телефона.');return}
-  if(phone)details.phone=phone
- const result=sql.transaction(()=>{
-  const rows=visits(id)
-  const employee=team(id).find(e=>e.id===details.staff)
-  const u={...details,branch:employee?.branch??0}
-  const items=catalog(id,biz),service=items[u.service]
-  if(u.id&&!rows.some(r=>r.id===u.id))return {status:409 as const,message:undefined}
-  if(cancel&&u.id){
-   upsertClient(id,u.name,u.phone,u.id,'booking_cancelled',{day:u.day,start:u.start,service:u.service,staff:u.staff,branch:u.branch??employee?.branch??0})
-   sql.prepare('DELETE FROM appointments WHERE account=? AND id=?').run(id,u.id)
-   enqueueNotification('cancelled',id,u.day+' '+time(u.start)+' МСК')
-   return {status:200 as const,visit:u,event:'cancelled' as const}
-  }
-  if(!service||(!service.active&&!rows.some(r=>r.id===u.id&&r.service===u.service)))return {status:422 as const,message:'Услуга больше не доступна. Обновите прайс, войдя заново.'}
-  if(!employee?.active||!assigned(service,u.staff,u.branch))return {status:422 as const,message:'Услуга недоступна у этого исполнителя или в его филиале.'}
-  const end=(r:Visit)=>r.start+items[r.service].minutes
-  if(u.biz!==biz||!normalizePhone(u.phone)||u.day<today()||u.day===today()&&u.start<=minute()||!working(employee,u.day,u.start,service.minutes)||rows.some(r=>r.id!==u.id&&r.staff===u.staff&&r.day===u.day&&r.start<end(u)&&end(r)>u.start))return {status:409 as const,message:undefined}
-  if(!u.id)u.id=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(id,JSON.stringify(u)).lastInsertRowid)
-  const event=p.data.id?'changed' as const:'created' as const
-  const clientId=upsertClient(id,u.name,u.phone,u.id,event==='created'?'booking_created':'booking_updated',{day:u.day,start:u.start,service:u.service,staff:u.staff,branch:u.branch})
-  const stored=clientId?{...u,clientId}:u
-  sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify(stored),id,u.id)
-  enqueueNotification(event,id,u.day+' '+time(u.start)+' МСК')
-  return {status:200 as const,visit:u,event}
- }).immediate()
- if(result.status!==200){if(result.message)res.status(result.status).send(result.message);else res.sendStatus(result.status);return}
- vk.notifyAppointment(id,result.visit,result.event)
- queueMaxAppointment(id,result.visit,result.event)
- if(result.event==='created')notifyNewAppointment(id,result.visit.staff,result.visit.id,result.visit.day,result.visit.start)
- if(result.event==='changed'||result.event==='cancelled')cancelPendingGreenSmsReminders(id,result.visit.id)
- const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(id) as {company:string}|undefined)?.company||'SlotGo'
- const serviceName=catalog(id,biz)[result.visit.service]?.name||'услуга'
- queueGreenSms(id,result.event,'owner-visit-'+result.visit.id+'-'+result.event+'-'+result.visit.day+'-'+result.visit.start,
-  result.visit.phone,company+': '+(result.event==='created'?'запись создана':result.event==='cancelled'?'запись отменена':'запись изменена')+' на '+result.visit.day+' в '+time(result.visit.start)+'. Услуга: '+serviceName+'.',{
-   client_name:result.visit.name,service_name:serviceName,employee_name:team(id).find(e=>e.id===result.visit.staff)?.name||'',
-   booking_date:result.visit.day,booking_time:time(result.visit.start),company_name:company,
-   branch_name:branches(id).find(b=>b.id===result.visit.branch)?.name||'',
+  if(phone)input.phone=phone
+  const employee=team(id).find(e=>e.id===input.staff)
+  const details={...input,branch:employee?.branch??0}
+  const previous=details.id?appointmentService.getAppointment({accountId:id,source:'owner',actor:{role:'owner',actorId:id}},details.id):null
+  if(details.id&&!previous){res.sendStatus(409);return}
+  const isReschedule=!!previous&&(previous.details.day!==details.day||previous.details.start!==details.start)
+  const operationService=new AppointmentService(sql,{dispatchNotifications:true,
+   isAvailable:({previous:old,details:next})=>{
+    const candidate={...(old?.details||{}),...next} as Visit
+    if(candidate.biz!==biz||!normalizePhone(candidate.phone))return false
+    return available(id,biz,candidate.day,candidate.staff,candidate.service,old?.id,
+      !!old&&old.details.service===candidate.service,candidate.branch??0).includes(candidate.start)
+   },
+   syncCrm:({operation,previous:old,current})=>{
+    const snapshot=operation==='cancel'?old:current
+    if(!snapshot)return
+    const value=snapshot.details
+    const event=operation==='create'?'booking_created':operation==='cancel'?'booking_cancelled':'booking_updated'
+    const clientId=upsertClient(id,String(value.name||''),String(value.phone||''),snapshot.id,event,{
+     day:value.day,start:value.start,service:value.service,staff:value.staff,branch:value.branch??0,
+    })
+    if(operation!=='cancel'&&clientId)return {clientId}
+   },
+   syncReminders:({operation,previous:old,current})=>{
+    const snapshot=operation==='cancel'?old:current
+    if(snapshot){const item={...snapshot.details,id:snapshot.id} as Visit;const event=operation==='cancel'?'cancelled':operation==='create'?'created':'changed';telegram.notifyAppointment(id,item,event);telegram.notifyTeamAppointment(id,item,event)}
+   },
   })
- telegram.notifyAppointment(id,result.visit,result.event)
- telegram.notifyTeamAppointment(id,result.visit,result.event)
- void telegram.drain()
- res.json(result.visit)
+  const operationKey=req.get('Idempotency-Key')||'owner-visit:'+randomBytes(18).toString('hex')
+  const context={accountId:id,source:'owner' as const,actor:{role:'owner' as const,actorId:id},
+   requestId:operationKey,idempotencyKey:operationKey,...(previous?{expectedVersion:previous.version}:{})}
+  const result=cancel&&details.id
+   ? operationService.cancelAppointment(context,details.id)
+   : !serviceIsValid(details,id,biz)
+    ? null
+    : previous
+     ? (isReschedule?operationService.rescheduleAppointment(context,details.id!,details as unknown as Record<string,unknown>)
+       :operationService.updateAppointment(context,details.id!,details as unknown as Record<string,unknown>))
+     : operationService.createAppointment(context,details as unknown as Record<string,unknown>)
+  if(!result||!result.ok){
+   if(result&&!result.ok)sendApiError(res,409,result.error.message)
+   else sendApiError(res,422,'Услуга или сотрудник недоступны. Проверьте данные записи.')
+   return
+  }
+  const visit={...result.data.details,id:result.data.id} as Visit
+  const event=cancel?'cancelled':previous?'changed':'created'
+  void telegram.drain()
+  res.json(visit)
  })
- app.put('/api/private/visits/:id/status',(req,res)=>{
+app.put('/api/private/visits/:id/status',(req,res)=>{
   const account=res.locals.id,appointmentId=Number(req.params.id)
   if(!hasOption(account,'calendar')||!hasOption(account,'crm')){sendApiError(res,403,'Управление посещениями доступно при включённой CRM и календаре.');return}
   const parsed=z.object({status:z.enum(['arrived','no_show','completed'])}).safeParse(req.body)
   if(!Number.isSafeInteger(appointmentId)||appointmentId<=0||!parsed.success){sendApiError(res,400,'Проверьте запись и статус посещения.');return}
   const target=parsed.data.status
-  const result=sql.transaction(()=>{
-   const row=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(account,appointmentId) as {details:string}|undefined
-   if(!row)return {status:404 as const,message:'Запись не найдена.'}
-   let details:any
-   try{details=JSON.parse(row.details)}catch{return {status:409 as const,message:'Не удалось прочитать данные записи.'}}
+  const current=appointmentService.getAppointment({accountId:account,source:'owner',actor:{role:'owner',actorId:account}},appointmentId)
+   if(!current){sendApiError(res,404,'Запись не найдена.');return}
+   const details=current.details
    const clientId=Number(details.clientId)
-   if(!Number.isSafeInteger(clientId)||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,clientId))return {status:409 as const,message:'Для записи не найдена карточка клиента.'}
-   const current=details.visitStatus as string|undefined
-   if(current===target)return {status:200 as const,unchanged:true,details}
-   if(current!==undefined&&!(current==='arrived'&&target==='completed'))return {status:409 as const,message:'Это посещение уже завершено или отмечено как неявка.'}
-   const started=details.day<today()||(details.day===today()&&Number(details.start)<=minute())
+   if(!Number.isSafeInteger(clientId)||!sql.prepare('SELECT 1 FROM clients WHERE account=? AND id=?').get(account,clientId)){sendApiError(res,409,'Для записи не найдена карточка клиента.');return}
+   const currentStatus=details.visitStatus as string|undefined
+   if(currentStatus===target){res.json({ok:true,unchanged:true,visit:details});return}
+   if(currentStatus!==undefined&&!(currentStatus==='arrived'&&target==='completed')){sendApiError(res,409,'Это посещение уже завершено или отмечено как неявка.');return}
+   const started=String(details.day)<today()||(details.day===today()&&Number(details.start)<=minute())
    const service=catalog(account,res.locals.biz)[Number(details.service)]
-   const ended=details.day<today()||(details.day===today()&&Number(details.start)+(service?.minutes??30)<=minute())
-   if(target==='arrived'&&!started)return {status:409 as const,message:'Отметить приход можно не раньше времени записи.'}
-   if(target==='no_show'&&!ended)return {status:409 as const,message:'Неявку можно отметить только после окончания времени записи.'}
-   if(target==='completed'&&current!=='arrived')return {status:409 as const,message:'Сначала отметьте, что клиент пришёл.'}
+   const ended=String(details.day)<today()||(details.day===today()&&Number(details.start)+(service?.minutes??30)<=minute())
+   if(target==='arrived'&&!started){sendApiError(res,409,'Отметить приход можно не раньше времени записи.');return}
+   if(target==='no_show'&&!ended){sendApiError(res,409,'Неявку можно отметить только после окончания времени записи.');return}
+   if(target==='completed'&&currentStatus!=='arrived'){sendApiError(res,409,'Сначала отметьте, что клиент пришёл.');return}
    const now=Date.now(),updated={...details,visitStatus:target,visitStatusUpdatedAt:now}
-   sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify(updated),account,appointmentId)
-   const eventType=target==='arrived'?'visit_arrived':target==='no_show'?'visit_no_show':'visit_completed'
-   sql.prepare('INSERT INTO client_events(account,client_id,appointment_id,type,payload,created_at) VALUES(?,?,?,?,?,?)')
-    .run(account,clientId,appointmentId,eventType,JSON.stringify({day:details.day,start:details.start,service:details.service,staff:details.staff,branch:details.branch??0}),now)
-   return {status:200 as const,unchanged:false,details:updated}
-  }).immediate()
-  if(result.status!==200){res.status(result.status).send(result.message);return}
-  if(target==='completed')awardCompletedVisit(account,Number(result.details.clientId),appointmentId)
-  res.json({ok:true,unchanged:result.unchanged,visit:result.details})
+   const operationService=new AppointmentService(sql,{
+    syncCrm:({db})=>{
+     const eventType=target==='arrived'?'visit_arrived':target==='no_show'?'visit_no_show':'visit_completed'
+     db.prepare('INSERT INTO client_events(account,client_id,appointment_id,type,payload,created_at) VALUES(?,?,?,?,?,?)')
+      .run(account,clientId,appointmentId,eventType,JSON.stringify({day:details.day,start:details.start,service:details.service,staff:details.staff,branch:details.branch??0}),now)
+    },
+   })
+   const result=operationService.updateAppointment({
+    accountId:account,source:'owner',actor:{role:'owner',actorId:account},
+    requestId:'visit-status:'+appointmentId+':'+current.version+':'+target,
+    idempotencyKey:'visit-status:'+appointmentId+':'+current.version+':'+target,
+    expectedVersion:current.version,
+   },appointmentId,{visitStatus:target,visitStatusUpdatedAt:now})
+   if(!result.ok){sendApiError(res,409,result.error.message);return}
+   const updatedDetails=result.data.details
+  if(target==='completed')awardCompletedVisit(account,Number(updatedDetails.clientId),appointmentId)
+  res.json({ok:true,unchanged:false,visit:updatedDetails})
  })
 
 }

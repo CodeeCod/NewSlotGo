@@ -1,0 +1,8 @@
+export { AppointmentService } from './service'
+export { AppointmentRepository } from './repository'
+export { appointmentFailure } from './errors'
+export { getAvailableSlots } from './availability'
+export { createAppointmentEventDispatcher } from './events'
+export { validateAppointmentContext, validateAppointmentContext as validateAppointmentPolicy } from './policies'
+export { appointmentContextSchema, appointmentIdentitySchema } from './validation'
+export type * from './types'

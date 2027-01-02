@@ -59,9 +59,15 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     delivery.queueAppointment(7,{id:99,phone:'+79990000000',staff:2,service:0,day:'2027-01-02',start:600},'created')
     await delivery.drain()
     assert.equal(sends,3)
-    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_notification_outbox WHERE status='sent'").get() as any).n,3)
+    delivery.queueAppointment(7,{id:99,phone:'+79990000000',staff:2,service:0,day:'2027-01-02',start:600},'created')
+    await delivery.drain()
+    assert.equal(sends,3,'replayed appointment event must not duplicate MAX messages')
+    delivery.queueAppointment(7,{id:99,phone:'+79990000000',staff:2,service:1,day:'2027-01-02',start:600},'created')
+    await delivery.drain()
+    assert.equal(sends,4,'a changed visible service must produce a distinct MAX notification')
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_notification_outbox WHERE status='sent'").get() as any).n,4)
     const outbound = db.prepare("SELECT event_type,channel,direction,status,summary,provider,provider_event_id,metadata FROM client_interactions WHERE account=7 AND direction='outbound' ORDER BY id").all() as any[]
-    assert.equal(outbound.length, 2) // link confirmation and appointment notification
+    assert.equal(outbound.length, 3) // link confirmation and two distinct appointment payloads
     const bookingNotification = outbound.find(item => item.provider_event_id === 'max:outbox:3')
     assert.ok(bookingNotification)
     assert.deepEqual({channel:bookingNotification.channel,direction:bookingNotification.direction,status:bookingNotification.status,provider:bookingNotification.provider},
@@ -73,7 +79,7 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     assert.deepEqual(delivery.receive('hook-key','webhook-secret',inbound),{ok:true,duplicate:false})
     assert.deepEqual(delivery.receive('hook-key','webhook-secret',inbound),{ok:true,duplicate:true})
     const interactions=db.prepare("SELECT event_type,channel,direction,status,summary,provider_event_id FROM client_interactions WHERE account=7 ORDER BY id").all() as any[]
-    assert.equal(interactions.length,3) // link confirmation, appointment notification and inbound message
+    assert.equal(interactions.length,4) // link confirmation, two appointment notifications and inbound message
     const inboundInteraction = interactions.find(item => item.event_type === 'max_message_received')
     assert.ok(inboundInteraction)
     assert.equal(inboundInteraction.channel,'max')
