@@ -179,6 +179,9 @@ test('Telegram outbox lease prevents duplicate sends across service instances', 
   const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } } }, 2_000)
+  // Linking may enqueue its own confirmation/reminders. Keep this test scoped
+  // to the single row whose cross-instance claim is under test.
+  db.prepare('DELETE FROM telegram_notification_outbox').run()
   const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
   service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
 
@@ -194,6 +197,8 @@ test('Telegram outbox reclaims an expired lease after a worker restart', async (
   const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } } }, 2_000)
+  // Remove link-time notifications so the test observes only the leased row.
+  db.prepare('DELETE FROM telegram_notification_outbox').run()
   const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
   service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
   db.prepare('UPDATE telegram_notification_outbox SET processing_until=? WHERE event="created"').run(5_000)
