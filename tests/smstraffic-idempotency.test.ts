@@ -30,9 +30,10 @@ test('SMS Traffic queue and OTP are idempotent across retries, concurrency and e
     CREATE INDEX smstraffic_outbox_status_idx ON smstraffic_outbox(status,next_attempt,created_at);
     CREATE UNIQUE INDEX smstraffic_outbox_event_key_idx ON smstraffic_outbox(account,event_key) WHERE event_key<>'';`)
     const { sendSms } = await import('../server/sms-provider')
-    const { queueSmsTraffic } = await import('../server/smstraffic')
+    const { queueSmsTraffic, cancelSmsTrafficAppointmentReminders } = await import('../server/smstraffic')
     const migratedColumns = new Set((db.pragma('table_info(smstraffic_outbox)') as { name: string }[]).map((column: any) => column.name))
     assert.ok(migratedColumns.has('request_hash'))
+    assert.ok(migratedColumns.has('source_event_key'))
     assert.ok(migratedColumns.has('delivered_at'))
     const encryptedApiKey = encryptPlatformSecret('123/test-secret')
     db.prepare("INSERT INTO smstraffic_organization_settings(account,mode,sender,secret,updated_at) VALUES(71,'organization','SlotGo',?,?)")
@@ -113,6 +114,11 @@ test('SMS Traffic queue and OTP are idempotent across retries, concurrency and e
     assert.equal(rows[0].request_hash, '')
     assert.equal(rows[1].request_hash, '')
     assert.ok(rows.slice(2).every(row => row.request_hash.length === 64))
+
+    // Reminder cancellation must also reach the selected SMS Traffic provider outbox.
+    assert.equal(queueSmsTraffic(71, 'reminder24h', 'appointment-900-reminder24h-2027-01-03-10', '+79990000006', 'Напоминание о записи'), true)
+    assert.equal(cancelSmsTrafficAppointmentReminders(71, 900), 1)
+    assert.equal((db.prepare("SELECT status FROM smstraffic_outbox WHERE source_event_key LIKE 'appointment-900-%'").get() as any).status, 'cancelled')
     // A network timeout leaves the OTP in unknown state. Retrying the same key
     // must be rejected without issuing another provider request.
     db.prepare("INSERT INTO smstraffic_organization_settings(account,mode,sender,secret,updated_at) VALUES(72,'organization','SlotGo',?,?)")
