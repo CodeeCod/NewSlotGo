@@ -254,6 +254,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    if(!Number.isFinite(starts)||starts<=Date.now()){sendApiError(res,409,'Запись уже началась или завершилась. Отмена через VK недоступна.');return}
    const operationService=new AppointmentService(sql,{dispatchNotifications:true,
     isAllowed:(_context,_operation,snapshot)=>!!snapshot&&Number(snapshot.details.clientId)===client.id&&normalizePhone(String(snapshot.details.phone||''))===phone,
+    syncAudit:()=>{audit('Клиент отменил запись','Организация № '+id+' · Запись № '+appointmentId)},
     syncCrm:({previous})=>{if(previous)upsertClient(id,originalAppointment.name,phone,appointmentId,'booking_cancelled',{day:originalAppointment.day,start:originalAppointment.start,service:originalAppointment.service,staff:originalAppointment.staff,branch:originalAppointment.branch??0})},
     syncReminders:({previous})=>{if(previous){const item={...previous.details,id:previous.id} as Visit;telegram.notifyAppointment(id,item,'cancelled');telegram.notifyTeamAppointment(id,item,'cancelled')}},
    })
@@ -265,7 +266,6 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    if(!result.ok){sendApiError(res,result.error.code==='APPOINTMENT_NOT_FOUND'?404:409,result.error.message);return}
    const appointment={...result.data.details,id:result.data.id} as Visit
   void telegram.drain()
-  audit('Клиент отменил запись через VK','Организация № '+id+' · Запись № '+appointment.id)
   res.json({ok:true,id:appointment.id})
  })
  app.post('/api/book/:slug/client/appointments/:appointmentId/reschedule',(req,res)=>{
@@ -292,6 +292,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    }
    const service=new AppointmentService(sql,{dispatchNotifications:true,
     isAllowed:(_context,_operation,snapshot)=>!!snapshot&&Number(snapshot.details.clientId)===client.id&&normalizePhone(String(snapshot.details.phone||''))===phone,
+    syncAudit:()=>{audit('Клиент перенёс запись','Организация № '+id+' · Запись № '+appointmentId)},
     syncCrm:({current})=>{
      if(!current)return
      const clientId=upsertClient(id,String(current.details.name||originalAppointment.name),phone,appointmentId,'booking_updated',{day:current.details.day,start:current.details.start,service:current.details.service,staff:current.details.staff,branch:current.details.branch??0})
@@ -307,7 +308,6 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    if(!result.ok){sendApiError(res,result.error.code==='APPOINTMENT_NOT_FOUND'?404:409,result.error.message);return}
   const appointment={...result.data.details,id:result.data.id} as Visit
   void telegram.drain()
-  audit('Клиент перенёс запись через VK','Организация № '+id+' · Запись № '+appointment.id)
   res.json({ok:true,id:appointment.id,day:appointment.day,start:appointment.start})
  })
 
@@ -983,6 +983,7 @@ app.put('/api/private/visits/:id/status',(req,res)=>{
    const now=Date.now(),updated={...details,visitStatus:target,visitStatusUpdatedAt:now}
    const operationService=new AppointmentService(sql,{
     syncCrm:({db})=>{
+     if(target==='completed')awardCompletedVisit(account,clientId,appointmentId)
      const eventType=target==='arrived'?'visit_arrived':target==='no_show'?'visit_no_show':'visit_completed'
      db.prepare('INSERT INTO client_events(account,client_id,appointment_id,type,payload,created_at) VALUES(?,?,?,?,?,?)')
       .run(account,clientId,appointmentId,eventType,JSON.stringify({day:details.day,start:details.start,service:details.service,staff:details.staff,branch:details.branch??0}),now)
@@ -996,7 +997,6 @@ app.put('/api/private/visits/:id/status',(req,res)=>{
    },appointmentId,{visitStatus:target,visitStatusUpdatedAt:now})
    if(!result.ok){sendApiError(res,409,result.error.message);return}
    const updatedDetails=result.data.details
-  if(target==='completed')awardCompletedVisit(account,Number(updatedDetails.clientId),appointmentId)
   res.json({ok:true,unchanged:false,visit:updatedDetails})
  })
 
