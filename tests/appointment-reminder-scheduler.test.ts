@@ -58,6 +58,7 @@ test('rescheduling cancels provider outbox reminders atomically but preserves in
     db.prepare('INSERT INTO max_notification_outbox VALUES(7,"reminder_24h","reminder:7:41:reminder_24h:123:client","pending",1,"",0)').run()
     db.prepare('INSERT INTO max_notification_outbox VALUES(7,"reminder_2h","reminder:7:41:reminder_2h:456:client","sending",2,"",0)').run()
     db.prepare('INSERT INTO greensms_outbox VALUES(7,"reminder24h","appointment-41-reminder24h","queued","",0)').run()
+    db.prepare('INSERT INTO greensms_outbox VALUES(7,"reminder2h","appointment-41-reminder2h","budget_blocked","",0)').run()
     db.prepare('INSERT INTO smstraffic_outbox VALUES(7,"reminder2h","appointment-41-reminder2h","queued","",0)').run()
 
     syncAppointmentReminderJobs(db, snapshot, Date.UTC(2027,0,1))
@@ -67,7 +68,7 @@ test('rescheduling cancels provider outbox reminders atomically but preserves in
     assert.equal((db.prepare('SELECT COUNT(*) AS n FROM telegram_notification_outbox').get() as any).n, 0)
     assert.equal((db.prepare("SELECT status FROM max_notification_outbox WHERE event='reminder_24h'").get() as any).status, 'cancelled')
     assert.equal((db.prepare("SELECT status FROM max_notification_outbox WHERE event='reminder_2h'").get() as any).status, 'sending')
-    assert.equal((db.prepare('SELECT status FROM greensms_outbox').get() as any).status, 'cancelled')
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM greensms_outbox WHERE status='cancelled'").get() as any).n, 2)
     assert.equal((db.prepare('SELECT status FROM smstraffic_outbox').get() as any).status, 'cancelled')
   } finally { db.close() }
 })
