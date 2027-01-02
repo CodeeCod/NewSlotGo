@@ -14,7 +14,6 @@ import { registerSmsProvider } from './sms-provider'
 import { recordClientInteraction } from './client-interactions'
 import { getSmsProviderId } from './sms-provider-settings'
 import { queueSmsTraffic, cancelSmsTrafficAppointmentReminders } from './smstraffic'
-import { getDueAppointmentReminder, moscowAppointmentTimestamp } from './appointments/reminders'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
@@ -524,46 +523,6 @@ export function queueGreenSmsReminder(
   })
 }
 
-let lastReminderScan = 0
-function enqueueDueGreenSmsReminders(now: number) {
-  if (now - lastReminderScan < 60_000) return
-  lastReminderScan = now
-  const rows = sql.prepare('SELECT account,id,details FROM appointments').all() as { account: number; id: number; details: string }[]
-  const companies = new Map<number, string>()
-  for (const row of rows) {
-    try {
-      const details = JSON.parse(row.details) as { phone?: string; day?: string; start?: number; name?: string; service?: number; staff?: number }
-      if (!details.phone || !details.day || !Number.isFinite(details.start)) continue
-      const target = moscowAppointmentTimestamp(details.day, Number(details.start))
-      const reminder = getDueAppointmentReminder(target, now)
-      if (!reminder) continue
-      const eventType = reminder.event
-      let company = companies.get(row.account)
-      if (!company) {
-        company = (sql.prepare('SELECT company FROM owners WHERE id=?').get(row.account) as { company: string } | undefined)?.company || 'SlotGo'
-        companies.set(row.account, company)
-      }
-      const when = details.day + ' в ' + String(Math.floor(Number(details.start) / 60)).padStart(2, '0') + ':' + String(Number(details.start) % 60).padStart(2, '0')
-      const message = eventType === 'reminder24h'
-        ? company + ': напоминаем о вашей записи завтра, ' + when + '.'
-        : company + ': напоминаем, что через 2 часа у вас запись (' + when + ').'
-      let serviceName='услуга',staffName='Специалист'
-      try {
-        const catalog=sql.prepare('SELECT items FROM catalogs WHERE account=?').get(row.account) as {items:string}|undefined
-        serviceName=JSON.parse(catalog?.items||'[]')[Number(details.service)]?.name||serviceName
-        const member=sql.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(row.account,Number(details.staff)) as {profile:string}|undefined
-        staffName=JSON.parse(member?.profile||'{}').name||staffName
-      } catch {}
-      queueGreenSms(row.account, eventType, 'appointment-' + row.id + '-' + eventType + '-' + details.day + '-' + details.start, details.phone, message, {
-        client_name:details.name||'',service_name:serviceName,employee_name:staffName,
-        booking_date:details.day,booking_time:when.split(' в ')[1]||'',company_name:company,
-      })
-    } catch {
-      // A malformed appointment must not stop reminders for other bookings.
-    }
-  }
-}
-
 type GreenSmsOutboxRow = {
   id: number; account: number; account_scope: 'platform' | 'organization'
   recipient: string; message: string; sender: string; event_type: string
@@ -624,7 +583,6 @@ export async function processGreenSmsQueue(now = Date.now()) {
   workerBusy = true
   try {
     recoverStaleGreenSmsSending(now)
-    enqueueDueGreenSmsReminders(now)
     const accepted = sql.prepare(`SELECT * FROM greensms_outbox
       WHERE (status='accepted' AND (status_checked_at IS NULL OR status_checked_at<=?))
          OR (status='delivered' AND created_at>=? AND (status_checked_at IS NULL OR status_checked_at<=?)
