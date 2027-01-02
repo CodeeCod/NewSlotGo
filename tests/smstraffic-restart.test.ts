@@ -28,12 +28,11 @@ test('SMS Traffic stale sending row is recovered as unknown after a real process
       VALUES(81,'organization','SlotGo',?,?)
     `).run(encryptPlatformSecret('123/test-secret'), Date.now())
     assert.equal(queueSmsTraffic(81, 'appointment', 'restart-appointment-91', '+79990000001', 'Подтверждение записи'), true)
-    db.prepare(`
-      UPDATE smstraffic_outbox
-      SET status='sending',attempts=1,updated_at=?
-      WHERE account=81 AND event_key=?
-    `).run(Date.now() - 3 * 60_000, 'appointment:restart-appointment-91')
-    const before = db.prepare('SELECT status,attempts,tracking_data FROM smstraffic_outbox WHERE account=81').get() as any
+    const queued = db.prepare('SELECT id,status,attempts,tracking_data FROM smstraffic_outbox WHERE account=81').get() as any
+    assert.ok(queued)
+    db.prepare("UPDATE smstraffic_outbox SET status='sending',attempts=1,updated_at=? WHERE id=?")
+      .run(Date.now() - 3 * 60_000, queued.id)
+    const before = db.prepare('SELECT status,attempts,tracking_data FROM smstraffic_outbox WHERE id=?').get(queued.id) as any
     assert.equal(before.status, 'sending')
     db.close()
     db = undefined
