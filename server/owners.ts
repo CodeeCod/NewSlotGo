@@ -529,6 +529,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    const account=event.accountId
    const visit={...snapshot.details,id:snapshot.id} as Visit
    const eventName=event.eventType==='appointment.created'?'created':event.eventType==='appointment.cancelled'?'cancelled':'changed'
+   if(event.source==='telegram'){vk.notifyAppointment(account,visit,eventName);return}
    const owner=sql.prepare('SELECT company,biz FROM owners WHERE id=?').get(account) as {company:string;biz:number}|undefined
    const company=owner?.company||'SlotGo'
    const biz=Number(visit.biz)
