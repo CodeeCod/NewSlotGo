@@ -14,6 +14,10 @@ export function moscowAppointmentTimestamp(day: string, startMinutes: number): n
     throw new TypeError('Invalid appointment date or start time')
   }
   const [year, month, date] = day.split('-').map(Number)
+  const calendarDate = new Date(Date.UTC(year, month - 1, date))
+  if (calendarDate.getUTCFullYear() !== year || calendarDate.getUTCMonth() !== month - 1 || calendarDate.getUTCDate() !== date) {
+    throw new TypeError('Invalid appointment date or start time')
+  }
   return Date.UTC(year, month - 1, date, Math.floor(startMinutes / 60) - 3, startMinutes % 60)
 }
 
