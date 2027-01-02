@@ -117,7 +117,7 @@ Exactly-once внешняя доставка не заявляется: если
 
 ## Тестирование
 
-SQLite-тесты покрывают создание/изменение/отмену, event snapshot, replay и idempotency conflict, optimistic version, rollback CRM hook, атомарную постановку fanout job, retry/dead-letter, lease fencing и восстановление просроченного `processing` job новым экземпляром worker после перезапуска. Email-тесты проверяют durable client confirmation, явное согласие, dedupe и пропуск устаревшего подтверждения. Отдельные тесты адаптеров проверяют VK/MAX dedupe, Push outbox и GreenSMS delivery lifecycle. Это не заменяет end-to-end отправку реальным провайдерам и аварийные тесты полного набора channel outbox.
+SQLite-тесты покрывают создание/изменение/отмену, event snapshot, replay и idempotency conflict, optimistic version, rollback CRM hook, атомарную постановку fanout job, retry/dead-letter, lease fencing и восстановление просроченного `processing` job после закрытия и повторного открытия file-backed SQLite database (имитация реального process restart) новым экземпляром worker. Email-тесты проверяют durable client confirmation, явное согласие, dedupe и пропуск устаревшего подтверждения. Отдельные тесты адаптеров проверяют VK/MAX dedupe, Push outbox и GreenSMS delivery lifecycle. Это не заменяет end-to-end отправку реальным провайдерам и аварийные тесты полного набора channel outbox.
 
 Последний полный CI на ветке: 362 unit-теста, 17 browser-тестов, mail provider integration checks, TypeScript и production build — успешно. Командами CI проверяются `npm test`, `npm run check`, `npm run build` и browser tests. Перед merge всё равно требуется финальный полный прогон на последнем HEAD.
 
