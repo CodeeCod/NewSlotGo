@@ -24,7 +24,7 @@ import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
 import {AppointmentService, getAvailableSlots, createAppointmentEventDispatcher} from './appointments'
-import {claimAppointmentReminderJob,finishAppointmentReminderJob,retryAppointmentReminderJob,reconcileAppointmentReminderJobs,type AppointmentReminderChannel} from './appointments/reminder-scheduler'
+import {claimAppointmentReminderJob,finishAppointmentReminderJob,retryAppointmentReminderJob,reconcileAppointmentReminderJobs,ownsAppointmentReminderLease,type AppointmentReminderChannel} from './appointments/reminder-scheduler'
 import {dispatchAppointmentNotification} from './appointments/notification-routing'
 import {upsertClient,attachLegacyClients,registerClientCrmRoutes} from './client-crm'
 import {registerClientLoyaltyRoutes,awardCompletedVisit,previewPromoForBooking,redeemPromoForBooking,clientDiscountSnapshot} from './client-loyalty'
@@ -531,16 +531,22 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
       if(snapshot.id!==job.appointment_id||snapshot.accountId!==job.account_id||snapshot.version!==job.appointment_version)throw new Error('Invalid reminder snapshot')
       const visit={...snapshot.details,id:snapshot.id} as Visit
       const result=sql.transaction(()=>{
+       // Fence stale workers before any provider outbox write. Completion is committed with enqueue.
+       if(!ownsAppointmentReminderLease(sql,job))return 'lease_lost' as const
        const current=sql.prepare('SELECT version FROM appointments WHERE account=? AND id=?').get(job.account_id,job.appointment_id) as {version:number}|undefined
-       if(!current||Number(current.version)!==job.appointment_version)return 'stale' as const
+       if(!current||Number(current.version)!==job.appointment_version){
+        finishAppointmentReminderJob(sql,job,'skipped')
+        return 'stale' as const
+       }
        const queued=channel==='telegram'
         ? telegram.queueReminder(job.account_id,visit,job.event)
         : channel==='max'
          ? queueMaxReminder(job.account_id,visit,job.event)
          : queueGreenSmsReminder(job.account_id,{id:visit.id,details:visit},job.event)
-       return queued?'dispatched' as const:'skipped' as const
+       const status=queued?'dispatched' as const:'skipped' as const
+       if(!finishAppointmentReminderJob(sql,job,status))throw new Error('Reminder lease was lost before enqueue commit')
+       return status
       }).immediate()
-      finishAppointmentReminderJob(sql,job,result==='stale'?'skipped':result)
      }catch(error){
       retryAppointmentReminderJob(sql,job,error)
      }
