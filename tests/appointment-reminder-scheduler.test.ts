@@ -112,7 +112,7 @@ test('AppointmentService creates, replaces and cancels reminder jobs in the appo
       accountId: 7, source: 'owner' as const, actor: { role: 'owner' as const },
       requestId: 'reminder-create', idempotencyKey: 'reminder-create',
     }
-    const created = service.createAppointment(context, { day: '2027-01-05', start: 600, phone: '79990000000' })
+    const created = service.createAppointment(context, { day: '2027-01-05', start: 600, phone: '79990000000', name:'Client', staff:1, service:0 })
     assert.equal(created.ok, true)
     if (!created.ok) return
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM appointment_reminder_jobs WHERE status='pending'").get() as any).n, 6)

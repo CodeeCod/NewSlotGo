@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { AppointmentDatabase, AppointmentContext, AppointmentEventType, AppointmentOutcome, AppointmentSnapshot, AppointmentTransactionalHook } from './types'
 import { appointmentFailure } from './errors'
 import { AppointmentRepository } from './repository'
-import { validateAppointmentContext } from './policies'
+import { normalizePhone } from '../../shared/phone'
+import { checkAppointmentAccess, checkAppointmentDetails, type AppointmentAccess, validateAppointmentContext } from './policies'
 import { getAvailableSlots as calculateAvailableSlots, type AvailabilityRequest } from './availability'
 import { cancelAppointmentReminderJobs, syncAppointmentReminderJobs } from './reminder-scheduler'
 
@@ -10,6 +11,11 @@ class CrmVersionConflict extends Error {}
 
 type Operation = 'create' | 'update' | 'reschedule' | 'cancel'
 interface ServiceDependencies {
+  access?: AppointmentAccess
+  phoneVerification?: {
+    required: (accountId:number)=>boolean
+    consume: (accountId:number,phone:string)=>boolean
+  }
   isAllowed?: (context: AppointmentContext, operation: Operation, current?: AppointmentSnapshot) => boolean
   validate?: (context: AppointmentContext, operation: Operation, current: AppointmentSnapshot | undefined, details: Record<string, unknown>) => import('./types').AppointmentFailure | null
   isAvailable?: (input: { context: AppointmentContext; operation: Operation; previous?: AppointmentSnapshot; details: Record<string, unknown>; db: AppointmentDatabase }) => boolean
@@ -31,36 +37,57 @@ export class AppointmentService {
   }
 
   getAppointment(context: AppointmentContext, appointmentId: number): AppointmentSnapshot | null {
-    return this.repository.get(context.accountId, appointmentId)
+    if (validateAppointmentContext(context) || context.actor.role==='guest') return null
+    const row=this.repository.get(context.accountId, appointmentId)
+    if (!row || (context.actor.role==='staff' && row.details.staff!==context.actor.staffId) ||
+        (context.actor.role==='client' && (!context.actor.clientId || row.details.clientId!==context.actor.clientId))) return null
+    return row
   }
 
   getAvailableSlots(context: AppointmentContext, input: Omit<AvailabilityRequest, 'accountId'>): number[] {
     return calculateAvailableSlots(this.db, { ...input, accountId: context.accountId })
   }
 
+  private check(context: AppointmentContext, operation: Operation, previous: AppointmentSnapshot|undefined, details: Record<string, unknown>) {
+    if (previous && context.expectedVersion !== undefined && previous.version !== context.expectedVersion)
+      return appointmentFailure('APPOINTMENT_VERSION_CONFLICT')
+    if (this.dependencies.isAllowed && !this.dependencies.isAllowed(context,operation,previous))
+      return appointmentFailure('OPERATION_NOT_ALLOWED')
+    const invalid=checkAppointmentDetails(context,operation,previous,details,this.now())
+    if (invalid) return invalid
+    if (operation!=='cancel' && this.dependencies.isAvailable &&
+        !this.dependencies.isAvailable({context,operation,previous,details,db:this.db}))
+      return appointmentFailure('SLOT_NOT_AVAILABLE')
+    return null
+  }
+
   validateAppointment(context: AppointmentContext, details: Record<string, unknown>, excludeAppointmentId?: number): AppointmentOutcome<Record<string, unknown>> {
-    const contextFailure = validateAppointmentContext(context)
-    if (contextFailure) return contextFailure
-    if (!details || typeof details !== 'object') return appointmentFailure('INVALID_APPOINTMENT')
-    if (typeof details.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(details.day)) return appointmentFailure('INVALID_DATE')
-    if (!Number.isInteger(details.start) || Number(details.start) < 0 || Number(details.start) > 1439) return appointmentFailure('INVALID_TIME')
-    if (this.dependencies.isAvailable && !this.dependencies.isAvailable({
-      context, operation: excludeAppointmentId === undefined ? 'create' : 'update',
-      previous: excludeAppointmentId === undefined ? undefined : this.repository.get(context.accountId, excludeAppointmentId) ?? undefined,
-      details, db: this.db,
-    })) return appointmentFailure('SLOT_NOT_AVAILABLE')
-    return { ok: true, data: details, operationId: context.requestId ?? 'validation' }
+    const operation=excludeAppointmentId===undefined?'create':'update'
+    const denied=validateAppointmentContext(context) || checkAppointmentAccess(context,operation,this.dependencies.access)
+    if (denied) return denied
+    if (!details || typeof details!=='object' || Array.isArray(details)) return appointmentFailure('INVALID_APPOINTMENT')
+    const previous=excludeAppointmentId===undefined?undefined:this.repository.get(context.accountId,excludeAppointmentId)??undefined
+    if (excludeAppointmentId!==undefined && !previous) return appointmentFailure('APPOINTMENT_NOT_FOUND')
+    const invalid=this.check(context,operation,previous,details)
+    if (invalid) return invalid
+    return {ok:true,data:details,operationId:context.requestId??'validation'}
   }
 
   private execute(operation: Operation, context: AppointmentContext, appointmentId: number | undefined,
     details: Record<string, unknown>): AppointmentOutcome<AppointmentSnapshot> {
     const contextFailure = validateAppointmentContext(context)
     if (contextFailure) return contextFailure
-    if (!details || typeof details !== 'object') return appointmentFailure('INVALID_APPOINTMENT')
+    if (!details || typeof details !== 'object' || Array.isArray(details)) return appointmentFailure('INVALID_APPOINTMENT')
+    if (typeof details.phone==='string') details={...details,phone:normalizePhone(details.phone)??details.phone}
     const operationId = context.idempotencyKey || context.requestId || randomUUID()
-    const requestHash = createHash('sha256').update(JSON.stringify({ operation, appointmentId: appointmentId ?? null, details })).digest('hex')
+    const requestHash = createHash('sha256').update(JSON.stringify({
+      operation, appointmentId: appointmentId ?? null, details, source:context.source,
+      role:context.actor.role, actorId:context.actor.actorId, staffId:context.actor.staffId, clientId:context.actor.clientId,
+    })).digest('hex')
     try {
       return this.db.transaction((): AppointmentOutcome<AppointmentSnapshot> => {
+        const denied=checkAppointmentAccess(context,operation,this.dependencies.access)
+        if (denied) return denied
         const replay = this.repository.getOperation(context.accountId, operationId)
         if (replay) {
           if (replay.requestHash !== requestHash) return appointmentFailure('IDEMPOTENCY_CONFLICT')
@@ -68,19 +95,14 @@ export class AppointmentService {
         }
         const previous = appointmentId === undefined ? undefined : this.repository.get(context.accountId, appointmentId) ?? undefined
         if (appointmentId !== undefined && !previous) return appointmentFailure('APPOINTMENT_NOT_FOUND')
-        if (previous && context.expectedVersion !== undefined && previous.version !== context.expectedVersion) {
-          return appointmentFailure('APPOINTMENT_VERSION_CONFLICT')
-        }
-        if (this.dependencies.isAllowed && !this.dependencies.isAllowed(context, operation, previous)) {
-          return appointmentFailure('OPERATION_NOT_ALLOWED')
-        }
-        if (operation !== 'cancel' && this.dependencies.isAvailable &&
-            !this.dependencies.isAvailable({ context, operation, previous, details, db: this.db })) {
-          return appointmentFailure('SLOT_NOT_AVAILABLE')
-        }
+        const invalid=this.check(context,operation,previous,details)
+        if (invalid) return invalid
         const validationFailure = this.dependencies.validate?.(context, operation, previous, details)
         if (validationFailure) return validationFailure
-        if (previous?.details.status === 'cancelled') return appointmentFailure('APPOINTMENT_ALREADY_CANCELLED')
+        const verification=this.dependencies.phoneVerification
+        if (operation==='create' && context.actor.role==='guest' && verification?.required(context.accountId) &&
+            !verification.consume(context.accountId,String(details.phone)))
+          return appointmentFailure('VERIFICATION_REQUIRED','Сначала подтвердите номер телефона по SMS.')
         const now = this.now()
         let current: AppointmentSnapshot | null
         if (operation === 'create') current = this.repository.insert(context.accountId, details)

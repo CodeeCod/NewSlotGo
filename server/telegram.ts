@@ -5,13 +5,15 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { publicSite } from './config'
-import { assigned, minute } from '../shared/model'
-import { working } from '../shared/team'
+import type { Service } from '../shared/model'
+import type { Employee } from '../shared/team'
+import type { AppointmentAccess } from './appointments/policies'
+import { scheduledSlots } from './appointments/availability'
 import { hasOption, isOptionGloballyEnabled } from './plans'
 import { getMessageTemplate } from './message-templates'
 import { recordClientInteraction } from './client-interactions'
 import type { AppointmentTransactionalHook } from './appointments/types'
-import { AppointmentService, getAvailableSlots } from './appointments'
+import { AppointmentService } from './appointments'
 import { moscowAppointmentTimestamp } from './appointments/reminders'
 import { currentReminderAppointment } from './appointments/reminder-delivery'
 
@@ -76,6 +78,8 @@ export function createTelegramClientService(
   recordInteraction: typeof recordClientInteraction = recordClientInteraction,
   onAppointmentEvent?: (account:number,appointment:Appointment,event:'created'|'changed'|'cancelled')=>void,
   syncCrm?: AppointmentTransactionalHook,
+  access?: AppointmentAccess,
+  canMove?: (account:number,visit:Appointment,day:string,start:number)=>boolean,
 ) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS telegram_client_link_tokens(
@@ -764,29 +768,15 @@ export function createTelegramClientService(
   }
 
   function validateMove(account: number, appointment: Appointment, day: string, start: number, now: number) {
-    const today = moscowDay(now)
-    const parsedDay = new Date(day + 'T00:00:00Z')
-    if (day.length !== 10 || day[4] !== '-' || day[7] !== '-' || !Number.isFinite(parsedDay.getTime()) ||
-        parsedDay.toISOString().slice(0, 10) !== day ||
-        day > new Date(Date.parse(today + 'T00:00:00Z') + 90 * 86400000).toISOString().slice(0, 10)) return false
+    if (canMove) return canMove(account,appointment,day,start)
     const catalogRow = db.prepare('SELECT items FROM catalogs WHERE account=?').get(account) as { items: string } | undefined
-    const memberRow = db.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(account, appointment.staff) as { profile: string } | undefined
-    let items: Array<{ minutes: number; active?: boolean; staffIds?: number[]; branchIds?: number[] }>
-    let employee: { active?: boolean; days?: number[]; from?: number; to?: number; [key: string]: unknown }
-    try { items = JSON.parse(catalogRow?.items || '[]'); employee = JSON.parse(memberRow?.profile || '{}') } catch { return false }
-    const service = items[appointment.service]
-    const branch = appointment.branch ?? 0
-    if (!service || !service.active || !employee.active || !assigned(service as any, appointment.staff, branch)) return false
-    const local = new Date(now + 3 * 60 * 60_000)
-    const nowMinute = local.getUTCHours() * 60 + local.getUTCMinutes()
-    return getAvailableSlots(db, {
-      accountId: account, day, staffId: appointment.staff, serviceId: appointment.service,
-      durationMinutes: service.minutes, nowDay: today, nowMinute, excludeAppointmentId: appointment.id,
-      isWorking: (slotDay, slotStart, duration) => working(employee as any, slotDay, slotStart, duration),
-      isServiceAvailable: () => !!service.active && assigned(service as any, appointment.staff, branch),
-      isStaffAvailable: () => !!employee.active,
-      getServiceDuration: serviceId => items[serviceId]?.minutes ?? null,
-    }).includes(start)
+    const memberRow = db.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(account,appointment.staff) as { profile: string } | undefined
+    try {
+      const employee={...JSON.parse(memberRow?.profile || '{}'),id:appointment.staff} as Employee
+      return scheduledSlots(db,{accountId:account,day,staffId:appointment.staff,serviceId:appointment.service,
+        employee,items:JSON.parse(catalogRow?.items || '[]') as Service[],branchId:appointment.branch??employee.branch??0,
+        branchActive:true,now,excludeAppointmentId:appointment.id}).includes(start)
+    } catch { return false }
   }
 
   async function prepareBookingAction(chatId: number, appointmentId: number, action: 'cancel' | 'move', payload: { day?: string; start?: number }, now: number) {
@@ -844,7 +834,7 @@ export function createTelegramClientService(
       idempotencyKey: 'telegram:' + pending.token_hash,
       expectedVersion: pending.expected_version,
     }
-    const service = new AppointmentService(db, { dispatchNotifications: true,
+    const service = new AppointmentService(db, { dispatchNotifications: true, access, now:()=>now,
       isAllowed: (ctx, _operation, snapshot) => {
         if (!snapshot) return ctx.actor.role === 'owner' || ctx.actor.role === 'staff' || ctx.actor.role === 'client'
         const fresh = authorizedAppointment(chatId, snapshot.id)
@@ -867,7 +857,7 @@ export function createTelegramClientService(
         if (!previous) return false
         const currentAppointment = { ...previous.details, id: previous.id } as Appointment
         return typeof next.day === 'string' && Number.isInteger(next.start) &&
-          validateMove(ctx.accountId, currentAppointment, next.day, Number(next.start), Date.now())
+          validateMove(ctx.accountId, currentAppointment, next.day, Number(next.start), now)
       },
     })
     const result = pending.action === 'cancel'
@@ -1308,6 +1298,8 @@ export function telegramRoutes(
   audit: (event: string, detail?: string) => void,
   onAppointmentEvent?: (account:number,appointment:Appointment,event:'created'|'changed'|'cancelled')=>void,
   syncCrm?: AppointmentTransactionalHook,
+  access?: AppointmentAccess,
+  canMove?: (account:number,visit:Appointment,day:string,start:number)=>boolean,
 ) {
   db.exec(`CREATE TABLE IF NOT EXISTS telegram_platform_settings(
     id INTEGER PRIMARY KEY CHECK(id=1),
@@ -1351,7 +1343,7 @@ export function telegramRoutes(
     })
     if (!response.ok) throw new Error('Telegram callback acknowledgement failed')
   }
-  const service = createTelegramClientService(db, config, sendMessage, audit, answerCallbackQuery, account => hasOption(account, 'telegram'), undefined, onAppointmentEvent, syncCrm)
+  const service = createTelegramClientService(db, config, sendMessage, audit, answerCallbackQuery, account => hasOption(account, 'telegram'), undefined, onAppointmentEvent, syncCrm, access, canMove)
   service.start()
 
   async function telegramApi(token: string, method: string, body?: object) {

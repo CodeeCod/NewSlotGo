@@ -4,7 +4,7 @@ import {randomBytes,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
 import {sql} from './storage'
 import {branches,workspace,revoke} from './workspace'
-import {profiles,today,minute,initialCatalog,assigned,shift,serviceOrder,type Service} from '../shared/model'
+import {profiles,today,minute,initialCatalog,assigned,serviceOrder,type Service} from '../shared/model'
 import {working,type Employee} from '../shared/team'
 import type {Visit} from '../shared/schema'
 import {adminRoutes,access,audit} from './admin'
@@ -23,7 +23,9 @@ import {registerYooKassaOwnerRoutes} from './yookassa'
 import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
-import {AppointmentService, getAvailableSlots, createAppointmentEventDispatcher} from './appointments'
+import {scheduledSlots} from './appointments/availability'
+import type {AppointmentAccess} from './appointments/policies'
+import {AppointmentService, createAppointmentEventDispatcher} from './appointments'
 import {claimAppointmentReminderJob,finishAppointmentReminderJob,retryAppointmentReminderJob,reconcileAppointmentReminderJobs,ownsAppointmentReminderLease,type AppointmentReminderChannel} from './appointments/reminder-scheduler'
 import {dispatchAppointmentNotification} from './appointments/notification-routing'
 import {upsertClient,attachLegacyClients,registerClientCrmRoutes} from './client-crm'
@@ -167,18 +169,24 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  const paused=!!access(id).paused||restricted||billingPaused
  return {slug:row.slug,enabled:!!row.enabled&&!paused,paused,restricted,billingPaused,promoEnabled:row.promo_enabled!==0}
  }
+ const appointmentAccess:AppointmentAccess=(account)=>{
+  const controls=access(account)
+  return {
+   blocked:!!controls.blocked||!sql.prepare('SELECT 1 FROM owners WHERE id=?').get(account),
+   get calendar(){return hasOption(account,'calendar')},
+   get crm(){return hasOption(account,'crm')},
+   get telegram(){return hasOption(account,'telegram')},
+   get online(){return !controls.paused&&assignedPlan(account).online&&!billingSummary(account).overdue&&
+    !!sql.prepare('SELECT 1 FROM booking_pages WHERE account=? AND enabled=1').get(account)},
+   staffActive:staffId=>team(account).some(member=>member.id===staffId&&member.active),
+  }
+ }
  function available(id:number,biz:number,day:string,staff:number,service:number,excludeAppointmentId?:number,allowInactiveCurrent=false,branchId?:number){
- const items=catalog(id,biz),selected=items[service],employee=team(id).find(e=>e.id===staff),branch=branchId??employee?.branch??0
- if(!selected||(!selected.active&&!allowInactiveCurrent)||!employee?.active||!assigned(selected,staff,branch)||day>shift(today(),90))return []
- return getAvailableSlots(sql,{
-  accountId:id,day,staffId:staff,serviceId:service,durationMinutes:selected.minutes,
-  nowDay:today(),nowMinute:minute(),excludeAppointmentId,
-  isWorking:(slotDay,start,duration)=>working(employee,slotDay,start,duration),
-  isServiceAvailable:()=>!!selected&&(selected.active||allowInactiveCurrent)&&assigned(selected,staff,branch),
-  isStaffAvailable:()=>!!employee.active,
-  getServiceDuration:serviceId=>items[serviceId]?.minutes??null,
- })
-}
+  const employee=team(id).find(e=>e.id===staff),branch=branchId??employee?.branch??0
+  return scheduledSlots(sql,{accountId:id,day,staffId:staff,serviceId:service,branchId:branch,
+   employee,items:catalog(id,biz),branchActive:branches(id).some(b=>b.id===branch&&b.active),
+   excludeAppointmentId,allowInactiveCurrent,now:Date.now()})
+ }
  app.use('/api/book/:slug',(req,res,next)=>{
  const org=sql.prepare('SELECT id,company,biz FROM owners JOIN booking_pages ON account=id WHERE (slug=? OR EXISTS (SELECT 1 FROM booking_page_aliases a WHERE a.account=owners.id AND a.slug=?)) AND enabled=1').get(req.params.slug,req.params.slug)
  if(!org||access((org as any).id).paused||!assignedPlan((org as any).id).online||!hasOption((org as any).id,'calendar')||billingSummary((org as any).id).overdue){sendApiError(res,404,'Запись по этой ссылке недоступна. Свяжитесь с организацией.');return}
@@ -245,14 +253,14 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   if(!phone){sendApiError(res,401,'Сессия клиента истекла. Подтвердите телефон ещё раз.');return}
   const appointmentId=Number(req.params.appointmentId)
   if(!Number.isSafeInteger(appointmentId)||appointmentId<=0){sendApiError(res,400,'Некорректный номер записи.');return}
-  const current=appointmentService.getAppointment({accountId:id,source:'public_web',actor:{role:'client'}},appointmentId)
+  const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number}|undefined
+  const current=client && appointmentService.getAppointment({accountId:id,source:'public_web',actor:{role:'client',clientId:client.id}},appointmentId)
    if(!current){sendApiError(res,404,'Запись не найдена.');return}
    const originalAppointment={...current.details,id:current.id} as Visit
-   const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number}|undefined
    if(!client||normalizePhone(originalAppointment.phone)!==phone||Number((current.details as Record<string,unknown>).clientId)!==client.id){sendApiError(res,404,'Запись не найдена.');return}
    const starts=Date.parse(originalAppointment.day+'T'+String(Math.floor(originalAppointment.start/60)).padStart(2,'0')+':'+String(originalAppointment.start%60).padStart(2,'0')+':00+03:00')
    if(!Number.isFinite(starts)||starts<=Date.now()){sendApiError(res,409,'Запись уже началась или завершилась. Отмена через VK недоступна.');return}
-   const operationService=new AppointmentService(sql,{dispatchNotifications:true,
+   const operationService=new AppointmentService(sql,{access:appointmentAccess,dispatchNotifications:true,
     isAllowed:(_context,_operation,snapshot)=>!!snapshot&&Number(snapshot.details.clientId)===client.id&&normalizePhone(String(snapshot.details.phone||''))===phone,
     syncAudit:()=>{audit('Клиент отменил запись','Организация № '+id+' · Запись № '+appointmentId)},
     syncCrm:({previous})=>{if(previous)upsertClient(id,originalAppointment.name,phone,appointmentId,'booking_cancelled',{day:originalAppointment.day,start:originalAppointment.start,service:originalAppointment.service,staff:originalAppointment.staff,branch:originalAppointment.branch??0})},
@@ -277,10 +285,10 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
   const appointmentId=Number(req.params.appointmentId)
   const parsed=z.object({day:z.string().date(),start:z.number().int().min(540).max(1170).refine(value=>value%15===0)}).strict().safeParse(req.body)
   if(!Number.isSafeInteger(appointmentId)||appointmentId<=0||!parsed.success){sendApiError(res,400,'Проверьте дату и время новой записи.');return}
-  const current=appointmentService.getAppointment({accountId:id,source:'public_web',actor:{role:'client'}},appointmentId)
+  const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number}|undefined
+  const current=client && appointmentService.getAppointment({accountId:id,source:'public_web',actor:{role:'client',clientId:client.id}},appointmentId)
    if(!current){sendApiError(res,404,'Запись не найдена.');return}
    const originalAppointment={...current.details,id:current.id} as Visit
-   const client=sql.prepare('SELECT id FROM clients WHERE account=? AND phone=?').get(id,phone) as {id:number}|undefined
    if(!client||normalizePhone(originalAppointment.phone)!==phone||Number((current.details as Record<string,unknown>).clientId)!==client.id){sendApiError(res,404,'Запись не найдена.');return}
    const starts=Date.parse(originalAppointment.day+'T'+String(Math.floor(originalAppointment.start/60)).padStart(2,'0')+':'+String(originalAppointment.start%60).padStart(2,'0')+':00+03:00')
    if(!Number.isFinite(starts)||starts<=Date.now()){sendApiError(res,409,'Запись уже началась или завершилась. Перенос через VK недоступен.');return}
@@ -290,7 +298,7 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
     idempotencyKey:'client-reschedule:'+appointmentId+':'+current.version+':'+parsed.data.day+':'+parsed.data.start,
     expectedVersion:current.version,
    }
-   const service=new AppointmentService(sql,{dispatchNotifications:true,
+   const service=new AppointmentService(sql,{access:appointmentAccess,dispatchNotifications:true,
     isAllowed:(_context,_operation,snapshot)=>!!snapshot&&Number(snapshot.details.clientId)===client.id&&normalizePhone(String(snapshot.details.phone||''))===phone,
     syncAudit:()=>{audit('Клиент перенёс запись','Организация № '+id+' · Запись № '+appointmentId)},
     syncCrm:({current})=>{
@@ -349,13 +357,10 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  if(u.branch!==undefined&&u.branch!==branch){sendApiError(res,409,'Время недоступно. Выберите другой интервал.');return}
  const bookingSource={...source,branch,staff:u.staff}
  const details={...bookingData,biz,branch}
- const operationService=new AppointmentService(sql,{dispatchNotifications:true,
-  validate:(_context,_operation,_previous)=>{
-   if(hasOption(id,'crm')&&getClientCrmSettings(id).smsVerificationEnabled&&
-      !consumeClientPhoneVerification(id,u.phone,verificationToken||'')){
-    return {ok:false,error:{code:'VERIFICATION_REQUIRED',message:'Сначала подтвердите номер телефона по SMS.'}}
-   }
-   return null
+ const operationService=new AppointmentService(sql,{access:appointmentAccess,dispatchNotifications:true,
+  phoneVerification:{
+   required:account=>hasOption(account,'crm')&&getClientCrmSettings(account).smsVerificationEnabled,
+   consume:(account,phone)=>consumeClientPhoneVerification(account,phone,verificationToken||''),
   },
   isAvailable:()=>available(id,biz,u.day,u.staff,u.service).includes(u.start),
   syncCrm:({current})=>{
@@ -527,7 +532,8 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
     })
     if(operation!=='cancel'&&clientId)return {clientId}
    }
- const telegram=telegramRoutes(app,sql,audit,undefined,syncAppointmentCrm)
+ const telegram=telegramRoutes(app,sql,audit,undefined,syncAppointmentCrm,appointmentAccess,
+  (account,visit,day,start)=>available(account,visit.biz,day,visit.staff,visit.service,visit.id,false,visit.branch).includes(start))
  if(!appointmentNotificationDispatcherStarted){
   // The shared durable scheduler dispatches work into provider queues; it never sends network requests itself.
   reconcileAppointmentReminderJobs(sql)
@@ -926,7 +932,7 @@ app.post('/api/private/password',async(req,res)=>{
   const previous=details.id?appointmentService.getAppointment({accountId:id,source:'owner',actor:{role:'owner',actorId:id}},details.id):null
   if(details.id&&!previous){res.sendStatus(409);return}
   const isReschedule=!!previous&&(previous.details.day!==details.day||previous.details.start!==details.start)
-  const operationService=new AppointmentService(sql,{dispatchNotifications:true,
+  const operationService=new AppointmentService(sql,{access:appointmentAccess,dispatchNotifications:true,
    isAvailable:({previous:old,details:next})=>{
     const candidate={...(old?.details||{}),...next} as Visit
     if(candidate.biz!==biz||!normalizePhone(candidate.phone))return false
@@ -981,7 +987,7 @@ app.put('/api/private/visits/:id/status',(req,res)=>{
    if(target==='no_show'&&!ended){sendApiError(res,409,'Неявку можно отметить только после окончания времени записи.');return}
    if(target==='completed'&&currentStatus!=='arrived'){sendApiError(res,409,'Сначала отметьте, что клиент пришёл.');return}
    const now=Date.now(),updated={...details,visitStatus:target,visitStatusUpdatedAt:now}
-   const operationService=new AppointmentService(sql,{
+   const operationService=new AppointmentService(sql,{access:appointmentAccess,
     syncCrm:({db})=>{
      if(target==='completed')awardCompletedVisit(account,clientId,appointmentId)
      const eventType=target==='arrived'?'visit_arrived':target==='no_show'?'visit_no_show':'visit_completed'

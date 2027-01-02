@@ -319,3 +319,80 @@ test('CRM version conflict rolls back both appointment and CRM writes', () => {
     }
   } finally { db.close() }
 })
+
+test('preflight and writes reject invalid calendar dates, client and service fields consistently',()=>{
+  const {db,service}=setup()
+  try {
+    for(const [field,value,code] of [
+      ['day','2030-02-29','INVALID_DATE'],['start',1440,'INVALID_TIME'],['staff',0,'STAFF_UNAVAILABLE'],
+      ['service',-1,'SERVICE_UNAVAILABLE'],['branch',-1,'BRANCH_UNAVAILABLE'],
+      ['phone','123','INVALID_APPOINTMENT'],['name','  ','INVALID_APPOINTMENT'],
+    ] as const){
+      const input={...details,[field]:value}
+      for(const result of [service.validateAppointment(context('check-'+field),input),service.createAppointment(context('create-'+field),input)]){
+        assert.equal(result.ok,false)
+        if(!result.ok)assert.equal(result.error.code,code)
+      }
+    }
+    assert.equal(db.prepare('SELECT * FROM appointments').all().length,0)
+  } finally {db.close()}
+})
+
+test('current organization permissions and actor identity gate writes, reads and replay',()=>{
+  const flags={blocked:false,online:true,calendar:true,crm:true,telegram:true,staffActive:()=>true}
+  const {db,service}=setup({access:()=>flags})
+  try {
+    const owner=context('actor-check-0001')
+    const created=service.createAppointment(owner,{...details,clientId:11})
+    assert.ok(created.ok)
+    const id=created.data.id
+    const staff={...owner,source:'staff' as const,actor:{role:'staff' as const,staffId:3}}
+    assert.equal(service.getAppointment(staff,id),null)
+    assert.equal(service.createAppointment(staff,{...details,clientId:11}).ok,false)
+    assert.equal(service.updateAppointment({...staff,idempotencyKey:'update-wrong-staff'},id,{staff:3}).ok,false)
+    const client={...owner,source:'public_web' as const,actor:{role:'client' as const,clientId:12},idempotencyKey:'cancel-other-client'}
+    assert.equal(service.getAppointment(client,id),null)
+    assert.equal(service.cancelAppointment(client,id).ok,false)
+    flags.blocked=true
+    assert.equal(service.createAppointment(owner,{...details,clientId:11}).ok,false)
+    flags.blocked=false
+    flags.calendar=false
+    assert.equal(service.cancelAppointment(context('blocked-calendar'),id).ok,false)
+    assert.equal(db.prepare('SELECT * FROM appointment_events').all().length,1)
+  } finally {db.close()}
+})
+
+test('verification runs once after availability and never during preview or replay',()=>{
+  let free=false,consumed=0
+  const {db,service}=setup({isAvailable:()=>free,phoneVerification:{required:()=>true,consume:(_account,phone)=>{
+    consumed++
+    assert.equal(phone,'+79990000000')
+    return true
+  }}})
+  try {
+    const guest={accountId:7,actor:{role:'guest' as const},source:'public_web' as const,idempotencyKey:'guest-booking-key-001'}
+    const input={...details,phone:'8 (999) 000-00-00'}
+    assert.equal(service.createAppointment(guest,input).ok,false)
+    free=true
+    assert.equal(service.validateAppointment(guest,input).ok,true)
+    assert.equal(consumed,0)
+    assert.equal(service.createAppointment(guest,input).ok,true)
+    assert.equal(service.createAppointment(guest,input).ok,true)
+    assert.equal(consumed,1)
+  } finally {db.close()}
+})
+
+test('client cannot cancel after start or change identity during a move',()=>{
+  let clock=Date.UTC(2027,0,9)
+  const {db,service}=setup({now:()=>clock})
+  try {
+    const result=service.createAppointment(context('client-policy-create'),{...details,clientId:11})
+    assert.ok(result.ok)
+    const client={accountId:7,actor:{role:'client' as const,clientId:11},source:'public_web' as const,idempotencyKey:'client-policy-move'}
+    assert.equal(service.rescheduleAppointment(client,result.data.id,{day:'2027-01-11',start:600,clientId:22}).ok,false)
+    clock=Date.UTC(2027,0,10,7)
+    const cancelled=service.cancelAppointment(client,result.data.id)
+    assert.equal(cancelled.ok,false)
+    if(!cancelled.ok)assert.equal(cancelled.error.code,'APPOINTMENT_ALREADY_STARTED')
+  } finally {db.close()}
+})

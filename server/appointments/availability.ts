@@ -1,3 +1,6 @@
+import { assigned, shift, type Service } from '../../shared/model'
+import { working, type Employee } from '../../shared/team'
+import { moscowAppointmentTimestamp } from './reminders'
 import type { AppointmentDatabase } from './types'
 
 export interface AvailabilityRequest {
@@ -26,6 +29,8 @@ export function getAvailableSlots(db: AppointmentDatabase, input: AvailabilityRe
       !Number.isInteger(durationMinutes) || durationMinutes <= 0 ||
       !input.isServiceAvailable() || !input.isStaffAvailable()) return []
 
+  try { moscowAppointmentTimestamp(day,0) } catch { return [] }
+  if (day > shift(nowDay,90)) return []
   const opening = input.openingMinute ?? 540
   const closing = input.closingMinute ?? 1200
   const step = input.stepMinutes ?? 15
@@ -55,4 +60,25 @@ export function getAvailableSlots(db: AppointmentDatabase, input: AvailabilityRe
     slots.push(start)
   }
   return slots
+}
+
+/** Adapters supply tenant-scoped data. All channels use the same local clock and schedule. */
+export function scheduledSlots(db: AppointmentDatabase, input: {
+  accountId: number; day: string; staffId: number; serviceId: number; branchId: number
+  employee?: Employee; items: Service[]; branchActive: boolean; now: number
+  excludeAppointmentId?: number; allowInactiveCurrent?: boolean
+}) {
+  const {accountId,day,staffId,serviceId,branchId,employee,items,excludeAppointmentId}=input
+  const service=items[serviceId]
+  if (!input.branchActive || !employee?.active || employee.id !== staffId ||
+      (employee.branch ?? 0) !== branchId || !service || (!service.active && !input.allowInactiveCurrent) ||
+      !assigned(service,staffId,branchId)) return []
+  const local=new Date(input.now+3*60*60_000)
+  return getAvailableSlots(db,{
+    accountId, day, staffId, serviceId, durationMinutes:service.minutes, excludeAppointmentId,
+    nowDay:local.toISOString().slice(0,10), nowMinute:local.getUTCHours()*60+local.getUTCMinutes(),
+    isWorking:(date,start,duration)=>working(employee,date,start,duration),
+    isServiceAvailable:()=>true, isStaffAvailable:()=>true,
+    getServiceDuration:id=>items[id]?.minutes??null,
+  })
 }
