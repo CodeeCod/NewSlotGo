@@ -8,6 +8,7 @@ import { decryptPlatformSecret, encryptPlatformSecret } from './secret-storage'
 import { normalizePhone } from '../shared/phone'
 import { recordClientInteraction } from './client-interactions'
 import { moscowAppointmentTimestamp } from './appointments/reminders'
+import { currentReminderAppointment, STALE_REMINDER } from './appointments/reminder-delivery'
 
 const API = 'https://platform-api2.max.ru'
 type Scope = 'platform' | 'organization'
@@ -153,6 +154,21 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       return { ok: true as const, url }
     } catch { return { ok: false as const, error: 'Не удалось зарегистрировать Webhook. Проверьте HTTPS-домен и доступность сервера.' } }
   }
+  function validReminder(item: any, now: number) {
+    if (item.event !== 'reminder_24h' && item.event !== 'reminder_2h') return true
+    const match = /^reminder:(\d+):(\d+):(reminder_24h|reminder_2h):(\d+):(client|staff|owner)(?::v(\d+))?$/.exec(item.dedupe_key)
+    if (!match || Number(match[1]) !== item.account || match[3] !== item.event) return false
+    const role=match[5]
+    const details=currentReminderAppointment(db,item.account,{
+      appointmentId:Number(match[2]),event:item.event==='reminder_24h'?'reminder24h':'reminder2h',startsAt:Number(match[4]),
+      version:match[6]===undefined?undefined:Number(match[6]),
+    },now)
+    if (!details || db.prepare('SELECT 1 FROM max_notification_settings WHERE account=? AND role=? AND enabled=0').get(item.account,role)) return false
+    const phone=String(details.phone||'')
+    const ref=role==='client'?digest(normalizePhone(phone)||phone):role==='staff'?String(details.staff):'owner'
+    const link=db.prepare('SELECT bot_id,user_id FROM max_user_links WHERE account=? AND role=? AND ref=? ORDER BY updated_at DESC LIMIT 1').get(item.account,role,ref) as {bot_id:number;user_id:string}|undefined
+    return !!link && link.bot_id===item.bot_id && link.user_id===item.recipient_user_id
+  }
   let draining = false
   const recipientLastSent = new Map<string, number>()
   async function drain(limit = 20) {
@@ -166,18 +182,24 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       if (!item) break
       if (!db.prepare("UPDATE max_notification_outbox SET status='sending',locked_at=?,attempts=attempts+1 WHERE id=? AND status IN ('pending','retry')").run(now,item.id).changes) continue
       try {
-        const bot=db.prepare('SELECT token_encrypted FROM max_bots WHERE id=? AND enabled=1').get(item.bot_id) as any
-        if (!bot || !moduleEnabled()) throw Object.assign(new Error('Бот MAX отключён.'),{permanent:true})
         const previous=recipientLastSent.get(item.recipient_user_id)||0
         const wait=Math.max(0,500-(Date.now()-previous))
         if(wait) await new Promise(resolve=>setTimeout(resolve,wait))
+        // The rate limiter awaits: recheck ownership, current link, settings and appointment after it.
+        if (!db.prepare("SELECT 1 FROM max_notification_outbox WHERE id=? AND status='sending' AND locked_at=?").get(item.id,now)) continue
+        const bot=db.prepare('SELECT token_encrypted FROM max_bots WHERE id=? AND enabled=1').get(item.bot_id) as any
+        if (!bot || !moduleEnabled()) throw Object.assign(new Error('Бот MAX отключён.'),{permanent:true})
+        if (!validReminder(item,Date.now())) {
+          db.prepare("UPDATE max_notification_outbox SET status='cancelled',locked_at=0,last_error=? WHERE id=? AND status='sending' AND locked_at=?").run(STALE_REMINDER,item.id,now)
+          continue
+        }
         recipientLastSent.set(item.recipient_user_id,Date.now())
         const response=await fetcher(API+'/messages?user_id='+encodeURIComponent(item.recipient_user_id),{
           method:'POST',headers:{Authorization:decryptPlatformSecret(bot.token_encrypted),'Content-Type':'application/json'},
           body:item.payload,signal:AbortSignal.timeout(10000)})
         let body:any=null;try{body=await response.json()}catch{}
         if(response.ok&&!body?.error&&!body?.code&&body?.success!==false){
-          db.prepare("UPDATE max_notification_outbox SET status='sent',sent_at=?,locked_at=0,last_error='' WHERE id=?").run(Date.now(),item.id)
+          if (!db.prepare("UPDATE max_notification_outbox SET status='sent',sent_at=?,locked_at=0,last_error='' WHERE id=? AND status='sending' AND locked_at=?").run(Date.now(),item.id,now).changes) continue
           db.prepare("INSERT INTO max_delivery_logs(outbox_id,account,event,status,created_at) VALUES(?,?,?,'sent',?)").run(item.id,item.account,item.event,Date.now())
           recordOutboxInteraction(item, 'accepted')
         } else throw Object.assign(new Error(response.status===429?'HTTP 429':'MAX API отклонил сообщение.'),{permanent:response.status>=400&&response.status<500&&response.status!==429})
@@ -185,10 +207,12 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
         const attempts=Number(item.attempts)+1, failed=!!error?.permanent||attempts>=8
         const delay=Math.min(6*60*60_000,30000*Math.pow(2,Math.min(attempts-1,10)))
         const detail=String(error?.message||'Ошибка отправки').replace(/[\r\n\t]/g,' ').slice(0,180)
-        db.prepare('UPDATE max_notification_outbox SET status=?,next_attempt=?,locked_at=0,last_error=? WHERE id=?')
-          .run(failed?'failed':'retry',Date.now()+delay,detail,item.id)
+        const status = failed?'failed':validReminder(item,Date.now())?'retry':'cancelled'
+        const updated=db.prepare("UPDATE max_notification_outbox SET status=?,next_attempt=?,locked_at=0,last_error=? WHERE id=? AND status='sending' AND locked_at=?")
+          .run(status,Date.now()+delay,detail,item.id,now)
+        if (!updated.changes) continue
         db.prepare('INSERT INTO max_delivery_logs(outbox_id,account,event,status,detail,created_at) VALUES(?,?,?,?,?,?)')
-          .run(item.id,item.account,item.event,failed?'failed':'retry',detail,Date.now())
+          .run(item.id,item.account,item.event,status,detail,Date.now())
         if (failed) recordOutboxInteraction(item, 'failed')
       }
     }
@@ -264,8 +288,8 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     if(!username)return {ok:false as const,error:'У бота нет username. Проверьте подключение.'}
     return {ok:true as const,url:'https://max.ru/'+encodeURIComponent(username)+'?start='+token,expiresAt:now+30*60_000}
   }
-  function queueAppointment(account:number,visit:any,event:'created'|'changed'|'cancelled') {
-    if(event!=='created') {
+  function queueAppointment(account:number,visit:any,event:'created'|'changed'|'cancelled',cancelReminders=true) {
+    if(cancelReminders&&event!=='created') {
       db.prepare('UPDATE max_notification_outbox SET status=\'cancelled\' WHERE account=? AND event IN (\'reminder_24h\',\'reminder_2h\') AND dedupe_key LIKE ? AND status IN (\'pending\',\'retry\')').run(account,'reminder:'+account+':'+visit.id+':%')
       db.prepare('DELETE FROM max_reminder_dispatch WHERE account=? AND appointment_id=?').run(account,visit.id)
     }
@@ -287,7 +311,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     }
     return count
   }
-  function queueReminder(account:number,visit:any,kind:'reminder24h'|'reminder2h') {
+  function queueReminder(account:number,visit:any,kind:'reminder24h'|'reminder2h',version?:number) {
     if(!moduleEnabled()||!visit?.phone||!visit?.day||!Number.isInteger(visit.start))return 0
     let target:number
     try{target=moscowAppointmentTimestamp(String(visit.day),Number(visit.start))}catch{return 0}
@@ -302,7 +326,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       if(disabled.has(recipient.role))continue
       const link=db.prepare('SELECT bot_id,user_id FROM max_user_links WHERE account=? AND role=? AND ref=? ORDER BY updated_at DESC LIMIT 1').get(account,recipient.role,recipient.ref) as any
       if(!link)continue
-      enqueue(link.bot_id,account,type,link.user_id,text,'reminder:'+account+':'+visit.id+':'+type+':'+target+':'+recipient.role)
+      enqueue(link.bot_id,account,type,link.user_id,text,'reminder:'+account+':'+visit.id+':'+type+':'+target+':'+recipient.role+(version===undefined?'':':v'+version))
       count++
     }
     return count
@@ -314,13 +338,13 @@ let delivery: ReturnType<typeof createMaxDelivery> | null = null
 function getDelivery() { return delivery || (delivery = createMaxDelivery()) }
 export async function ensureMaxWebhook(scope:Scope,account:number) { return getDelivery().subscribe(scope,account) }
 export async function removeMaxWebhook(scope:Scope,account:number) { return getDelivery().unsubscribe(scope,account) }
-export function queueMaxReminder(account:number,visit:any,kind:'reminder24h'|'reminder2h') {
+export function queueMaxReminder(account:number,visit:any,kind:'reminder24h'|'reminder2h',version?:number) {
   const service=getDelivery()
-  return service.queueReminder(account,visit,kind)>0
+  return service.queueReminder(account,visit,kind,version)>0
 }
-export function queueMaxAppointment(account:number,visit:any,event:'created'|'changed'|'cancelled') {
+export function queueMaxAppointment(account:number,visit:any,event:'created'|'changed'|'cancelled',cancelReminders=true) {
   const service=getDelivery()
-  service.queueAppointment(account,visit,event)
+  service.queueAppointment(account,visit,event,cancelReminders)
   void service.drain()
 }
 export function registerMaxDeliveryRoutes(app:Express) {

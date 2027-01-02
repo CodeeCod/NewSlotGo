@@ -31,7 +31,7 @@ import {registerClientLoyaltyRoutes,awardCompletedVisit,previewPromoForBooking,r
 import {registerClientCrmTransferRoutes} from './client-crm-transfer'
 import {requestClientOtp,verifyClientOtp,consumeClientPhoneVerification,getClientHistorySession,getClientCrmSettings} from './client-otp'
 import {notifyNewAppointment} from './push'
-import {queueGreenSms,queueGreenSmsReminder,cancelPendingGreenSmsReminders} from './greensms'
+import {queueGreenSms,queueGreenSmsReminder} from './greensms'
 import {requestRecovery,resetPassword} from './recovery'
 import {sendApiError} from './api-error'
 const derive=promisify(scrypt)
@@ -539,10 +539,10 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
         return 'stale' as const
        }
        const queued=channel==='telegram'
-        ? telegram.queueReminder(job.account_id,visit,job.event)
+        ? telegram.queueReminder(job.account_id,visit,job.event,Date.now(),job.appointment_version)
         : channel==='max'
-         ? queueMaxReminder(job.account_id,visit,job.event)
-         : queueGreenSmsReminder(job.account_id,{id:visit.id,details:visit},job.event)
+         ? queueMaxReminder(job.account_id,visit,job.event,job.appointment_version)
+         : queueGreenSmsReminder(job.account_id,{id:visit.id,details:visit},job.event,job.appointment_version)
        const status=queued?'dispatched' as const:'skipped' as const
        if(!finishAppointmentReminderJob(sql,job,status))throw new Error('Reminder lease was lost before enqueue commit')
        return status
@@ -595,9 +595,8 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
     },
    },{
     notifyVk:(targetAccount,targetVisit,targetEvent)=>vk.notifyAppointment(targetAccount,targetVisit,targetEvent),
-    queueMax:queueMaxAppointment,
+    queueMax:(account,visit,event)=>queueMaxAppointment(account,visit,event,false),
     notifyPush:(targetAccount,targetVisit)=>notifyNewAppointment(targetAccount,Number(targetVisit.staff),targetVisit.id,String(targetVisit.day),Number(targetVisit.start)),
-    cancelPendingGreenSmsReminders,
     queueClientBookingConfirmation,
     cancelClientBookingConfirmation,
     queueGreenSms,

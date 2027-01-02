@@ -13,6 +13,7 @@ import { getGreenSmsCallCostSummary, registerGreenSmsCallRoutes } from './greens
 import { registerSmsProvider } from './sms-provider'
 import { recordClientInteraction } from './client-interactions'
 import { getSmsProviderId } from './sms-provider-settings'
+import { isCurrentSmsReminder, STALE_REMINDER } from './appointments/reminder-delivery'
 import { queueSmsTraffic, cancelSmsTrafficAppointmentReminders } from './smstraffic'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
@@ -360,7 +361,7 @@ if (!costColumns.some(column => column.name === 'provider_cost_source')) sql.exe
 export function cancelPendingGreenSmsReminders(account: number, appointmentId: number) {
   const now = Date.now()
   const result = sql.prepare(
-    "UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE account=? AND event_type IN ('reminder24h','reminder2h') AND event_key LIKE ? AND status='queued'",
+    "UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE account=? AND event_type IN ('reminder24h','reminder2h') AND event_key LIKE ? AND status IN ('queued','budget_blocked')",
   ).run('Напоминание отменено: запись перенесена или отменена.', now, account, 'appointment-' + appointmentId + '-%')
   return result.changes + cancelSmsTrafficAppointmentReminders(account, appointmentId, now)
 }
@@ -502,6 +503,7 @@ export function queueGreenSmsReminder(
   account: number,
   appointment: { id: number; details: { phone?: string; day?: string; start?: number; name?: string; service?: number; staff?: number } },
   eventType: 'reminder24h' | 'reminder2h',
+  version?: number,
 ) {
   const details=appointment.details
   if(!details.phone||!details.day||!Number.isInteger(details.start))return false
@@ -517,7 +519,7 @@ export function queueGreenSmsReminder(
     const member=sql.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(account,Number(details.staff)) as {profile:string}|undefined
     staffName=JSON.parse(member?.profile||'{}').name||staffName
   }catch{}
-  return queueGreenSms(account,eventType,'appointment-'+appointment.id+'-'+eventType+'-'+details.day+'-'+details.start,details.phone,message,{
+  return queueGreenSms(account,eventType,'appointment-'+appointment.id+'-'+eventType+'-'+details.day+'-'+details.start+(version===undefined?'':'-v'+version),details.phone,message,{
     client_name:details.name||'',service_name:serviceName,employee_name:staffName,
     booking_date:details.day,booking_time:when.split(' в ')[1]||'',company_name:company,
   })
@@ -525,7 +527,7 @@ export function queueGreenSmsReminder(
 
 type GreenSmsOutboxRow = {
   id: number; account: number; account_scope: 'platform' | 'organization'
-  recipient: string; message: string; sender: string; event_type: string
+  recipient: string; message: string; sender: string; event_type: string; event_key: string
   secret_snapshot: string; attempts: number; next_attempt: number; status: string
   channel?: GreenSmsChannel | 'sms'; channel_options?: string
 }
@@ -642,6 +644,12 @@ export async function processGreenSmsQueue(now = Date.now()) {
     const row = sql.prepare("SELECT * FROM greensms_outbox WHERE status IN ('queued','budget_blocked') AND next_attempt<=? ORDER BY id LIMIT 1")
       .get(now) as GreenSmsOutboxRow | undefined
     if (!row) return 'empty' as const
+    const validReminder = (at: number) => isCurrentSmsReminder(sql,row.account,row.event_type,row.event_key,row.recipient,at)
+    if (!validReminder(now)) {
+      sql.prepare("UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE id=? AND status IN ('queued','budget_blocked')")
+        .run(STALE_REMINDER,now,row.id)
+      return 'cancelled' as const
+    }
     const budget = getGreenSmsBudgetStatus(row.account, now)
     if (budget.limitExceeded) {
       const nextMonth = new Date(now)
@@ -670,6 +678,17 @@ export async function processGreenSmsQueue(now = Date.now()) {
         return 'cancelled' as const
       }
       const token = decryptPlatformSecret(row.secret_snapshot)
+      if (row.event_key.startsWith('appointment-') && (row.event_type === 'reminder24h' || row.event_type === 'reminder2h')) {
+        const resolved = resolveGreenSmsAccount(row.account)
+        if (!validReminder(now) || !eventEnabled(row.account,row.event_type) || !resolved.available ||
+            resolved.scope !== row.account_scope || resolved.token !== token ||
+            (channel === 'sms' && getSmsProviderId(row.account) !== 'greensms') ||
+            (resolved.scope === 'platform' && !hasOption(row.account,'sms'))) {
+          sql.prepare("UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE id=? AND status='sending'")
+            .run(STALE_REMINDER,Date.now(),row.id)
+          return 'cancelled' as const
+        }
+      }
       let requestId = ''
       let providerCostResult: Record<string, unknown> | null = null
       if (channel === 'sms') {
@@ -732,11 +751,12 @@ export async function processGreenSmsQueue(now = Date.now()) {
       // Only an explicit rate-limit response is safe for automatic retry.
       const retryable = details.httpStatus === 429 && !permanent
       const delay = Math.min(6 * 60 * 60 * 1000, 30_000 * 2 ** Math.min(attempts - 1, 10))
-      const nextStatus = permanent ? 'failed' : retryable ? 'queued' : 'unknown'
+      const staleRetry = retryable && !validReminder(Math.max(now,Date.now()))
+      const nextStatus = staleRetry ? 'cancelled' : permanent ? 'failed' : retryable ? 'queued' : 'unknown'
       const updated = sql.prepare("UPDATE greensms_outbox SET status=?,attempts=?,next_attempt=?,error=?,updated_at=? WHERE id=? AND status='sending'")
         .run(nextStatus, attempts, retryable ? now + delay : 0,
           (error instanceof Error ? error.message : 'GreenSMS delivery result is uncertain').slice(0, 240), Date.now(), row.id)
-      if (updated.changes) return nextStatus === 'queued' ? 'retry' as const : nextStatus as 'failed' | 'unknown'
+      if (updated.changes) return nextStatus === 'queued' ? 'retry' as const : nextStatus as 'failed' | 'unknown' | 'cancelled'
       const current = sql.prepare('SELECT status FROM greensms_outbox WHERE id=?').get(row.id) as { status: string } | undefined
       return current?.status === 'unknown' ? 'unknown' as const
         : current?.status === 'failed' ? 'failed' as const

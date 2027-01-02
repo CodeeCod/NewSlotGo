@@ -148,6 +148,28 @@ test('Telegram adapter queues both reminder kinds from the shared scheduler', as
   db.close()
 })
 
+test('Telegram skips obsolete and expired provider reminders and sends the current version', async () => {
+  const { db, service, sent } = setup()
+  try {
+    db.exec('ALTER TABLE appointments ADD COLUMN version INTEGER NOT NULL DEFAULT 2')
+    const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+    await service.handleUpdate({
+      message: { text: '/start ' + new URL(link.url).searchParams.get('start'), chat: { id: 9001 }, from: { id: 9001 } },
+    }, 2_000)
+    const appointment = { ...JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as {details:string}).details), id: 41 }
+    const now = Date.UTC(2027,0,2,11)
+    const before = sent.length
+    assert.equal(service.queueReminder(7,appointment,'reminder2h',now,1),true)
+    assert.equal(service.queueReminder(7,appointment,'reminder24h',now,2),true)
+    assert.equal(service.queueReminder(7,appointment,'reminder2h',now,2),true)
+    assert.equal(await service.processPending(now),'sent')
+    assert.equal(await service.processPending(now),'sent')
+    assert.equal(sent.length,before)
+    assert.equal(await service.processPending(now),'sent')
+    assert.equal(sent.length,before+1)
+  } finally { db.close() }
+})
+
 test('new booking notification is queued and sent only to a linked client', async () => {
   const { db, service, sent, interactions } = setup()
   const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!

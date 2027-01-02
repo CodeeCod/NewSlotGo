@@ -12,6 +12,7 @@ import { getMessageTemplate } from './message-templates'
 import { recordClientInteraction } from './client-interactions'
 import { AppointmentService, getAvailableSlots } from './appointments'
 import { moscowAppointmentTimestamp } from './appointments/reminders'
+import { currentReminderAppointment } from './appointments/reminder-delivery'
 
 type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
 type TelegramUpdate = {
@@ -507,14 +508,14 @@ export function createTelegramClientService(
       .run(account, appointment.id)
   }
 
-  function queueReminder(account: number, appointment: Appointment, kind: 'reminder24h' | 'reminder2h', now = Date.now()) {
+  function queueReminder(account: number, appointment: Appointment, kind: 'reminder24h' | 'reminder2h', now = Date.now(), version?: number) {
     if (!featureEnabled(account)) return false
     const preferences = readSettings(account)
     const event: TelegramEvent = kind === 'reminder24h' ? 'reminder_24h' : 'reminder_2h'
     if (!preferences.enabled || (kind === 'reminder24h' ? !preferences.reminders24h : !preferences.reminders2h) ||
         !linkedClient(account, appointment.phone)) return false
     const begins = startTimestamp(appointment)
-    enqueue(event, account, appointment, now, appointment.id + ':' + event + ':' + begins, now)
+    enqueue(event, account, appointment, now, appointment.id + ':' + event + ':' + begins + (version===undefined?'':':v'+version), now)
     return true
   }
 
@@ -1142,20 +1143,22 @@ export function createTelegramClientService(
     try {
       const row = claimOutboxRow('telegram_notification_outbox', now) as {
           id: number; event: TelegramEvent; account: number; appointment_id: number
-          phone: string; payload: string; attempts: number; dedupe_key: string
+          phone: string; payload: string; attempts: number; dedupe_key: string; processing_until: number
         } | undefined
       if (!row) return 'empty'
-      if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id); return 'sent' }
+      const remove = () => db.prepare('DELETE FROM telegram_notification_outbox WHERE id=? AND processing_until=?').run(row.id,row.processing_until)
+      const ownsClaim = () => !!db.prepare('SELECT 1 FROM telegram_notification_outbox WHERE id=? AND processing_until=?').get(row.id,row.processing_until)
+      if (!featureEnabled(row.account)) { remove(); return 'sent' }
       const client = linkedClient(row.account, row.phone)
       const preferences = readSettings(row.account)
       const allowed = preferences.enabled && (row.event === 'reminder_24h' ? preferences.reminders24h : row.event === 'reminder_2h' ? preferences.reminders2h : preferences.confirmations)
       if (!client || !allowed) {
-        db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
+        remove()
         return 'sent'
       }
       let appointment: Appointment
       try { appointment = JSON.parse(row.payload) as Appointment } catch {
-        db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
+        remove()
         return 'sent'
       }
       if (row.event !== 'cancelled') {
@@ -1166,10 +1169,20 @@ export function createTelegramClientService(
         if (!active || active.day !== appointment.day || active.start !== appointment.start ||
             active.service !== appointment.service || active.staff !== appointment.staff || active.branch !== appointment.branch ||
             active.name !== appointment.name || digits(active.phone) !== digits(appointment.phone)) {
-          db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
+          remove()
           return 'sent'
         }
       }
+      const validReminder = (at: number) => {
+        if (row.event !== 'reminder_24h' && row.event !== 'reminder_2h') return true
+        const match = /^(\d+):(reminder_24h|reminder_2h):(\d+)(?::v(\d+))?$/.exec(row.dedupe_key)
+        return !!match && Number(match[1]) === row.appointment_id && match[2] === row.event &&
+          !!currentReminderAppointment(db,row.account,{
+            appointmentId:row.appointment_id,event:row.event==='reminder_24h'?'reminder24h':'reminder2h',
+            startsAt:Number(match[3]),version:match[4]===undefined?undefined:Number(match[4]),phone:row.phone,
+          },at)
+      }
+      if (!ownsClaim() || !validReminder(now)) { remove(); return 'sent' }
       try {
         await trackedSendMessage(Number(client.chat_id), appointmentText(row.account, appointment, row.event), row.event)
         recordInteraction({
@@ -1179,13 +1192,14 @@ export function createTelegramClientService(
           provider: 'telegram', providerEventId: 'telegram:' + row.dedupe_key + ':accepted',
           occurredAt: now, metadata: { appointmentId: row.appointment_id, template: row.event },
         })
-        db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
+        remove()
         return 'sent'
       } catch {
+        if (!validReminder(now)) { remove(); return 'sent' }
         const attempts = row.attempts + 1
         const delay = Math.min(6 * 60 * 60_000, 30_000 * 2 ** Math.min(attempts - 1, 10))
-        db.prepare('UPDATE telegram_notification_outbox SET attempts=?,next_attempt=?,processing_until=0 WHERE id=?')
-          .run(attempts, now + delay, row.id)
+        db.prepare('UPDATE telegram_notification_outbox SET attempts=?,next_attempt=?,processing_until=0 WHERE id=? AND processing_until=?')
+          .run(attempts, now + delay, row.id,row.processing_until)
         return 'retry'
       }
     } finally {

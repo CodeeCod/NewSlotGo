@@ -13,7 +13,6 @@ function run(source: AppointmentSource, eventName: 'created' | 'changed' | 'canc
     notifyVk: () => { calls.push('vk') },
     queueMax: () => { calls.push('max') },
     notifyPush: () => { calls.push('push') },
-    cancelPendingGreenSmsReminders: () => { calls.push('cancel-green-reminders') },
     queueClientBookingConfirmation: (input: unknown) => { calls.push('client-email'); notificationArgs.push(input) },
     cancelClientBookingConfirmation: () => { calls.push('cancel-client-email') },
     queueGreenSms: (...args: unknown[]) => { calls.push('green-sms'); notificationArgs.push(args) },
@@ -41,11 +40,11 @@ test('appointment notification routing covers create/update/cancel for every sup
 
     const changed = run(source, 'changed')
     if (source === 'telegram') assert.deepEqual(changed.calls, ['vk'])
-    else assert.deepEqual(changed.calls, ['vk', 'max', 'cancel-green-reminders', 'cancel-client-email', 'green-sms', 'owner-email'])
+    else assert.deepEqual(changed.calls, ['vk', 'max', 'cancel-client-email', 'green-sms', 'owner-email'])
 
     const cancelled = run(source, 'cancelled')
     if (source === 'telegram') assert.deepEqual(cancelled.calls, ['vk'])
-    else assert.deepEqual(cancelled.calls, ['vk', 'max', 'cancel-green-reminders', 'cancel-client-email', 'green-sms', 'owner-email'])
+    else assert.deepEqual(cancelled.calls, ['vk', 'max', 'cancel-client-email', 'green-sms', 'owner-email'])
   }
 })
 

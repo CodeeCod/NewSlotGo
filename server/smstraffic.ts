@@ -6,7 +6,9 @@ import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { hasOption, isOptionGloballyEnabled } from './plans'
 import { checkSmsTrafficAccount, sendSmsTrafficMessage, smsTrafficRequest, normalizeSmsTrafficStatus, verifySmsTrafficWebhookSecret, smsTrafficRetryDelayMs, smsTrafficStaleSendCutoff, findUniqueSmsTrafficStatusMatch, normalizeSmsTrafficMessageId, findUniqueSmsTrafficCallbackMatch, normalizeSmsTrafficIdempotencyKey, normalizeSmsTrafficDeliveryDate, buildSmsTrafficEventKey, buildSmsTrafficRequestHash, calculateSmsTrafficSegments } from './smstraffic-api'
 import { registerSmsProvider } from './sms-provider'
+import { getSmsProviderId } from './sms-provider-settings'
 import { sendApiError } from './api-error'
+import { isCurrentSmsReminder, STALE_REMINDER } from './appointments/reminder-delivery'
 
 type Settings = { enabled: boolean; sender: string; secret: string; callbackSecret: string; updatedAt: number }
 sql.exec(`
@@ -118,7 +120,19 @@ async function sendQueuedSmsTraffic(): Promise<boolean> {
   const claimed = sql.prepare("UPDATE smstraffic_outbox SET status='sending',attempts=attempts+1,updated_at=? WHERE id=? AND status='queued' AND next_attempt<=?")
     .run(Date.now(),row.id,Date.now())
   if (!claimed.changes) return false
+  const sourceKey = row.source_event_key || row.event_key
+  const validReminder = () => isCurrentSmsReminder(sql,row.account,row.event_type,sourceKey,row.recipient,Date.now())
   try {
+    if ((row.event_type === 'reminder24h' || row.event_type === 'reminder2h') && sourceKey.startsWith('appointment-')) {
+      const resolved = resolveAccount(row.account)
+      if (!validReminder() || getSmsProviderId(row.account) !== 'smstraffic' || !resolved.available || resolved.scope !== row.account_scope ||
+          resolved.apiKey !== decryptPlatformSecret(row.secret_snapshot) ||
+          (resolved.scope === 'platform' && !hasOption(row.account,'smstraffic'))) {
+        sql.prepare("UPDATE smstraffic_outbox SET status='cancelled',error=?,updated_at=? WHERE id=? AND status='sending'")
+          .run(STALE_REMINDER,Date.now(),row.id)
+        return true
+      }
+    }
     const sent = await sendSmsTrafficMessage(decryptPlatformSecret(row.secret_snapshot), {
       recipient: row.recipient, message: row.message, sender: row.sender, idempotencyKey: row.tracking_data,
     })
@@ -128,8 +142,8 @@ async function sendQueuedSmsTraffic(): Promise<boolean> {
     const details = error as Error & { httpStatus?: number; retryAfter?: string | null; providerRejected?: boolean }
     if (details.httpStatus === 429) {
       const retryDelayMs = smsTrafficRetryDelayMs(details.retryAfter)
-      sql.prepare("UPDATE smstraffic_outbox SET status='queued',next_attempt=?,error=?,updated_at=? WHERE id=? AND status='sending'")
-        .run(Date.now()+retryDelayMs,(error instanceof Error?error.message:'Rate limited').slice(0,240),Date.now(),row.id)
+      sql.prepare("UPDATE smstraffic_outbox SET status=?,next_attempt=?,error=?,updated_at=? WHERE id=? AND status='sending'")
+        .run(validReminder()?'queued':'cancelled',Date.now()+retryDelayMs,(error instanceof Error?error.message:'Rate limited').slice(0,240),Date.now(),row.id)
     } else {
       const providerRejected = Boolean(details.providerRejected)
       const definitiveHttpFailure = [400,401,402,403,404,409,422].includes(details.httpStatus || 0)

@@ -22,7 +22,6 @@ export interface AppointmentNotificationRoutingAdapters<TVisit, TClientConfirmat
   notifyVk: (account: number, visit: TVisit, eventName: AppointmentNotificationName) => unknown
   queueMax: (account: number, visit: TVisit, eventName: AppointmentNotificationName) => unknown
   notifyPush: (account: number, visit: TVisit) => unknown
-  cancelPendingGreenSmsReminders: (account: number, appointmentId: number) => unknown
   queueClientBookingConfirmation: (input: TClientConfirmation) => unknown
   cancelClientBookingConfirmation: (account: number, appointmentId: number) => unknown
   queueGreenSms: (
@@ -51,9 +50,7 @@ export function dispatchAppointmentNotification<TVisit extends { id: number }, T
   adapters.queueMax(input.account, input.visit, input.eventName)
 
   if (input.eventName === 'created') adapters.notifyPush(input.account, input.visit)
-  if (input.eventName === 'changed' || input.eventName === 'cancelled') {
-    adapters.cancelPendingGreenSmsReminders(input.account, input.visit.id)
-  }
+  // Reminder invalidation belongs to the appointment transaction, never delayed fanout.
 
   if (input.eventName === 'created' && input.source === 'public_web' && input.clientConfirmation !== undefined) {
     adapters.queueClientBookingConfirmation(input.clientConfirmation)
