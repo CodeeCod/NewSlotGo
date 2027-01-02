@@ -112,6 +112,7 @@ Telegram остаётся адаптером подтверждения: фор�
 - `appointment_events`
 - `appointment_operation_results`
 - `appointment_delivery_outbox`
+- `appointment_reminder_jobs` — общие задачи напоминаний по версии записи и каналу.
 
 Существующие строки не очищаются и получают версию 1. Отмена остаётся физическим удалением. Новые таблицы не заменяют существующие `notification_outbox` и Telegram outbox.
 
@@ -181,6 +182,6 @@ SQLite-тесты AppointmentService покрывают создание/изм�
 - В `server/client-crm.ts` остаётся `attachLegacyClients`, связывающий старые записи с CRM-клиентами; это legacy import, не пользовательская операция.
 - Полный аудит всех TypeScript-модулей в `server/` нашёл прямые INSERT/UPDATE/DELETE `appointments` вне репозитория только в двух перечисленных maintenance/import местах. Telegram/VK/MAX, workspace, billing, CRM, loyalty, mail и SMS-модули не выполняют прямые appointment mutations.
 - `appointment_delivery_outbox` подключён к runtime worker в `registerOwnerRoutes`: pending jobs обрабатываются при старте и далее периодически; просроченные `processing` leases можно забрать повторно. Канальные адаптеры создают собственные provider outbox jobs после commit.
-- Reminder jobs остаются в специализированных Telegram/MAX/GreenSMS workers и не сведены в единый reminder scheduler.
+- Общие `appointment_reminder_jobs` создаются транзакционно через AppointmentService и передаются в provider outbox Telegram, MAX и SMS (GreenSMS/SMS Traffic). Отдельные provider workers отвечают за отправку и подтверждение доставки.
 - File-backed restart/retry покрыт для AppointmentService fanout, VK, MAX, Push, GreenSMS, SMS Traffic и общей Email outbox; Telegram дополнительно покрыт тестами конкурентного захвата outbox двумя экземплярами сервиса и восстановления задачи после истечения lease; внешние API в тестах заменены mock-ответами. Полный end-to-end тест доставки с реальными провайдерами и подтверждение фактической доставки не выполняются в CI. Telegram confirmations остаются в специализированном worker; напоминания планируются общей очередью и передаются в Telegram outbox. Для клиентской и командной Telegram outbox добавлена SQLite lease-блокировка: worker атомарно захватывает задачу на 5 минут, второй экземпляр не отправляет ту же задачу параллельно, а после аварийного завершения просроченный lease автоматически доступен для повторного захвата. При retry lease освобождается вместе с обновлением backoff.
 - Exactly-once внешняя доставка не гарантируется: если провайдер принял запрос, а процесс завершился до сохранения результата, возможна повторная отправка. Для SMTP это особенно зависит от возможностей провайдера.
