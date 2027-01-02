@@ -8,7 +8,9 @@ import { join } from 'node:path'
 test('VK appointment notification retries from durable outbox after database restart', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'slotgo-vk-restart-'))
   const previousKeyFile = process.env.SLOTGO_KEY_FILE
+  const previousDb = process.env.SLOTGO_DB
   process.env.SLOTGO_KEY_FILE = join(directory, '.slotgo-key')
+  process.env.SLOTGO_DB = join(directory, 'module.sqlite')
   const path = join(directory, 'slotgo.sqlite')
   let db: Database.Database | undefined
   try {
@@ -76,6 +78,8 @@ test('VK appointment notification retries from durable outbox after database res
     if (db?.open) db.close()
     if (previousKeyFile === undefined) delete process.env.SLOTGO_KEY_FILE
     else process.env.SLOTGO_KEY_FILE = previousKeyFile
+    if (previousDb === undefined) delete process.env.SLOTGO_DB
+    else process.env.SLOTGO_DB = previousDb
     await rm(directory, { recursive: true, force: true })
   }
 })
