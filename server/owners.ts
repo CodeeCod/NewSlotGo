@@ -529,12 +529,21 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    const account=event.accountId
    const visit={...snapshot.details,id:snapshot.id} as Visit
    const eventName=event.eventType==='appointment.created'?'created':event.eventType==='appointment.cancelled'?'cancelled':'changed'
+   const owner=sql.prepare('SELECT company,biz FROM owners WHERE id=?').get(account) as {company:string;biz:number}|undefined
+   const company=owner?.company||'SlotGo'
+   const biz=Number(visit.biz)
+   const items=catalog(account,Number.isSafeInteger(biz)?biz:(owner?.biz??0))
+   const serviceName=items[Number(visit.service)]?.name||'услуга'
+   const employeeName=team(account).find(person=>person.id===Number(visit.staff))?.name||''
+   const branchName=branches(account).find(branch=>branch.id===Number(visit.branch??0))?.name||''
+   const label=eventName==='created'?'запись создана':eventName==='cancelled'?'запись отменена':'запись изменена'
+   const when=String(visit.day)+' в '+time(Number(visit.start))
    const clientConfirmation=eventName==='created'&&event.source==='public_web'?{
     account,phone:String(visit.phone||''),email:typeof snapshot.details.email==='string'?snapshot.details.email:null,consent:snapshot.details.emailConsent===true,
     appointmentId:visit.id,appointmentVersion:event.appointmentVersion,clientName:String(visit.name||''),companyName:company,serviceName,day:String(visit.day),time:time(Number(visit.start)),employeeName,
    }:undefined
    dispatchAppointmentNotification({
-    source:event.source as import('./appointments/types').AppointmentSource,eventName,account,visit,when,
+    source:event.source as import('./appointments/types').AppointmentSource,eventName,account,eventId:event.eventId,visit,when,
     clientConfirmation,
     greenSms:{
      eventKey:'appointment-'+visit.id+'-'+event.eventId,phone:String(visit.phone||''),
