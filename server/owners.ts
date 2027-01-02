@@ -530,12 +530,17 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
       const snapshot=JSON.parse(job.payload) as {id:number;accountId:number;version:number;details:Record<string,unknown>}
       if(snapshot.id!==job.appointment_id||snapshot.accountId!==job.account_id||snapshot.version!==job.appointment_version)throw new Error('Invalid reminder snapshot')
       const visit={...snapshot.details,id:snapshot.id} as Visit
-      const queued=channel==='telegram'
-       ? telegram.queueReminder(job.account_id,visit,job.event)
-       : channel==='max'
-        ? queueMaxReminder(job.account_id,visit,job.event)
-        : queueGreenSmsReminder(job.account_id,{id:visit.id,details:visit},job.event)
-      finishAppointmentReminderJob(sql,job,queued?'dispatched':'skipped')
+      const result=sql.transaction(()=>{
+       const current=sql.prepare('SELECT version FROM appointments WHERE account=? AND id=?').get(job.account_id,job.appointment_id) as {version:number}|undefined
+       if(!current||Number(current.version)!==job.appointment_version)return 'stale' as const
+       const queued=channel==='telegram'
+        ? telegram.queueReminder(job.account_id,visit,job.event)
+        : channel==='max'
+         ? queueMaxReminder(job.account_id,visit,job.event)
+         : queueGreenSmsReminder(job.account_id,{id:visit.id,details:visit},job.event)
+       return queued?'dispatched' as const:'skipped' as const
+      }).immediate()
+      finishAppointmentReminderJob(sql,job,result==='stale'?'skipped':result)
      }catch(error){
       retryAppointmentReminderJob(sql,job,error)
      }
