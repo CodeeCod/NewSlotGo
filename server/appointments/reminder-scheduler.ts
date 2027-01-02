@@ -82,6 +82,27 @@ export function syncAppointmentReminderJobs(
   return inserted
 }
 
+
+/** Backfills durable reminder jobs for appointments created before the scheduler rollout. */
+export function reconcileAppointmentReminderJobs(db: InstanceType<typeof Database>, now = Date.now()) {
+  ensureAppointmentReminderScheduler(db)
+  const rows = db.prepare('SELECT id,account,version,details FROM appointments').all() as Array<{
+    id: number; account: number; version?: number; details: string
+  }>
+  let inserted = 0
+  for (const row of rows) {
+    try {
+      const details = JSON.parse(row.details) as Record<string, unknown>
+      inserted += syncAppointmentReminderJobs(db, {
+        id: row.id, accountId: row.account, version: Number(row.version) || 1, details,
+      }, now)
+    } catch {
+      // A malformed legacy appointment must not block scheduling for other accounts.
+    }
+  }
+  return inserted
+}
+
 export function cancelAppointmentReminderJobs(
   db: InstanceType<typeof Database>, accountId: number, appointmentId: number, now = Date.now(),
 ) {
