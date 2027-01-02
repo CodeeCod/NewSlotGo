@@ -170,6 +170,40 @@ test('new booking notification is queued and sent only to a linked client', asyn
   db.close()
 })
 
+test('Telegram outbox lease prevents duplicate sends across service instances', async () => {
+  const { db, service, sent } = setup()
+  const secondSent: string[] = []
+  const second = createTelegramClientService(db,
+    { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', enabled: true },
+    async (_chatId, text) => { secondSent.push(text) })
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } } }, 2_000)
+  const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
+  service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
+
+  const results = await Promise.all([service.processPending(3_000), second.processPending(3_000)])
+  assert.equal(results.filter(result => result === 'sent').length, 1)
+  assert.equal(sent.length + secondSent.length, 1)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM telegram_notification_outbox WHERE event="created"').get() as { n: number }).n, 0)
+  db.close()
+})
+
+test('Telegram outbox reclaims an expired lease after a worker restart', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } } }, 2_000)
+  const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
+  service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
+  db.prepare('UPDATE telegram_notification_outbox SET processing_until=? WHERE event="created"').run(5_000)
+
+  assert.equal(await service.processPending(4_999), 'empty')
+  assert.equal(await service.processPending(5_001), 'sent')
+  assert.equal(sent.length, 1)
+  db.close()
+})
+
 test('organization can disable Telegram and then no connection link is issued', () => {
   const { db, service } = setup()
   const saved = service.saveSettings(7, { enabled: false, confirmations: true, reminders24h: true, reminders2h: true })
