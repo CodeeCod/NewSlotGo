@@ -74,6 +74,14 @@ export function checkAppointmentDetails(context:AppointmentContext, operation:Op
   if (!Number.isSafeInteger(candidate.staff)||Number(candidate.staff)<=0) return appointmentFailure('STAFF_UNAVAILABLE')
   if (!Number.isSafeInteger(candidate.service)||Number(candidate.service)<0) return appointmentFailure('SERVICE_UNAVAILABLE')
   if (candidate.branch!==undefined && (!Number.isSafeInteger(candidate.branch)||Number(candidate.branch)<0)) return appointmentFailure('BRANCH_UNAVAILABLE')
+  // Legacy visits can lack contact fields. A status-only transition never edits them.
+  if (operation==='update' && current && actor.role==='owner' &&
+      Object.keys(patch).every(key=>key==='visitStatus'||key==='visitStatusUpdatedAt') &&
+      ['arrived','completed','no_show'].includes(String(patch.visitStatus))) {
+    const allowed = patch.visitStatus==='completed' ? current.visitStatus==='arrived' : current.visitStatus===undefined
+    return allowed ? null : appointmentFailure('OPERATION_NOT_ALLOWED')
+  }
+  if ('visitStatus' in patch || 'visitStatusUpdatedAt' in patch) return appointmentFailure('OPERATION_NOT_ALLOWED')
   if (typeof candidate.name!=='string'||!candidate.name.trim()||typeof candidate.phone!=='string'||!normalizePhone(candidate.phone))
     return appointmentFailure('INVALID_APPOINTMENT')
   return null

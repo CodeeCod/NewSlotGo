@@ -513,6 +513,7 @@ test('client reschedule validates availability and changes booking only after co
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9503 }, from: { id: 9503 } } }, 2_000)
   const now = Date.UTC(2027, 0, 1, 21)
+  db.prepare('UPDATE appointments SET version=4 WHERE id=41').run()
   await service.handleUpdate({ message: { text: '/move 41 2027-01-03 10:00', chat: { id: 9503 }, from: { id: 9503 } } }, now)
   const code = sent[sent.length - 1].replyMarkup?.inline_keyboard.flat().find(button => button.callback_data?.startsWith('confirm:'))?.callback_data?.slice('confirm:'.length)
   assert.ok(code)

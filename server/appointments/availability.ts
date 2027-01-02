@@ -71,7 +71,7 @@ export function scheduledSlots(db: AppointmentDatabase, input: {
   const {accountId,day,staffId,serviceId,branchId,employee,items,excludeAppointmentId}=input
   const service=items[serviceId]
   if (!input.branchActive || !employee?.active || employee.id !== staffId ||
-      (employee.branch ?? 0) !== branchId || !service || (!service.active && !input.allowInactiveCurrent) ||
+      (employee.branch ?? 0) !== branchId || !service || (!service.active && !(input.allowInactiveCurrent && excludeAppointmentId)) ||
       !assigned(service,staffId,branchId)) return []
   const local=new Date(input.now+3*60*60_000)
   return getAvailableSlots(db,{

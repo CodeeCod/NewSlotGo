@@ -396,3 +396,34 @@ test('client cannot cancel after start or change identity during a move',()=>{
     if(!cancelled.ok)assert.equal(cancelled.error.code,'APPOINTMENT_ALREADY_STARTED')
   } finally {db.close()}
 })
+
+test('shared schedule checks branch, assignment, shift boundaries and 90-day horizon',async()=>{
+  const {scheduledSlots}=await import('../server/appointments/availability')
+  const {db}=setup()
+  try {
+    const employee={id:2,active:true,name:'Иван',role:'Мастер',days:[0,1,2,3,4,5,6],from:600,to:660,branch:1}
+    const item={id:0,name:'Услуга',minutes:60,price:100,active:true,staffIds:[2],branchIds:[1]}
+    const input={accountId:7,staffId:2,serviceId:0,branchId:1,branchActive:true,employee,items:[item],now:Date.UTC(2030,0,1,5),day:'2030-04-01'}
+    assert.deepEqual(scheduledSlots(db,input),[600])
+    assert.deepEqual(scheduledSlots(db,{...input,day:'2030-04-02'}),[])
+    assert.deepEqual(scheduledSlots(db,{...input,branchActive:false}),[])
+    assert.deepEqual(scheduledSlots(db,{...input,employee:{...employee,branch:2}}),[])
+    assert.deepEqual(scheduledSlots(db,{...input,items:[{...item,staffIds:[3]}]}),[])
+    assert.deepEqual(scheduledSlots(db,{...input,items:[{...item,active:false}]}),[])
+    assert.deepEqual(scheduledSlots(db,{...input,allowInactiveCurrent:true,excludeAppointmentId:41,items:[{...item,active:false}]}),[600])
+  } finally {db.close()}
+})
+
+test('legacy appointments allow only valid status transitions without new contact details',()=>{
+  const {db,service}=setup()
+  try {
+    db.prepare('INSERT INTO appointments(id,account,details) VALUES(41,7,?)').run(JSON.stringify({
+      day:'2020-01-01',start:600,staff:1,service:0,clientId:11,
+    }))
+    assert.equal(service.updateAppointment(context('skip-arrival'),41,{visitStatus:'completed'}).ok,false)
+    assert.equal(service.updateAppointment(context('change-fields'),41,{visitStatus:'arrived',phone:'123'}).ok,false)
+    assert.equal(service.updateAppointment(context('arrive'),41,{visitStatus:'arrived'}).ok,true)
+    assert.equal(service.updateAppointment(context('complete'),41,{visitStatus:'completed'}).ok,true)
+    assert.equal(service.updateAppointment(context('undo-complete'),41,{visitStatus:'arrived'}).ok,false)
+  } finally {db.close()}
+})

@@ -755,15 +755,15 @@ export function createTelegramClientService(
   }
 
   function authorizedAppointment(chatId: number, appointmentId: number) {
-    const row = db.prepare('SELECT account,details FROM appointments WHERE id=?').get(appointmentId) as { account: number; details: string } | undefined
+    const row = db.prepare('SELECT account,details,version FROM appointments WHERE id=?').get(appointmentId) as { account: number; details: string; version: number } | undefined
     if (!row) return null
     let appointment: Appointment
     try { appointment = { ...JSON.parse(row.details), id: appointmentId } as Appointment } catch { return null }
     const team = db.prepare('SELECT role,staff_id FROM telegram_team_links WHERE account=? AND chat_id=?').all(row.account, String(chatId)) as { role: 'owner' | 'staff'; staff_id: number }[]
     const teamActor = team.find(link => link.role === 'owner' || (link.role === 'staff' && link.staff_id === appointment.staff))
-    if (teamActor) return { account: row.account, appointment, actor: teamActor.role as 'owner' | 'staff' }
+    if (teamActor) return { account: row.account, appointment, version:row.version, actor: teamActor.role as 'owner' | 'staff' }
     const client = db.prepare('SELECT phone FROM telegram_client_links WHERE account=? AND chat_id=?').get(row.account, String(chatId)) as { phone: string } | undefined
-    if (client && digits(client.phone) === digits(appointment.phone)) return { account: row.account, appointment, actor: 'client' as const }
+    if (client && digits(client.phone) === digits(appointment.phone)) return { account: row.account, appointment, version:row.version, actor: 'client' as const }
     return null
   }
 
@@ -791,7 +791,7 @@ export function createTelegramClientService(
     db.prepare('DELETE FROM telegram_pending_actions WHERE expires<=?').run(now)
     db.prepare('DELETE FROM telegram_pending_actions WHERE chat_id=?').run(String(chatId))
     db.prepare('INSERT INTO telegram_pending_actions(token_hash,chat_id,account,appointment_id,action,payload,expected_hash,expires,created,expected_version) VALUES(?,?,?,?,?,?,?,?,?,?)')
-      .run(hash(token), String(chatId), authorized.account, appointmentId, action, JSON.stringify(payload), hash(JSON.stringify(authorized.appointment)), expires, now, appointmentService.getAppointment({accountId:authorized.account,source:'telegram',actor:{role:authorized.actor}},appointmentId)?.version ?? 1)
+      .run(hash(token), String(chatId), authorized.account, appointmentId, action, JSON.stringify(payload), hash(JSON.stringify(authorized.appointment)), expires, now, authorized.version)
     const description = action === 'cancel' ? 'отменить запись №' + appointmentId : 'перенести запись №' + appointmentId + ' на ' + payload.day + ' в ' + time(payload.start!)
     await trackedSendMessage(chatId, '⚠️ ПОДТВЕРЖДЕНИЕ\n\nВы действительно хотите ' + description + '?\n\nПодтверждение действует 5 минут.', 'booking_action', {
       inline_keyboard: [[{ text: '✅ Подтвердить', callback_data: 'confirm:' + token }, { text: '↩ Отмена', callback_data: 'no' }]],
