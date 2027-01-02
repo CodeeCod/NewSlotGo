@@ -134,3 +134,27 @@ test('loyalty points, levels, discounts, promos and issued entitlements stay wit
  assert.equal((await api('/api/private/loyalty/entitlements/'+id+'/redeem','POST',{},owner.token)).status,200)
  assert.equal((await api('/api/private/loyalty/entitlements/'+id+'/redeem','POST',{},owner.token)).status,409)
 })
+
+test('completion rolls back with loyalty failure and can safely be retried',async()=>{
+ const email='loyalty-rollback@example.test'
+ const owner=await registerVerifiedOwner(base,email,'Loyalty-password-2026','Владелец','Проверка')
+ const account=(sql.prepare('SELECT id FROM owners WHERE email=?').get(email) as {id:number}).id
+ sql.prepare("INSERT OR REPLACE INTO subscriptions(account,plan) VALUES(?,'professional')").run(account)
+ const phone='+79994440001', now=Date.now()
+ const clientId=Number(sql.prepare("INSERT INTO clients(account,phone,name,notes,created_at,updated_at) VALUES(?,?,'Клиент','',?,?)").run(account,phone,now,now).lastInsertRowid)
+ const details={clientId,phone,day:'2020-01-01',start:600,service:0,staff:1,visitStatus:'arrived'}
+ const id=Number(sql.prepare('INSERT INTO appointments(account,details) VALUES(?,?)').run(account,JSON.stringify(details)).lastInsertRowid)
+ const complete=(version=1)=>api('/api/private/visits/'+id+'/status','PUT',{status:'completed',version},owner.token)
+ const status=()=>JSON.parse((sql.prepare('SELECT details FROM appointments WHERE id=?').get(id) as {details:string}).details).visitStatus
+ sql.exec("CREATE TEMP TRIGGER fail_loyalty BEFORE INSERT ON loyalty_processed_visits BEGIN SELECT RAISE(ABORT,'loyalty failure'); END")
+ try {
+  assert.equal((await complete()).status,409)
+  assert.equal(status(),'arrived')
+  assert.equal(sql.prepare("SELECT * FROM client_events WHERE appointment_id=? AND type='visit_completed'").all(id).length,0)
+ } finally {sql.exec('DROP TRIGGER fail_loyalty')}
+ assert.equal((await complete()).status,200)
+ assert.equal((await complete(2)).status,200)
+ assert.equal(status(),'completed')
+ assert.equal(sql.prepare('SELECT * FROM loyalty_processed_visits WHERE account=? AND appointment_id=?').all(account,id).length,1)
+ assert.equal(sql.prepare("SELECT * FROM client_events WHERE appointment_id=? AND type='visit_completed'").all(id).length,1)
+})

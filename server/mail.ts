@@ -19,7 +19,7 @@ for(const [column,type] of [['account','INTEGER'],['phone','TEXT'],['appointment
 sql.exec(`CREATE TABLE IF NOT EXISTS haskimail_webhook_events(id INTEGER PRIMARY KEY AUTOINCREMENT,event_key TEXT NOT NULL UNIQUE,event TEXT NOT NULL,message_id TEXT NOT NULL,recipient TEXT NOT NULL,event_time TEXT NOT NULL,payload TEXT NOT NULL,created_at INTEGER NOT NULL)`)
 sql.exec("CREATE TABLE IF NOT EXISTS mail_provider_settings(id INTEGER PRIMARY KEY CHECK(id=1), provider TEXT NOT NULL CHECK(provider IN ('smtp','haskimail')))")
 sql.prepare("INSERT OR IGNORE INTO mail_provider_settings(id,provider) VALUES(1,'smtp')").run()
-const events={register:'Регистрация организации',created:'Новая запись',changed:'Изменение записи',cancelled:'Отмена записи'}
+const events={register:'Регистрация организации',created:'Новая запись',changed:'Изменение записи',cancelled:'Отмена записи',client_booking_confirmation:'Подтверждение записи клиенту'}
 const schema=z.object({host:z.string().trim().toLowerCase().max(253).regex(/^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/),port:z.union([z.literal(465),z.literal(587),z.literal(2525)]),user:z.string().trim().min(1).max(254),from:z.string().trim().email(),recipient:z.union([z.string().trim().email(),z.literal('')]),enabled:z.boolean(),register:z.boolean(),created:z.boolean(),changed:z.boolean(),cancelled:z.boolean()})
 type Config=z.infer<typeof schema>
 
@@ -92,6 +92,35 @@ async function sendPlatformMail(to:string,subject:string,text:string,kind='syste
  try{const sent=await smtp.sendMail({from:setting.config.from,to,subject,text});return {provider:'smtp',providerMessageId:'smtp:'+(sent.messageId||randomUUID())}}finally{smtp.close()}
 }
 async function sendConfiguredNotification(row:any,company:string){
+ if(row.event==='client_booking_confirmation'){
+  const input=JSON.parse(row.detail) as {account:number;phone:string;email:string;consent:boolean;appointmentId:number;appointmentVersion:number;clientName:string;companyName:string;serviceName:string;day:string;time:string;employeeName?:string}
+  const email=typeof input.email==='string'?input.email.trim().toLowerCase():''
+  if(!email||!z.string().email().safeParse(email).success||!input.consent)throw Error('Invalid client booking confirmation payload')
+  const current=sql.prepare('SELECT version,details FROM appointments WHERE account=? AND id=?').get(input.account,input.appointmentId) as {version:number;details:string}|undefined
+  if(!current||Number(current.version)!==input.appointmentVersion)return 'skipped'
+  let currentDetails:Record<string,unknown>
+  try{currentDetails=JSON.parse(current.details||'{}')}catch{return 'skipped'}
+  if(currentDetails.email!==email||currentDetails.emailConsent!==true||currentDetails.day!==input.day||Number(currentDetails.start)!==Number(input.time.split(':')[0])*60+Number(input.time.split(':')[1]))return 'skipped'
+  const provider=activeProvider()
+  const setting=provider==='haskimail'?readHaskimail():read()
+  if(process.env.NODE_ENV!=='test'&&!setting?.config.enabled)return 'skipped'
+  const subject=publicSite.name+' · Подтверждение записи'
+  const body=['Здравствуйте, '+input.clientName+'!','',
+   'Ваша запись в организации «'+input.companyName+'» подтверждена.',
+   'Услуга: '+input.serviceName,
+   'Специалист: '+(input.employeeName||'не указан'),
+   'Дата: '+input.day,
+   'Время: '+input.time,
+   '', 'Если планы изменятся, свяжитесь с организацией для изменения или отмены записи.'].join('\\n')
+  try{
+   const sent=await sendPlatformMail(email,subject,body,'client_booking_confirmation',{account:input.account,phone:input.phone,appointmentId:input.appointmentId})
+   recordClientInteraction({account:input.account,phone:input.phone,eventType:'email_booking_confirmation',channel:'email',direction:'outbound',status:'accepted',summary:'Email подтверждение записи принято почтовым провайдером',provider:sent.provider,providerEventId:sent.providerMessageId,metadata:{appointmentId:input.appointmentId}})
+  }catch(error){
+   recordClientInteraction({account:input.account,phone:input.phone,eventType:'email_booking_confirmation_failed',channel:'email',direction:'outbound',status:'failed',summary:'Не удалось отправить Email подтверждение записи',provider,providerEventId:'email:booking:'+input.appointmentId+':failed',metadata:{appointmentId:input.appointmentId,reasonCode:'send_failed'}})
+   throw error
+  }
+  return
+ }
  const provider=activeProvider()
  if(provider==='haskimail'){
   const setting=readHaskimail()
@@ -290,13 +319,28 @@ export function mailRoutes(app:Express,audit:Log){
  }
  })
 }
-export function enqueueNotification(event:keyof typeof events,id:number,detail=''){
+export function enqueueNotification(event:Exclude<keyof typeof events,'client_booking_confirmation'>,id:number,detail='',dedupeKey?:string){
  const setting=activeProvider()==='haskimail'?readHaskimail():read()
  if(!setting?.config.enabled||!setting.config[event])return
- outbox.enqueue(event,id,detail)
+ outbox.enqueue(event,id,detail,Date.now(),dedupeKey)
  void outbox.drain()
 }
 export const notify=enqueueNotification
+
+type ClientBookingConfirmationInput={account:number,phone:string,email?:string|null,consent:boolean,appointmentId:number,appointmentVersion:number,clientName:string,companyName:string,serviceName:string,day:string,time:string,employeeName?:string}
+export function queueClientBookingConfirmation(input:ClientBookingConfirmationInput){
+ const email=typeof input.email==='string'?input.email.trim().toLowerCase():''
+ if(!input.consent||!email||!z.string().email().safeParse(email).success)return false
+ const provider=activeProvider(),setting=provider==='haskimail'?readHaskimail():read()
+ if(process.env.NODE_ENV!=='test'&&!setting?.config.enabled)return false
+ outbox.enqueue('client_booking_confirmation',input.account,JSON.stringify({...input,email}),Date.now(),'client-booking:'+input.account+':'+input.appointmentId)
+ void outbox.drain()
+ return true
+}
+export function cancelClientBookingConfirmation(account:number,appointmentId:number){
+ return sql.prepare("DELETE FROM notification_outbox WHERE event='client_booking_confirmation' AND dedupe_key=?")
+  .run('client-booking:'+account+':'+appointmentId).changes
+}
 
 let lastTestVerificationLink=''
 let lastTestVerificationMailBody=''

@@ -104,33 +104,33 @@ test('client profiles and append-only booking history are isolated by organizati
  const ownerCreated=await api('/api/private/visits','POST',{id:0,biz:0,staff:staffA,service:0,start:660,day,name:'Клиент CRM',phone,cancel:false},first.token)
  assert.equal(ownerCreated.status,200)
  const ownerAppointment=await ownerCreated.json() as {id:number}
- const moved=await api('/api/private/visits','POST',{id:ownerAppointment.id,biz:0,staff:staffA,service:0,start:690,day,name:'Клиент CRM',phone,cancel:false},first.token)
+ const moved=await api('/api/private/visits','POST',{id:ownerAppointment.id,version:1,biz:0,staff:staffA,service:0,start:690,day,name:'Клиент CRM',phone,cancel:false},first.token)
  assert.equal(moved.status,200)
  const attendanceCreated=await api('/api/private/visits','POST',{id:0,biz:0,staff:staffA,service:0,start:840,day,name:'Клиент CRM',phone,cancel:false},first.token)
  assert.equal(attendanceCreated.status,200)
  const attendance=await attendanceCreated.json() as {id:number}
- assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'arrived'},first.token)).status,409)
+ assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'arrived',version:1},first.token)).status,409)
  const pastDay=new Date(today()+'T00:00:00.000Z');pastDay.setUTCDate(pastDay.getUTCDate()-1)
  const pastDate=pastDay.toISOString().slice(0,10)
  const attendanceRow=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(firstAccount,attendance.id) as {details:string}
  sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...JSON.parse(attendanceRow.details),day:pastDate,start:840}),firstAccount,attendance.id)
- assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'arrived'},first.token)).status,200)
- assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'completed'},first.token)).status,200)
- assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'completed'},first.token)).status,200)
- assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'arrived'},second.token)).status,404)
+ assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'arrived',version:1},first.token)).status,200)
+ assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'completed',version:2},first.token)).status,200)
+ assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'completed',version:3},first.token)).status,200)
+ assert.equal((await api('/api/private/visits/'+attendance.id+'/status','PUT',{status:'arrived',version:1},second.token)).status,404)
 
  const noShowCreated=await api('/api/private/visits','POST',{id:0,biz:0,staff:staffA,service:0,start:900,day,name:'Клиент CRM',phone,cancel:false},first.token)
  assert.equal(noShowCreated.status,200)
  const noShow=await noShowCreated.json() as {id:number}
  const noShowRow=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(firstAccount,noShow.id) as {details:string}
- assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'no_show'},first.token)).status,409)
+ assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'no_show',version:1},first.token)).status,409)
  const noShowPastRow=sql.prepare('SELECT details FROM appointments WHERE account=? AND id=?').get(firstAccount,noShow.id) as {details:string}
  sql.prepare('UPDATE appointments SET details=? WHERE account=? AND id=?').run(JSON.stringify({...JSON.parse(noShowPastRow.details),day:pastDate}),firstAccount,noShow.id)
- assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'no_show'},first.token)).status,200)
- assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'no_show'},first.token)).status,200)
- assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'arrived'},first.token)).status,409)
+ assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'no_show',version:1},first.token)).status,200)
+ assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'no_show',version:2},first.token)).status,200)
+ assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'arrived',version:1},first.token)).status,409)
 
- const cancelled=await api('/api/private/visits','POST',{id:ownerAppointment.id,biz:0,staff:staffA,service:0,start:690,day,name:'Клиент CRM',phone,cancel:true},first.token)
+ const cancelled=await api('/api/private/visits','POST',{id:ownerAppointment.id,version:2,biz:0,staff:staffA,service:0,start:690,day,name:'Клиент CRM',phone,cancel:true},first.token)
  assert.equal(cancelled.status,200)
  const finalDetail=await api('/api/private/clients/'+clients[0].id,'GET',undefined,first.token)
  const finalHistory=await finalDetail.json() as {events:Array<{type:string}>}

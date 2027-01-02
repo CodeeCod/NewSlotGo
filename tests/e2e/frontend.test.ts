@@ -598,7 +598,7 @@ test('calendar keeps historical appointments visible for archived employees with
       body: JSON.stringify({
         items: account.catalog,
         rows: [{
-          id: 901, biz: 0, branch: 0, staff: 2, service: 0, day, start: 600,
+          id: 901, version: 7, biz: 0, branch: 0, staff: 2, service: 0, day, start: 600,
           name: 'Клиент из истории', phone: '+79991234567', detail: '',
         }],
       }),
@@ -620,6 +620,17 @@ test('calendar keeps historical appointments visible for archived employees with
       'the calendar must include the archived employee column for a day with historical appointments');
     assert.equal(await current.locator('.column').count(), 2,
       'historical appointments must remain in their original employee column');
+    let submittedVersion:number|undefined;
+    await current.route('**/api/private/visits', async route => {
+      submittedVersion=route.request().postDataJSON().version;
+      await route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:{code:'APPOINTMENT_VERSION_CONFLICT',message:'Запись была изменена.'}})});
+    });
+    await current.getByText('Клиент из истории',{exact:true}).click();
+    await current.getByRole('button',{name:'Отменить запись',exact:true}).click();
+    await current.getByRole('button',{name:'Да, отменить запись',exact:true}).click();
+    await current.getByRole('dialog',{name:'Запись изменена'}).waitFor();
+    assert.equal(submittedVersion,7);
+    await current.getByRole('button',{name:'Вернуться в календарь'}).click();
     await current.getByRole('button', { name: 'Новая запись', exact: true }).first().click();
     const specialist = current.getByRole('dialog', { name: 'Новая запись' }).locator('form select').nth(1);
     await specialist.waitFor({ state: 'visible' });

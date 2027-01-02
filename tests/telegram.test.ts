@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
 import { createTelegramClientService, sanitizeTelegramWebhookInfo } from '../server/telegram'
 
-function setup() {
+function setup(syncCrm?: Parameters<typeof createTelegramClientService>[8]) {
   const db = new Database(':memory:')
   db.exec(`
     CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER NOT NULL,details TEXT NOT NULL);
@@ -21,7 +21,7 @@ function setup() {
   const interactions: Array<Record<string, unknown>> = []
   const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', publicUrl: 'https://slotgo.ru', enabled: true }, async (chatId, text, replyMarkup) => {
     sent.push({ chatId, text, replyMarkup })
-  }, undefined, undefined, () => true, (interaction) => { interactions.push(interaction); return interactions.length })
+  }, undefined, undefined, () => true, (interaction) => { interactions.push(interaction); return interactions.length },undefined,syncCrm)
   return { db, service, sent, interactions }
 }
 
@@ -45,7 +45,10 @@ test('/start opens a native inline menu instead of listing slash commands', asyn
 })
 
 test('inline menu callbacks execute existing role-protected actions', async () => {
-  const { db, service, sent } = setup()
+  const hooks: string[] = []
+  const { db, service, sent } = setup(({db,operation}) => {
+    hooks.push(operation+'-'+String(db.inTransaction))
+  })
   const now = Date.UTC(2027, 0, 2, 8)
   db.prepare('INSERT INTO telegram_team_links(account,role,staff_id,chat_id,username,first_name,consent_at,created,updated) VALUES(7,?,?,?,?,?,?,?,?)')
     .run('owner', 0, '9001', 'owner', 'Owner', now, now, now)
@@ -64,6 +67,8 @@ test('inline menu callbacks execute existing role-protected actions', async () =
   }, now)
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments WHERE id=41').get() as { n: number }).n, 0)
   assert.match(sent[2].text, /отменена/)
+  assert.deepEqual(hooks,['cancel-true'])
+  assert.equal(db.prepare("SELECT * FROM appointment_delivery_outbox WHERE channel='slotgo_fanout'").all().length,1)
   db.close()
 })
 
@@ -130,19 +135,44 @@ test('/stop revokes Telegram consent without affecting booking data', async () =
   db.close()
 })
 
-test('linking schedules 24-hour and 2-hour reminders for future appointments', async () => {
+test('Telegram adapter queues both reminder kinds from the shared scheduler', async () => {
   const { db, service } = setup()
   const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({
     message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } },
   }, 2_000)
+  const appointment = { ...JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as {details:string}).details), id: 41 }
+  assert.equal(service.queueReminder(7, appointment, 'reminder24h', 3_000), true)
+  assert.equal(service.queueReminder(7, appointment, 'reminder2h', 3_000), true)
   const rows = db.prepare('SELECT event,due_at FROM telegram_notification_outbox ORDER BY event').all() as {
     event: string; due_at: number
   }[]
   assert.deepEqual(rows.map(row => row.event).sort(), ['reminder_24h', 'reminder_2h'])
-  assert.ok(rows.every(row => row.due_at > 2_000))
+  assert.ok(rows.every(row => row.due_at === 3_000))
   db.close()
+})
+
+test('Telegram skips obsolete and expired provider reminders and sends the current version', async () => {
+  const { db, service, sent } = setup()
+  try {
+    db.prepare('UPDATE appointments SET version=2 WHERE id=41').run()
+    const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+    await service.handleUpdate({
+      message: { text: '/start ' + new URL(link.url).searchParams.get('start'), chat: { id: 9001 }, from: { id: 9001 } },
+    }, 2_000)
+    const appointment = { ...JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as {details:string}).details), id: 41 }
+    const now = Date.UTC(2027,0,2,11)
+    const before = sent.length
+    assert.equal(service.queueReminder(7,appointment,'reminder2h',now,1),true)
+    assert.equal(service.queueReminder(7,appointment,'reminder24h',now,2),true)
+    assert.equal(service.queueReminder(7,appointment,'reminder2h',now,2),true)
+    assert.equal(await service.processPending(now),'sent')
+    assert.equal(await service.processPending(now),'sent')
+    assert.equal(sent.length,before)
+    assert.equal(await service.processPending(now),'sent')
+    assert.equal(sent.length,before+1)
+  } finally { db.close() }
 })
 
 test('new booking notification is queued and sent only to a linked client', async () => {
@@ -167,6 +197,58 @@ test('new booking notification is queued and sent only to a linked client', asyn
     occurredAt: 3000, metadata: { appointmentId: 41, template: 'created' },
   })
   assert.ok(!['delivered','read','opened','clicked'].includes(String(interactions[0].status)))
+  db.close()
+})
+
+test('Telegram outbox lease prevents duplicate sends across service instances', async () => {
+  const { db, service, sent } = setup()
+  const secondSent: string[] = []
+  const second = createTelegramClientService(db,
+    { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', enabled: true },
+    async (_chatId, text) => { secondSent.push(text) })
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } } }, 2_000)
+  // Ignore the interactive /start reply; count only outbox deliveries.
+  sent.length = 0
+  // Linking may enqueue its own confirmation/reminders. Keep this test scoped
+  // to the single row whose cross-instance claim is under test.
+  db.prepare('DELETE FROM telegram_notification_outbox').run()
+  const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
+  service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
+  // Reminder rows are independently scheduled by notifyAppointment; exclude
+  // them so both workers compete for the same immediate confirmation row.
+  db.prepare("DELETE FROM telegram_notification_outbox WHERE event LIKE 'reminder_%'").run()
+
+  const results = await Promise.all([service.processPending(3_000), second.processPending(3_000)])
+  assert.equal(results.filter(result => result === 'sent').length, 1)
+  assert.equal(sent.length + secondSent.length, 1)
+  assert.equal((db.prepare('SELECT count(*) AS n FROM telegram_notification_outbox WHERE event="created"').get() as { n: number }).n, 0)
+  db.close()
+})
+
+test('Telegram outbox reclaims an expired lease after a worker restart', async () => {
+  const { db, service, sent } = setup()
+  const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
+  const token = new URL(link.url).searchParams.get('start')!
+  await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } } }, 2_000)
+  // Ignore the interactive /start reply; count only outbox deliveries.
+  sent.length = 0
+  // Remove link-time notifications so the test observes only the leased row.
+  db.prepare('DELETE FROM telegram_notification_outbox').run()
+  const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
+  service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
+  // Keep exactly the immediate confirmation row; the reminder scheduler is
+  // deliberately outside this lease-recovery scenario.
+  db.prepare("DELETE FROM telegram_notification_outbox WHERE event <> 'created'").run()
+  const leasedRow = db.prepare("SELECT id FROM telegram_notification_outbox WHERE event='created'").get() as { id: number }
+  assert.ok(leasedRow, 'immediate confirmation must be queued')
+  db.prepare('UPDATE telegram_notification_outbox SET processing_until=? WHERE id=?').run(5_000, leasedRow.id)
+  assert.equal((db.prepare('SELECT processing_until FROM telegram_notification_outbox WHERE id=?').get(leasedRow.id) as {processing_until:number}).processing_until, 5_000)
+
+  assert.equal(await service.processPending(4_999), 'empty')
+  assert.equal(await service.processPending(5_001), 'sent')
+  assert.equal(sent.length, 1)
   db.close()
 })
 
@@ -431,6 +513,7 @@ test('client reschedule validates availability and changes booking only after co
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9503 }, from: { id: 9503 } } }, 2_000)
   const now = Date.UTC(2027, 0, 1, 21)
+  db.prepare('UPDATE appointments SET version=4 WHERE id=41').run()
   await service.handleUpdate({ message: { text: '/move 41 2027-01-03 10:00', chat: { id: 9503 }, from: { id: 9503 } } }, now)
   const code = sent[sent.length - 1].replyMarkup?.inline_keyboard.flat().find(button => button.callback_data?.startsWith('confirm:'))?.callback_data?.slice('confirm:'.length)
   assert.ok(code)
@@ -571,4 +654,36 @@ test('Telegram diagnostics log meaningful delivery details without exposing mess
   assert.equal(rows[1].message, 'Вызов Telegram Bot API sendMessage')
   assert.deepEqual(service.getDiagnostics().incoming, { pending: 0, due: 0, oldestReceivedAt: null, oldestAgeMs: 0 })
   db.close()
+})
+
+test('Telegram outboxes stop ambiguous sends, recover only unsent claims and retry 429', async () => {
+  const {db}=setup()
+  try {
+    const visit={...JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as any).details),id:41}
+    db.prepare("INSERT INTO telegram_client_links(account,phone,chat_id,consent_at,created,updated) VALUES(7,?,'55',1,1,1)").run(visit.phone)
+    db.exec("INSERT INTO telegram_team_links(account,role,staff_id,chat_id,consent_at,created,updated) VALUES(7,'owner',0,'56',1,1,1)")
+    let calls=0
+    const worker=createTelegramClientService(db,{enabled:true,token:'test'},async()=>{
+      calls++
+      if(calls===1) throw new Error('lost response')
+      if(calls===2) throw Object.assign(new Error('rate limit'),{httpStatus:429})
+    },undefined,undefined,()=>true,()=>{throw new Error('CRM unavailable')})
+    worker.notifyAppointment(7,visit,'created',1000)
+    assert.equal(await worker.processPending(1000),'unknown')
+    assert.equal(await worker.processPending(500000),'empty')
+    assert.equal(calls,1)
+    worker.notifyAppointment(7,visit,'changed',2000)
+    assert.equal(await worker.processPending(2000),'retry')
+    assert.equal(await worker.processPending(31999),'empty')
+    assert.equal(await worker.processPending(32000),'sent')
+    assert.equal(await worker.processPending(500000),'empty')
+    assert.equal(calls,3)
+    worker.notifyTeamAppointment(7,visit,'created')
+    db.exec("UPDATE telegram_team_notification_outbox SET processing_until=5,delivery_state='sending'")
+    assert.equal(await worker.processTeamPending(Date.now()+1),'empty')
+    for (const table of ['telegram_notification_outbox','telegram_team_notification_outbox']) {
+      assert.equal((db.prepare('SELECT delivery_state FROM '+table).get() as any).delivery_state,'unknown')
+    }
+    assert.equal(calls,3)
+  } finally { db.close() }
 })

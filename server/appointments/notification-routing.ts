@@ -1,0 +1,65 @@
+import type { AppointmentSource } from './types'
+
+export type AppointmentNotificationName = 'created' | 'changed' | 'cancelled'
+
+export interface AppointmentNotificationRoutingInput<TVisit, TClientConfirmation = unknown> {
+  source: AppointmentSource
+  eventName: AppointmentNotificationName
+  account: number
+  eventId: string
+  visit: TVisit
+  when: string
+  clientConfirmation?: TClientConfirmation
+  greenSms: {
+    eventKey: string
+    phone: string
+    message: string
+    templateValues: Record<string, string>
+  }
+}
+
+export interface AppointmentNotificationRoutingAdapters<TVisit, TClientConfirmation = unknown> {
+  notifyVk: (account: number, visit: TVisit, eventName: AppointmentNotificationName) => unknown
+  queueMax: (account: number, visit: TVisit, eventName: AppointmentNotificationName) => unknown
+  notifyPush: (account: number, visit: TVisit) => unknown
+  queueClientBookingConfirmation: (input: TClientConfirmation) => unknown
+  cancelClientBookingConfirmation: (account: number, appointmentId: number) => unknown
+  queueGreenSms: (
+    account: number, eventName: AppointmentNotificationName, eventKey: string,
+    phone: string, message: string, templateValues: Record<string, string>,
+  ) => unknown
+  enqueueNotification: (
+    eventName: AppointmentNotificationName, account: number, detail: string, dedupeKey: string,
+  ) => unknown
+}
+
+/**
+ * Routes one committed appointment event to the channel adapters.
+ * Provider adapters remain responsible for their own tariff and consent checks.
+ */
+export function dispatchAppointmentNotification<TVisit extends { id: number }, TClientConfirmation = unknown>(
+  input: AppointmentNotificationRoutingInput<TVisit, TClientConfirmation>,
+  adapters: AppointmentNotificationRoutingAdapters<TVisit, TClientConfirmation>,
+) {
+  adapters.notifyVk(input.account, input.visit, input.eventName)
+
+  // Telegram replies and team alerts are handled separately by the bot.
+
+  adapters.queueMax(input.account, input.visit, input.eventName)
+
+  if (input.eventName === 'created') adapters.notifyPush(input.account, input.visit)
+  // Reminder invalidation belongs to the appointment transaction, never delayed fanout.
+
+  if (input.eventName === 'created' && input.source === 'public_web' && input.clientConfirmation !== undefined) {
+    adapters.queueClientBookingConfirmation(input.clientConfirmation)
+  }
+  if (input.eventName === 'changed' || input.eventName === 'cancelled') {
+    adapters.cancelClientBookingConfirmation(input.account, input.visit.id)
+  }
+
+  adapters.queueGreenSms(
+    input.account, input.eventName, input.greenSms.eventKey, input.greenSms.phone,
+    input.greenSms.message, input.greenSms.templateValues,
+  )
+  adapters.enqueueNotification(input.eventName, input.account, input.when + ' МСК', 'appointment:' + input.eventId)
+}

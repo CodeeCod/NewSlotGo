@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3'
 
-export type NotificationEvent = 'register' | 'created' | 'changed' | 'cancelled'
+export type NotificationEvent = 'register' | 'created' | 'changed' | 'cancelled' | 'client_booking_confirmation'
 export type OutboxMessage = {
   id: number
   event: NotificationEvent
@@ -11,7 +11,7 @@ export type OutboxMessage = {
   created: number
 }
 
-type Delivery = (message: OutboxMessage, company: string) => Promise<void>
+type Delivery = (message: OutboxMessage, company: string) => Promise<void | 'skipped'>
 type Logger = (event: string, detail?: string) => void
 
 export function createNotificationOutbox(
@@ -28,12 +28,27 @@ export function createNotificationOutbox(
     next_attempt INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL
   )`)
+  const columns = db.prepare('PRAGMA table_info(notification_outbox)').all() as { name: string }[]
+  if (!columns.some(column => column.name === 'dedupe_key')) db.exec('ALTER TABLE notification_outbox ADD COLUMN dedupe_key TEXT')
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS notification_outbox_dedupe_key_unique ON notification_outbox(dedupe_key) WHERE dedupe_key IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS notification_outbox_dedupe(dedupe_key TEXT PRIMARY KEY,created INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS notification_outbox_dedupe_created ON notification_outbox_dedupe(created);`)
 
   let draining = false
   let drainPromise: Promise<'sent' | 'retry' | 'empty' | 'busy'> | null = null
   let drainRequested = false
 
-  function enqueue(event: NotificationEvent, account: number, detail = '', now = Date.now()) {
+  function enqueue(event: NotificationEvent, account: number, detail = '', now = Date.now(), dedupeKey?: string) {
+    if (dedupeKey) {
+      db.transaction(() => {
+        db.prepare('DELETE FROM notification_outbox_dedupe WHERE created<?').run(now - 90 * 24 * 60 * 60_000)
+        const claimed = db.prepare('INSERT OR IGNORE INTO notification_outbox_dedupe(dedupe_key,created) VALUES(?,?)').run(dedupeKey, now)
+        if (!claimed.changes) return
+        db.prepare('INSERT INTO notification_outbox(event,account,detail,created,dedupe_key) VALUES(?,?,?,?,?)')
+          .run(event, account, detail, now, dedupeKey)
+      }).immediate()
+      return
+    }
     db.prepare('INSERT INTO notification_outbox(event,account,detail,created) VALUES(?,?,?,?)')
       .run(event, account, detail, now)
   }
@@ -55,9 +70,9 @@ export function createNotificationOutbox(
       }
 
       try {
-        await deliver(row, org.company)
+        const outcome = await deliver(row, org.company)
         db.prepare('DELETE FROM notification_outbox WHERE id=?').run(row.id)
-        record('Письмо принято почтовым провайдером', row.event + ' · № ' + row.account)
+        if (outcome !== 'skipped') record('Письмо принято почтовым провайдером', row.event + ' · № ' + row.account)
         return 'sent'
       } catch {
         const attempts = row.attempts + 1

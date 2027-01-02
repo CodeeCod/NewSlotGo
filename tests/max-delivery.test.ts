@@ -59,9 +59,15 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     delivery.queueAppointment(7,{id:99,phone:'+79990000000',staff:2,service:0,day:'2027-01-02',start:600},'created')
     await delivery.drain()
     assert.equal(sends,3)
-    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_notification_outbox WHERE status='sent'").get() as any).n,3)
+    delivery.queueAppointment(7,{id:99,phone:'+79990000000',staff:2,service:0,day:'2027-01-02',start:600},'created')
+    await delivery.drain()
+    assert.equal(sends,3,'replayed appointment event must not duplicate MAX messages')
+    delivery.queueAppointment(7,{id:99,phone:'+79990000000',staff:2,service:1,day:'2027-01-02',start:600},'created')
+    await delivery.drain()
+    assert.equal(sends,4,'a changed visible service must produce a distinct MAX notification')
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_notification_outbox WHERE status='sent'").get() as any).n,4)
     const outbound = db.prepare("SELECT event_type,channel,direction,status,summary,provider,provider_event_id,metadata FROM client_interactions WHERE account=7 AND direction='outbound' ORDER BY id").all() as any[]
-    assert.equal(outbound.length, 2) // link confirmation and appointment notification
+    assert.equal(outbound.length, 3) // link confirmation and two distinct appointment payloads
     const bookingNotification = outbound.find(item => item.provider_event_id === 'max:outbox:3')
     assert.ok(bookingNotification)
     assert.deepEqual({channel:bookingNotification.channel,direction:bookingNotification.direction,status:bookingNotification.status,provider:bookingNotification.provider},
@@ -73,7 +79,7 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
     assert.deepEqual(delivery.receive('hook-key','webhook-secret',inbound),{ok:true,duplicate:false})
     assert.deepEqual(delivery.receive('hook-key','webhook-secret',inbound),{ok:true,duplicate:true})
     const interactions=db.prepare("SELECT event_type,channel,direction,status,summary,provider_event_id FROM client_interactions WHERE account=7 ORDER BY id").all() as any[]
-    assert.equal(interactions.length,3) // link confirmation, appointment notification and inbound message
+    assert.equal(interactions.length,4) // link confirmation, two appointment notifications and inbound message
     const inboundInteraction = interactions.find(item => item.event_type === 'max_message_received')
     assert.ok(inboundInteraction)
     assert.equal(inboundInteraction.channel,'max')
@@ -92,7 +98,7 @@ test('MAX webhook requires its secret, deduplicates updates and links a recipien
   }
 })
 
-test('MAX reminders are queued when the worker resumes after the nominal reminder window', async () => {
+test('MAX adapter queues a shared reminder occurrence for linked recipients', async () => {
   const directory=await mkdtemp(join(tmpdir(),'slotgo-max-reminder-'))
   const previousKey=process.env.SLOTGO_KEY_FILE
   const originalNow=Date.now
@@ -103,16 +109,39 @@ test('MAX reminders are queued when the worker resumes after the nominal reminde
     const {createMaxDelivery}=await import('../server/max-delivery')
     const bots=createMaxService(db)
     const bot=bots.saveBot('organization',7,'org-token','Org bot')
-    const delivery=createMaxDelivery(db)
-    db.exec('CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER,details TEXT)')
-    const visit={id:99,phone:'+79990000000',staff:2,service:0,day:'2099-01-02',start:600}
+    let sends=0
+    const delivery=createMaxDelivery(db,async()=>{sends++;return new Response(JSON.stringify({success:true}),{status:200})})
+    db.exec('CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER,details TEXT,version INTEGER NOT NULL DEFAULT 2)')
+    const visit={id:99,phone:'+79990000000',staff:2,service:0,day:'2027-01-02',start:600}
     db.prepare('INSERT INTO appointments(id,account,details) VALUES(?,?,?)').run(99,7,JSON.stringify(visit))
     db.prepare("INSERT INTO max_user_links(bot_id,account,role,ref,user_id,chat_id,consent_at,created_at,updated_at) VALUES(?,7,'owner','owner','55','55',1,1,1)").run(bot.id)
-    const target=Date.UTC(2099,0,2,7,0)
+    assert.equal((db.prepare('SELECT enabled FROM max_module_settings WHERE id=1').get() as any).enabled,1)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_user_links WHERE account=7 AND role='owner' AND ref='owner'").get() as any).n,1)
+    const {moscowAppointmentTimestamp}=await import('../server/appointments/reminders')
+    const target=Date.UTC(2027,0,2,7,0)
+    assert.equal(moscowAppointmentTimestamp(visit.day,visit.start),target)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_notification_settings WHERE account=7 AND role='owner' AND enabled=0").get() as any).n,0)
     Date.now=()=>target-22*60*60_000
-    delivery.scheduleReminders()
+    assert.equal(delivery.queueReminder(7,visit,'reminder24h'),1)
     const queued=db.prepare("SELECT event FROM max_notification_outbox WHERE account=7").all() as {event:string}[]
     assert.deepEqual(queued.map(row=>row.event),['reminder_24h'])
+    db.prepare('DELETE FROM max_notification_outbox').run()
+    assert.equal(delivery.queueReminder(7,visit,'reminder24h',1),1)
+    assert.equal(delivery.queueReminder(7,visit,'reminder24h',2),1)
+    // Delayed fanout must not invalidate the current provider reminder.
+    db.exec('CREATE TABLE owners(id INTEGER PRIMARY KEY, company TEXT)')
+    delivery.queueAppointment(7,visit,'changed',false)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM max_notification_outbox WHERE event='reminder_24h' AND status='pending'").get() as any).n,2)
+    db.prepare("DELETE FROM max_notification_outbox WHERE event='changed'").run()
+    await delivery.drain()
+    assert.equal(sends,1)
+    assert.deepEqual((db.prepare("SELECT status FROM max_notification_outbox ORDER BY id").all() as any[]).map(row=>row.status),['cancelled','sent'])
+    db.prepare('UPDATE appointments SET version=3 WHERE id=99').run()
+    assert.equal(delivery.queueReminder(7,visit,'reminder24h',3),1)
+    db.prepare('DELETE FROM max_user_links WHERE account=7').run()
+    await delivery.drain()
+    assert.equal(sends,1)
+    assert.equal((db.prepare('SELECT status FROM max_notification_outbox ORDER BY id DESC LIMIT 1').get() as any).status,'cancelled')
   } finally {
     Date.now=originalNow
     if(previousKey===undefined)delete process.env.SLOTGO_KEY_FILE

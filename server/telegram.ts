@@ -5,11 +5,17 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { encryptPlatformSecret, decryptPlatformSecret } from './secret-storage'
 import { publicSite } from './config'
-import { assigned } from '../shared/model'
-import { working } from '../shared/team'
+import type { Service } from '../shared/model'
+import type { Employee } from '../shared/team'
+import type { AppointmentAccess } from './appointments/policies'
+import { scheduledSlots } from './appointments/availability'
 import { hasOption, isOptionGloballyEnabled } from './plans'
 import { getMessageTemplate } from './message-templates'
 import { recordClientInteraction } from './client-interactions'
+import type { AppointmentTransactionalHook } from './appointments/types'
+import { AppointmentService } from './appointments'
+import { moscowAppointmentTimestamp } from './appointments/reminders'
+import { currentReminderAppointment } from './appointments/reminder-delivery'
 
 type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
 type TelegramUpdate = {
@@ -60,11 +66,7 @@ const dateLabel = (day: string) =>
   new Date(day + 'T00:00:00.000Z').toLocaleDateString('ru-RU', {
     day: 'numeric', month: 'long', weekday: 'long', timeZone: 'UTC',
   })
-const startTimestamp = (appointment: Appointment) => {
-  const [year, month, day] = appointment.day.split('-').map(Number)
-  // SlotGo currently stores appointment wall-clock time in Moscow (UTC+3).
-  return Date.UTC(year, month - 1, day, Math.floor(appointment.start / 60) - 3, appointment.start % 60)
-}
+const startTimestamp = (appointment: Appointment) => moscowAppointmentTimestamp(appointment.day, appointment.start)
 
 export function createTelegramClientService(
   db: InstanceType<typeof Database>,
@@ -75,6 +77,9 @@ export function createTelegramClientService(
   featureEnabled: (account: number) => boolean = () => true,
   recordInteraction: typeof recordClientInteraction = recordClientInteraction,
   onAppointmentEvent?: (account:number,appointment:Appointment,event:'created'|'changed'|'cancelled')=>void,
+  syncCrm?: AppointmentTransactionalHook,
+  access?: AppointmentAccess,
+  canMove?: (account:number,visit:Appointment,day:string,start:number)=>boolean,
 ) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS telegram_client_link_tokens(
@@ -157,6 +162,18 @@ export function createTelegramClientService(
     );
     CREATE INDEX IF NOT EXISTS telegram_pending_actions_expiry ON telegram_pending_actions(expires);
   `)
+  for (const table of ['telegram_notification_outbox', 'telegram_team_notification_outbox']) {
+    const columns = db.prepare('PRAGMA table_info(' + table + ')').all() as Array<{ name: string }>
+    if (!columns.some(column => column.name === 'delivery_state')) {
+      db.exec("ALTER TABLE " + table + " ADD COLUMN delivery_state TEXT NOT NULL DEFAULT 'ready'")
+    }
+    if (!columns.some(column => column.name === 'processing_until')) {
+      db.exec('ALTER TABLE ' + table + ' ADD COLUMN processing_until INTEGER NOT NULL DEFAULT 0')
+    }
+  }
+  const pendingColumns = db.prepare('PRAGMA table_info(telegram_pending_actions)').all() as Array<{ name: string }>
+  if (!pendingColumns.some(column => column.name === 'expected_version')) db.exec('ALTER TABLE telegram_pending_actions ADD COLUMN expected_version INTEGER NOT NULL DEFAULT 1')
+  const appointmentService = new AppointmentService(db)
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS telegram_event_logs(
@@ -201,6 +218,48 @@ export function createTelegramClientService(
   let draining = false
   let teamDraining = false
   let incomingDraining = false
+
+  // A SQLite lease prevents two application instances from sending the same
+  // Telegram outbox row concurrently. Expired leases are reclaimed after a crash.
+  function claimOutboxRow(table: 'telegram_notification_outbox' | 'telegram_team_notification_outbox', now: number) {
+    return db.transaction(() => {
+      // Only a claim that never reached the network boundary may be reclaimed.
+      const expired = db.prepare("UPDATE " + table + " SET delivery_state='unknown',processing_until=0 WHERE delivery_state='sending' AND processing_until<=?").run(now)
+      if (expired.changes) logEvent('outgoing','send_interrupted','error',String(expired.changes)+' отправок без подтверждения',now)
+      const row = db.prepare('SELECT * FROM ' + table +
+        " WHERE delivery_state='ready' AND due_at<=? AND next_attempt<=? AND processing_until<=? ORDER BY due_at,id LIMIT 1")
+        .get(now, now, now) as { id: number } | undefined
+      if (!row) return undefined
+      const claimed = db.prepare('UPDATE ' + table + ' SET processing_until=? WHERE id=? AND processing_until<=?')
+        .run(now + 5 * 60_000, row.id, now)
+      if (!claimed.changes) return undefined
+      return db.prepare('SELECT * FROM ' + table + ' WHERE id=?').get(row.id) as Record<string, unknown> | undefined
+    }).immediate()
+  }
+
+  type OutboundRow = { id: number; processing_until: number; attempts: number }
+  type OutboundTable = 'telegram_notification_outbox' | 'telegram_team_notification_outbox'
+  async function sendClaimed(table: OutboundTable, row: OutboundRow, now: number, send: () => Promise<void>) {
+    const claimed = db.prepare("UPDATE " + table + " SET delivery_state='sending' WHERE id=? AND processing_until=? AND delivery_state='ready'")
+      .run(row.id,row.processing_until)
+    if (!claimed.changes) return 'busy' as const
+    try {
+      await send()
+    } catch (error) {
+      const status = (error as { httpStatus?: number } | null)?.httpStatus
+      const attempts = row.attempts + 1
+      const retry = status === 429 && attempts < 8
+      const state = retry ? 'ready' : status && status >= 400 && status < 500 && status !== 408 ? 'failed' : 'unknown'
+      const next = retry ? now + Math.min(6*60*60_000,30_000*2**(attempts-1)) : 0
+      db.prepare("UPDATE " + table + " SET delivery_state=?,attempts=?,next_attempt=?,processing_until=0 WHERE id=? AND processing_until=? AND delivery_state='sending'")
+        .run(state,attempts,next,row.id,row.processing_until)
+      if (!retry) logEvent('outgoing','send_'+state,'error','Задание № '+row.id,now)
+      return retry ? 'retry' as const : state === 'failed' ? 'failed' as const : 'unknown' as const
+    }
+    // Finalize before writing CRM history so a local logging failure cannot replay the send.
+    db.prepare("DELETE FROM " + table + " WHERE id=? AND processing_until=? AND delivery_state='sending'").run(row.id,row.processing_until)
+    return 'sent' as const
+  }
 
   function teamIdentity(role: 'owner' | 'staff', staff?: number) {
     return role === 'owner' ? 0 : Number(staff)
@@ -278,29 +337,28 @@ export function createTelegramClientService(
     }
   }
 
-  async function processTeamPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy'> {
+  async function processTeamPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy' | 'unknown' | 'failed'> {
     if (!config.enabled || !config.token) return 'empty'
     if (teamDraining) return 'busy'
     teamDraining = true
     try {
-      const row = db.prepare(`SELECT * FROM telegram_team_notification_outbox
-        WHERE due_at<=? AND next_attempt<=? ORDER BY due_at,id LIMIT 1`).get(now, now) as {
+      const row = claimOutboxRow('telegram_team_notification_outbox', now) as {
           id: number; event: 'created' | 'changed' | 'cancelled'; account: number; role: 'owner' | 'staff';
-          staff_id: number; appointment_id: number; payload: string; attempts: number
+          staff_id: number; appointment_id: number; payload: string; attempts: number; processing_until: number
         } | undefined
       if (!row) return 'empty'
-      if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id); return 'sent' }
+      if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=? AND processing_until=?').run(row.id,row.processing_until); return 'sent' }
       const link = db.prepare('SELECT chat_id FROM telegram_team_links WHERE account=? AND role=? AND staff_id=?')
         .get(row.account, row.role, row.staff_id) as { chat_id: string } | undefined
       const preference = db.prepare('SELECT enabled FROM telegram_team_notification_settings WHERE account=? AND role=? AND staff_id=?')
         .get(row.account, row.role, row.staff_id) as { enabled: number } | undefined
       if (!link || preference?.enabled === 0) {
-        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
+        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=? AND processing_until=?').run(row.id,row.processing_until)
         return 'sent'
       }
       let appointment: Appointment
       try { appointment = JSON.parse(row.payload) as Appointment } catch {
-        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
+        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=? AND processing_until=?').run(row.id,row.processing_until)
         return 'sent'
       }
       if (row.event !== 'cancelled') {
@@ -311,21 +369,13 @@ export function createTelegramClientService(
             active.service !== appointment.service || active.staff !== appointment.staff ||
             active.branch !== appointment.branch || active.name !== appointment.name ||
             digits(active.phone) !== digits(appointment.phone)) {
-          db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
+          db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=? AND processing_until=?').run(row.id,row.processing_until)
           return 'sent'
         }
       }
-      try {
-        await trackedSendMessage(Number(link.chat_id), teamAppointmentText(row.account, appointment, row.event), 'team_' + row.event)
-        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
-        return 'sent'
-      } catch {
-        const attempts = row.attempts + 1
-        const delay = Math.min(6 * 60 * 60_000, 30_000 * 2 ** Math.min(attempts - 1, 10))
-        db.prepare('UPDATE telegram_team_notification_outbox SET attempts=?,next_attempt=? WHERE id=?')
-          .run(attempts, now + delay, row.id)
-        return 'retry'
-      }
+      const text = teamAppointmentText(row.account, appointment, row.event)
+      return await sendClaimed('telegram_team_notification_outbox',row,now,() =>
+        trackedSendMessage(Number(link.chat_id),text,'team_' + row.event))
     } finally { teamDraining = false }
   }
 
@@ -480,27 +530,36 @@ export function createTelegramClientService(
       VALUES(?,?,?,?,?,?,?,?)`).run(event, account, appointment.id, appointment.phone, JSON.stringify(appointment), dueAt, now, dedupeKey)
   }
 
-  function scheduleReminders(account: number, appointment: Appointment, now = Date.now()) {
+  function scheduleReminders(account: number, appointment: Appointment, _now = Date.now()) {
+    // Legacy provider jobs are removed; future occurrences now live in appointment_reminder_jobs.
     db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND appointment_id=? AND event LIKE 'reminder_%'")
       .run(account, appointment.id)
+  }
+
+  function queueReminder(account: number, appointment: Appointment, kind: 'reminder24h' | 'reminder2h', now = Date.now(), version?: number) {
+    if (!featureEnabled(account)) return false
     const preferences = readSettings(account)
-    if (!preferences.enabled || !linkedClient(account, appointment.phone)) return
+    const event: TelegramEvent = kind === 'reminder24h' ? 'reminder_24h' : 'reminder_2h'
+    if (!preferences.enabled || (kind === 'reminder24h' ? !preferences.reminders24h : !preferences.reminders2h) ||
+        !linkedClient(account, appointment.phone)) return false
     const begins = startTimestamp(appointment)
-    for (const [event, offset] of [['reminder_24h', 24 * 60 * 60_000], ['reminder_2h', 2 * 60 * 60_000]] as const) {
-      if (event === 'reminder_24h' && !preferences.reminders24h || event === 'reminder_2h' && !preferences.reminders2h) continue
-      const dueAt = begins - offset
-      if (dueAt > now) enqueue(event, account, appointment, dueAt, appointment.id + ':' + event + ':' + begins, now)
+    enqueue(event, account, appointment, now, appointment.id + ':' + event + ':' + begins + (version===undefined?'':':v'+version), now)
+    return true
+  }
+
+  function syncAppointmentReminders(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled', now = Date.now()) {
+    if (!featureEnabled(account)) return
+    if (event === 'cancelled') {
+      db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND appointment_id=? AND event LIKE 'reminder_%'")
+        .run(account, appointment.id)
+    } else {
+      scheduleReminders(account, appointment, now)
     }
   }
 
   function notifyAppointment(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled', now = Date.now()) {
-    if (!featureEnabled(account)) return;
-    if (event === 'cancelled') {
-      db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND appointment_id=? AND event LIKE 'reminder_%'")
-        .run(account, appointment.id)
-    } else if (event === 'changed' || event === 'created') {
-      scheduleReminders(account, appointment, now)
-    }
+    if (!featureEnabled(account)) return
+    syncAppointmentReminders(account, appointment, event, now)
     const preferences = readSettings(account)
     if (!preferences.enabled || !preferences.confirmations || !linkedClient(account, appointment.phone)) return
     enqueue(event, account, appointment, now, appointment.id + ':' + event + ':' + now, now)
@@ -696,44 +755,28 @@ export function createTelegramClientService(
   }
 
   function authorizedAppointment(chatId: number, appointmentId: number) {
-    const row = db.prepare('SELECT account,details FROM appointments WHERE id=?').get(appointmentId) as { account: number; details: string } | undefined
+    const row = db.prepare('SELECT account,details,version FROM appointments WHERE id=?').get(appointmentId) as { account: number; details: string; version: number } | undefined
     if (!row) return null
     let appointment: Appointment
     try { appointment = { ...JSON.parse(row.details), id: appointmentId } as Appointment } catch { return null }
     const team = db.prepare('SELECT role,staff_id FROM telegram_team_links WHERE account=? AND chat_id=?').all(row.account, String(chatId)) as { role: 'owner' | 'staff'; staff_id: number }[]
     const teamActor = team.find(link => link.role === 'owner' || (link.role === 'staff' && link.staff_id === appointment.staff))
-    if (teamActor) return { account: row.account, appointment, actor: teamActor.role as 'owner' | 'staff' }
+    if (teamActor) return { account: row.account, appointment, version:row.version, actor: teamActor.role as 'owner' | 'staff' }
     const client = db.prepare('SELECT phone FROM telegram_client_links WHERE account=? AND chat_id=?').get(row.account, String(chatId)) as { phone: string } | undefined
-    if (client && digits(client.phone) === digits(appointment.phone)) return { account: row.account, appointment, actor: 'client' as const }
+    if (client && digits(client.phone) === digits(appointment.phone)) return { account: row.account, appointment, version:row.version, actor: 'client' as const }
     return null
   }
 
   function validateMove(account: number, appointment: Appointment, day: string, start: number, now: number) {
-    const today = moscowDay(now)
-    const parsedDay = new Date(day + 'T00:00:00Z')
-    if (day.length !== 10 || day[4] !== '-' || day[7] !== '-' || !Number.isFinite(parsedDay.getTime()) || parsedDay.toISOString().slice(0, 10) !== day || day <= today ||
-        day > new Date(Date.parse(today + 'T00:00:00Z') + 90 * 86400000).toISOString().slice(0, 10) ||
-        !Number.isInteger(start) || start < 540 || start > 1170 || start % 15 !== 0) return false
+    if (canMove) return canMove(account,appointment,day,start)
     const catalogRow = db.prepare('SELECT items FROM catalogs WHERE account=?').get(account) as { items: string } | undefined
-    const memberRow = db.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(account, appointment.staff) as { profile: string } | undefined
-    let items: Array<{ minutes: number; active?: boolean; staffIds?: number[]; branchIds?: number[] }>
-    let employee: any
-    try { items = JSON.parse(catalogRow?.items || '[]'); employee = JSON.parse(memberRow?.profile || '{}') } catch { return false }
-    const service = items[appointment.service]
-    const branch = appointment.branch ?? 0
-    if (!service || !service.active || !employee.active || !assigned(service as any, appointment.staff, branch) ||
-        !working(employee, day, start, service.minutes) || start + service.minutes > 1200) return false
-    const rows = db.prepare('SELECT id,details FROM appointments WHERE account=?').all(account) as { id: number; details: string }[]
-    for (const row of rows) {
-      if (row.id === appointment.id) continue
-      try {
-        const other = JSON.parse(row.details) as Appointment
-        if (other.staff !== appointment.staff || other.day !== day) continue
-        const otherMinutes = items[other.service]?.minutes
-        if (!Number.isFinite(otherMinutes) || (start < other.start + otherMinutes && start + service.minutes > other.start)) return false
-      } catch { return false }
-    }
-    return true
+    const memberRow = db.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(account,appointment.staff) as { profile: string } | undefined
+    try {
+      const employee={...JSON.parse(memberRow?.profile || '{}'),id:appointment.staff} as Employee
+      return scheduledSlots(db,{accountId:account,day,staffId:appointment.staff,serviceId:appointment.service,
+        employee,items:JSON.parse(catalogRow?.items || '[]') as Service[],branchId:appointment.branch??employee.branch??0,
+        branchActive:true,now,excludeAppointmentId:appointment.id}).includes(start)
+    } catch { return false }
   }
 
   async function prepareBookingAction(chatId: number, appointmentId: number, action: 'cancel' | 'move', payload: { day?: string; start?: number }, now: number) {
@@ -747,8 +790,8 @@ export function createTelegramClientService(
     const expires = now + 5 * 60_000
     db.prepare('DELETE FROM telegram_pending_actions WHERE expires<=?').run(now)
     db.prepare('DELETE FROM telegram_pending_actions WHERE chat_id=?').run(String(chatId))
-    db.prepare('INSERT INTO telegram_pending_actions(token_hash,chat_id,account,appointment_id,action,payload,expected_hash,expires,created) VALUES(?,?,?,?,?,?,?,?,?)')
-      .run(hash(token), String(chatId), authorized.account, appointmentId, action, JSON.stringify(payload), hash(JSON.stringify(authorized.appointment)), expires, now)
+    db.prepare('INSERT INTO telegram_pending_actions(token_hash,chat_id,account,appointment_id,action,payload,expected_hash,expires,created,expected_version) VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .run(hash(token), String(chatId), authorized.account, appointmentId, action, JSON.stringify(payload), hash(JSON.stringify(authorized.appointment)), expires, now, authorized.version)
     const description = action === 'cancel' ? 'отменить запись №' + appointmentId : 'перенести запись №' + appointmentId + ' на ' + payload.day + ' в ' + time(payload.start!)
     await trackedSendMessage(chatId, '⚠️ ПОДТВЕРЖДЕНИЕ\n\nВы действительно хотите ' + description + '?\n\nПодтверждение действует 5 минут.', 'booking_action', {
       inline_keyboard: [[{ text: '✅ Подтвердить', callback_data: 'confirm:' + token }, { text: '↩ Отмена', callback_data: 'no' }]],
@@ -756,48 +799,93 @@ export function createTelegramClientService(
   }
 
   async function confirmBookingAction(chatId: number, token: string, now: number) {
-    const pending = db.prepare('SELECT * FROM telegram_pending_actions WHERE token_hash=? AND chat_id=? AND expires>?').get(hash(token), String(chatId), now) as { token_hash: string; account: number; appointment_id: number; action: 'cancel' | 'move'; payload: string; expected_hash: string } | undefined
+    const pending = db.prepare('SELECT * FROM telegram_pending_actions WHERE token_hash=? AND chat_id=? AND expires>?')
+      .get(hash(token), String(chatId), now) as { token_hash: string; account: number; appointment_id: number; action: 'cancel' | 'move'; payload: string; expected_hash: string; expected_version: number } | undefined
     if (!pending) { await trackedSendMessage(chatId, 'Подтверждение не найдено или срок действия истёк. Начните действие заново.', 'booking_action'); return }
-    const result = db.transaction(() => {
-      const row = db.prepare('SELECT details FROM appointments WHERE id=? AND account=?').get(pending.appointment_id, pending.account) as { details: string } | undefined
-      if (!row) return 'missing' as const
-      let appointment: Appointment
-      try { appointment = { ...JSON.parse(row.details), id: pending.appointment_id } as Appointment } catch { return 'stale' as const }
-      if (hash(JSON.stringify(appointment)) !== pending.expected_hash || !authorizedAppointment(chatId, pending.appointment_id)) return 'stale' as const
-      if (startTimestamp(appointment) <= now) return 'past' as const
-      let payload: { day?: string; start?: number }
-      try { payload = JSON.parse(pending.payload) } catch { return 'stale' as const }
-      if (pending.action === 'cancel') {
-        const deleted = db.prepare('DELETE FROM appointments WHERE id=? AND account=?').run(pending.appointment_id, pending.account)
-        if (!deleted.changes) return 'missing' as const
-        return { action: 'cancel' as const, appointment }
-      }
-      if (!payload.day || payload.start === undefined || !validateMove(pending.account, appointment, payload.day, payload.start, now)) return 'unavailable' as const
-      const updated = { ...appointment, day: payload.day, start: payload.start }
-      const changed = db.prepare('UPDATE appointments SET details=? WHERE id=? AND account=?').run(JSON.stringify(updated), pending.appointment_id, pending.account)
-      if (!changed.changes) return 'missing' as const
-      return { action: 'move' as const, appointment: updated }
-    }).immediate()
+    const current = appointmentService.getAppointment({ accountId: pending.account, source: 'telegram', actor: { role: 'system' } }, pending.appointment_id)
+    const authorized = authorizedAppointment(chatId, pending.appointment_id)
+    if (!current || !authorized || hash(JSON.stringify(authorized.appointment)) !== pending.expected_hash ||
+        current.version !== pending.expected_version) {
+      db.prepare('DELETE FROM telegram_pending_actions WHERE token_hash=?').run(pending.token_hash)
+      await trackedSendMessage(chatId, 'Запись изменилась или больше недоступна. Запросите актуальное расписание и повторите действие.', 'booking_action')
+      return
+    }
+    if (startTimestamp(authorized.appointment) <= now) {
+      db.prepare('DELETE FROM telegram_pending_actions WHERE token_hash=?').run(pending.token_hash)
+      await trackedSendMessage(chatId, 'Запись уже началась или завершилась. Изменение не выполнено.', 'booking_action')
+      return
+    }
+    let payload: { day?: string; start?: number }
+    try { payload = JSON.parse(pending.payload) as { day?: string; start?: number } } catch {
+      db.prepare('DELETE FROM telegram_pending_actions WHERE token_hash=?').run(pending.token_hash)
+      await trackedSendMessage(chatId, 'Не удалось прочитать подтверждение. Начните действие заново.', 'booking_action')
+      return
+    }
+    const actor = authorized.actor
+    const context = {
+      accountId: pending.account,
+      source: 'telegram' as const,
+      actor: {
+        role: actor as 'owner' | 'staff' | 'client',
+        ...(actor === 'staff' ? { staffId: authorized.appointment.staff } : {}),
+        ...(actor === 'owner' ? { actorId: pending.account } : {}),
+      },
+      requestId: 'telegram:' + pending.token_hash,
+      idempotencyKey: 'telegram:' + pending.token_hash,
+      expectedVersion: pending.expected_version,
+    }
+    const service = new AppointmentService(db, { dispatchNotifications: true, access, now:()=>now,
+      isAllowed: (ctx, _operation, snapshot) => {
+        if (!snapshot) return ctx.actor.role === 'owner' || ctx.actor.role === 'staff' || ctx.actor.role === 'client'
+        const fresh = authorizedAppointment(chatId, snapshot.id)
+        return !!fresh && fresh.account === ctx.accountId && fresh.actor === ctx.actor.role
+      },
+      syncCrm,
+      syncAudit: ({ operation, current }) => {
+        auditAction?.(operation === 'cancel' ? 'Отмена записи через Telegram' : 'Перенос записи через Telegram',
+          'Организация № ' + pending.account + ' · Запись № ' + current!.id)
+      },
+      syncReminders: ({ context: ctx, operation, previous, current }) => {
+        const snapshot = operation === 'cancel' ? previous : current
+        if (!snapshot) return
+        const appointment = { ...snapshot.details, id: snapshot.id } as Appointment
+        const event = operation === 'cancel' ? 'cancelled' : operation === 'create' ? 'created' : 'changed'
+        syncAppointmentReminders(ctx.accountId, appointment, event)
+        notifyTeamAppointment(ctx.accountId, appointment, event)
+      },
+      isAvailable: ({ context: ctx, previous, details: next }) => {
+        if (!previous) return false
+        const currentAppointment = { ...previous.details, id: previous.id } as Appointment
+        return typeof next.day === 'string' && Number.isInteger(next.start) &&
+          validateMove(ctx.accountId, currentAppointment, next.day, Number(next.start), now)
+      },
+    })
+    const result = pending.action === 'cancel'
+      ? service.cancelAppointment(context, pending.appointment_id)
+      : payload.day && payload.start !== undefined
+        ? service.rescheduleAppointment(context, pending.appointment_id, { day: payload.day, start: payload.start })
+        : null
     db.prepare('DELETE FROM telegram_pending_actions WHERE token_hash=?').run(pending.token_hash)
-    if (typeof result === 'string') {
-      await trackedSendMessage(chatId, result === 'unavailable' ? 'Не удалось перенести запись: выбранное время больше недоступно. Выберите другой интервал.' : result === 'past' ? 'Срок подтверждения истёк: запись уже началась или завершилась. Изменение не выполнено.' : 'Запись изменилась или больше недоступна. Запросите актуальное расписание и повторите действие.', 'booking_action'); return
+    if (!result || !result.ok) {
+      const code = result && !result.ok ? result.error.code : 'INVALID_APPOINTMENT'
+      const message = code === 'SLOT_NOT_AVAILABLE'
+        ? 'Не удалось перенести запись: выбранное время больше недоступно. Выберите другой интервал.'
+        : code === 'APPOINTMENT_ALREADY_STARTED'
+          ? 'Запись уже началась или завершилась. Изменение не выполнено.'
+          : 'Запись изменилась или больше недоступна. Запросите актуальное расписание и повторите действие.'
+      await trackedSendMessage(chatId, message, 'booking_action')
+      return
     }
-    if (result.action === 'cancel') {
-      notifyAppointment(pending.account, result.appointment, 'cancelled', now)
-      onAppointmentEvent?.(pending.account,result.appointment,'cancelled')
-      notifyTeamAppointment(pending.account, result.appointment, 'cancelled', now)
-      auditAction?.('Отмена записи через Telegram', 'Организация № ' + pending.account + ' · Запись № ' + result.appointment.id)
+    const appointment = { ...result.data.details, id: result.data.id } as Appointment
+    if (pending.action === 'cancel') {
+      onAppointmentEvent?.(pending.account, appointment, 'cancelled')
       logEvent('action', 'booking_cancelled', 'success', null, now)
-      await trackedSendMessage(chatId, 'Запись №' + result.appointment.id + ' отменена.', 'booking_action')
+      await trackedSendMessage(chatId, 'Запись №' + appointment.id + ' отменена.', 'booking_action')
     } else {
-      notifyAppointment(pending.account, result.appointment, 'changed', now)
-      onAppointmentEvent?.(pending.account,result.appointment,'changed')
-      notifyTeamAppointment(pending.account, result.appointment, 'changed', now)
-      auditAction?.('Перенос записи через Telegram', 'Организация № ' + pending.account + ' · Запись № ' + result.appointment.id)
+      onAppointmentEvent?.(pending.account, appointment, 'changed')
       logEvent('action', 'booking_rescheduled', 'success', null, now)
-      await trackedSendMessage(chatId, 'Запись №' + result.appointment.id + ' перенесена на ' + dateLabel(result.appointment.day) + ' в ' + time(result.appointment.start) + ' (МСК).', 'booking_action')
+      await trackedSendMessage(chatId, 'Запись №' + appointment.id + ' перенесена на ' + appointment.day + ' в ' + time(appointment.start), 'booking_action')
     }
-    void drain()
   }
   async function handleUpdate(update: TelegramUpdate, now = Date.now()) {
     const message = update.message
@@ -1065,28 +1153,29 @@ export function createTelegramClientService(
     await sendMainMenu(chatId!)
   }
 
-  async function processPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy'> {
+  async function processPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy' | 'unknown' | 'failed'> {
     if (!config.enabled || !config.token) return 'empty'
     if (draining) return 'busy'
     draining = true
     try {
-      const row = db.prepare(`SELECT * FROM telegram_notification_outbox
-        WHERE due_at<=? AND next_attempt<=? ORDER BY due_at,id LIMIT 1`).get(now, now) as {
+      const row = claimOutboxRow('telegram_notification_outbox', now) as {
           id: number; event: TelegramEvent; account: number; appointment_id: number
-          phone: string; payload: string; attempts: number; dedupe_key: string
+          phone: string; payload: string; attempts: number; dedupe_key: string; processing_until: number
         } | undefined
       if (!row) return 'empty'
-      if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id); return 'sent' }
+      const remove = () => db.prepare('DELETE FROM telegram_notification_outbox WHERE id=? AND processing_until=?').run(row.id,row.processing_until)
+      const ownsClaim = () => !!db.prepare('SELECT 1 FROM telegram_notification_outbox WHERE id=? AND processing_until=?').get(row.id,row.processing_until)
+      if (!featureEnabled(row.account)) { remove(); return 'sent' }
       const client = linkedClient(row.account, row.phone)
       const preferences = readSettings(row.account)
       const allowed = preferences.enabled && (row.event === 'reminder_24h' ? preferences.reminders24h : row.event === 'reminder_2h' ? preferences.reminders2h : preferences.confirmations)
       if (!client || !allowed) {
-        db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
+        remove()
         return 'sent'
       }
       let appointment: Appointment
       try { appointment = JSON.parse(row.payload) as Appointment } catch {
-        db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
+        remove()
         return 'sent'
       }
       if (row.event !== 'cancelled') {
@@ -1097,12 +1186,25 @@ export function createTelegramClientService(
         if (!active || active.day !== appointment.day || active.start !== appointment.start ||
             active.service !== appointment.service || active.staff !== appointment.staff || active.branch !== appointment.branch ||
             active.name !== appointment.name || digits(active.phone) !== digits(appointment.phone)) {
-          db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
+          remove()
           return 'sent'
         }
       }
+      const validReminder = (at: number) => {
+        if (row.event !== 'reminder_24h' && row.event !== 'reminder_2h') return true
+        const match = /^(\d+):(reminder_24h|reminder_2h):(\d+)(?::v(\d+))?$/.exec(row.dedupe_key)
+        return !!match && Number(match[1]) === row.appointment_id && match[2] === row.event &&
+          !!currentReminderAppointment(db,row.account,{
+            appointmentId:row.appointment_id,event:row.event==='reminder_24h'?'reminder24h':'reminder2h',
+            startsAt:Number(match[3]),version:match[4]===undefined?undefined:Number(match[4]),phone:row.phone,
+          },at)
+      }
+      if (!ownsClaim() || !validReminder(now)) { remove(); return 'sent' }
+      const text = appointmentText(row.account, appointment, row.event)
+      const outcome = await sendClaimed('telegram_notification_outbox',row,now,() =>
+        trackedSendMessage(Number(client.chat_id),text,row.event))
+      if (outcome !== 'sent') return outcome
       try {
-        await trackedSendMessage(Number(client.chat_id), appointmentText(row.account, appointment, row.event), row.event)
         recordInteraction({
           account: row.account, phone: row.phone, eventType: 'telegram_' + row.event,
           channel: 'telegram', direction: 'outbound', status: 'accepted',
@@ -1110,15 +1212,10 @@ export function createTelegramClientService(
           provider: 'telegram', providerEventId: 'telegram:' + row.dedupe_key + ':accepted',
           occurredAt: now, metadata: { appointmentId: row.appointment_id, template: row.event },
         })
-        db.prepare('DELETE FROM telegram_notification_outbox WHERE id=?').run(row.id)
-        return 'sent'
       } catch {
-        const attempts = row.attempts + 1
-        const delay = Math.min(6 * 60 * 60_000, 30_000 * 2 ** Math.min(attempts - 1, 10))
-        db.prepare('UPDATE telegram_notification_outbox SET attempts=?,next_attempt=? WHERE id=?')
-          .run(attempts, now + delay, row.id)
-        return 'retry'
+        logEvent('outgoing','interaction_write_failed','error','Задание № '+row.id,now)
       }
+      return 'sent'
     } finally {
       draining = false
     }
@@ -1127,9 +1224,9 @@ export function createTelegramClientService(
   async function drain() {
     for (;;) {
       const result = await processPending()
-      if (result === 'sent') continue
+      if (result === 'sent' || result === 'unknown' || result === 'failed') continue
       const teamResult = await processTeamPending()
-      if (teamResult === 'sent') continue
+      if (teamResult === 'sent' || teamResult === 'unknown' || teamResult === 'failed') continue
       return result === 'retry' || teamResult === 'retry' ? 'retry' : result === 'busy' || teamResult === 'busy' ? 'busy' : 'empty'
     }
   }
@@ -1139,13 +1236,13 @@ export function createTelegramClientService(
       .get() as { count: number; oldest: number | null }
     const incomingDue = (db.prepare('SELECT count(*) AS count FROM telegram_incoming_updates WHERE next_attempt<=?')
       .get(now) as { count: number }).count
-    const clientOutbox = (db.prepare('SELECT count(*) AS count FROM telegram_notification_outbox')
+    const clientOutbox = (db.prepare("SELECT count(*) AS count FROM telegram_notification_outbox WHERE delivery_state IN ('ready','sending')")
       .get() as { count: number }).count
-    const clientDue = (db.prepare('SELECT count(*) AS count FROM telegram_notification_outbox WHERE due_at<=? AND next_attempt<=?')
+    const clientDue = (db.prepare("SELECT count(*) AS count FROM telegram_notification_outbox WHERE delivery_state='ready' AND due_at<=? AND next_attempt<=?")
       .get(now, now) as { count: number }).count
-    const teamOutbox = (db.prepare('SELECT count(*) AS count FROM telegram_team_notification_outbox')
+    const teamOutbox = (db.prepare("SELECT count(*) AS count FROM telegram_team_notification_outbox WHERE delivery_state IN ('ready','sending')")
       .get() as { count: number }).count
-    const teamDue = (db.prepare('SELECT count(*) AS count FROM telegram_team_notification_outbox WHERE due_at<=? AND next_attempt<=?')
+    const teamDue = (db.prepare("SELECT count(*) AS count FROM telegram_team_notification_outbox WHERE delivery_state='ready' AND due_at<=? AND next_attempt<=?")
       .get(now, now) as { count: number }).count
     return {
       incoming: { pending: incoming.count, due: incomingDue, oldestReceivedAt: incoming.oldest,
@@ -1165,7 +1262,7 @@ export function createTelegramClientService(
     return timer
   }
 
-  return { issueLink, handleUpdate, enqueueIncoming, processIncoming, drainIncoming, notifyAppointment, processPending, drain, start, getDiagnostics, getSettings: readSettings, saveSettings, logEvent,
+  return { issueLink, handleUpdate, enqueueIncoming, processIncoming, drainIncoming, notifyAppointment, syncAppointmentReminders, queueReminder, processPending, drain, start, getDiagnostics, getSettings: readSettings, saveSettings, logEvent,
     issueTeamLink, getTeamSettings, saveTeamSettings, notifyTeamAppointment, processTeamPending }
 }
 
@@ -1200,6 +1297,9 @@ export function telegramRoutes(
   db: InstanceType<typeof Database>,
   audit: (event: string, detail?: string) => void,
   onAppointmentEvent?: (account:number,appointment:Appointment,event:'created'|'changed'|'cancelled')=>void,
+  syncCrm?: AppointmentTransactionalHook,
+  access?: AppointmentAccess,
+  canMove?: (account:number,visit:Appointment,day:string,start:number)=>boolean,
 ) {
   db.exec(`CREATE TABLE IF NOT EXISTS telegram_platform_settings(
     id INTEGER PRIMARY KEY CHECK(id=1),
@@ -1230,9 +1330,9 @@ export function telegramRoutes(
       body: JSON.stringify({ chat_id: chatId, text, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) }),
       signal: AbortSignal.timeout(8_000),
     })
-    if (!response.ok) throw new Error('Telegram API request failed')
-    const payload = await response.json() as { ok?: boolean }
-    if (!payload.ok) throw new Error('Telegram API rejected the message')
+    if (!response.ok) throw Object.assign(new Error('Telegram API request failed'),{httpStatus:response.status})
+    const payload = await response.json() as { ok?: boolean; error_code?: number }
+    if (payload.ok !== true) throw Object.assign(new Error('Telegram API rejected the message'),{httpStatus:payload.error_code})
   }
   const answerCallbackQuery: AnswerCallbackQuery = async (callbackQueryId) => {
     if (!config.token) return
@@ -1243,7 +1343,7 @@ export function telegramRoutes(
     })
     if (!response.ok) throw new Error('Telegram callback acknowledgement failed')
   }
-  const service = createTelegramClientService(db, config, sendMessage, audit, answerCallbackQuery, account => hasOption(account, 'telegram'), undefined, onAppointmentEvent)
+  const service = createTelegramClientService(db, config, sendMessage, audit, answerCallbackQuery, account => hasOption(account, 'telegram'), undefined, onAppointmentEvent, syncCrm, access, canMove)
   service.start()
 
   async function telegramApi(token: string, method: string, body?: object) {

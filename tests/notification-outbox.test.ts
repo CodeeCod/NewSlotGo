@@ -75,3 +75,18 @@ test('SMTP failure retains the message with backoff and retries it after restart
     restartedDb.close()
   })
 })
+
+test('notification enqueue deduplicates retries using the appointment event id', async () => {
+  const db = new Database(':memory:')
+  setup(db)
+  const outbox = createNotificationOutbox(db, async () => {})
+  outbox.enqueue('created', 7, 'Новая запись', 10_000, 'appointment:event-123')
+  outbox.enqueue('created', 7, 'Новая запись', 10_001, 'appointment:event-123')
+  assert.equal((db.prepare('SELECT count(*) AS count FROM notification_outbox').get() as { count: number }).count, 1)
+  assert.equal((db.prepare('SELECT dedupe_key FROM notification_outbox').get() as { dedupe_key: string }).dedupe_key, 'appointment:event-123')
+  assert.equal(await outbox.processPending(10_001), 'sent')
+  outbox.enqueue('created', 7, 'Новая запись', 10_002, 'appointment:event-123')
+  assert.equal((db.prepare('SELECT count(*) AS count FROM notification_outbox').get() as { count: number }).count, 0)
+  assert.equal((db.prepare('SELECT count(*) AS count FROM notification_outbox_dedupe').get() as { count: number }).count, 1)
+  db.close()
+})
