@@ -50,9 +50,9 @@ test('scheduler leases due work once and fences completion from an expired worke
     assert.ok(first)
     assert.equal(claimAppointmentReminderJob(db, 'telegram', now + 2), undefined)
     const expiredLease = { ...first!, lock_token: 'stale-worker-token' }
-    assert.equal(finishAppointmentReminderJob(db, expiredLease, 'sent', now + 3), false)
-    assert.equal(finishAppointmentReminderJob(db, first!, 'sent', now + 3), true)
-    assert.equal((db.prepare("SELECT status FROM appointment_reminder_jobs WHERE id=?").get(first!.id) as any).status, 'sent')
+    assert.equal(finishAppointmentReminderJob(db, expiredLease, 'dispatched', now + 3), false)
+    assert.equal(finishAppointmentReminderJob(db, first!, 'dispatched', now + 3), true)
+    assert.equal((db.prepare("SELECT status FROM appointment_reminder_jobs WHERE id=?").get(first!.id) as any).status, 'dispatched')
   } finally { db.close() }
 })
 
