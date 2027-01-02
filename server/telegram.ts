@@ -514,6 +514,17 @@ export function createTelegramClientService(
     }
   }
 
+  function queueReminder(account: number, appointment: Appointment, kind: 'reminder24h' | 'reminder2h', now = Date.now()) {
+    if (!featureEnabled(account)) return false
+    const preferences = readSettings(account)
+    const event: TelegramEvent = kind === 'reminder24h' ? 'reminder_24h' : 'reminder_2h'
+    if (!preferences.enabled || (kind === 'reminder24h' ? !preferences.reminders24h : !preferences.reminders2h) ||
+        !linkedClient(account, appointment.phone)) return false
+    const begins = startTimestamp(appointment)
+    enqueue(event, account, appointment, now, appointment.id + ':' + event + ':' + begins, now)
+    return true
+  }
+
   function syncAppointmentReminders(account: number, appointment: Appointment, event: 'created' | 'changed' | 'cancelled', now = Date.now()) {
     if (!featureEnabled(account)) return
     if (event === 'cancelled') {
@@ -1230,7 +1241,7 @@ export function createTelegramClientService(
     return timer
   }
 
-  return { issueLink, handleUpdate, enqueueIncoming, processIncoming, drainIncoming, notifyAppointment, syncAppointmentReminders, processPending, drain, start, getDiagnostics, getSettings: readSettings, saveSettings, logEvent,
+  return { issueLink, handleUpdate, enqueueIncoming, processIncoming, drainIncoming, notifyAppointment, syncAppointmentReminders, queueReminder, processPending, drain, start, getDiagnostics, getSettings: readSettings, saveSettings, logEvent,
     issueTeamLink, getTeamSettings, saveTeamSettings, notifyTeamAppointment, processTeamPending }
 }
 
