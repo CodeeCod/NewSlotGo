@@ -15,7 +15,6 @@ test('VK appointment notification retries from durable outbox after database res
   let db: Database.Database | undefined
   try {
     const { createVkService } = await import('../server/vk')
-    const { encryptPlatformSecret } = await import('../server/secret-storage')
     db = new Database(path)
     db.exec(`
       CREATE TABLE owners(id INTEGER PRIMARY KEY, company TEXT);
