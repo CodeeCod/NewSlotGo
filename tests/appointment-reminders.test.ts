@@ -21,7 +21,8 @@ test('reminder eligibility preserves the existing delivery windows and strict bo
   const schedule = getAppointmentReminderSchedule(startAt)
   assert.equal(getDueAppointmentReminder(startAt, schedule[0].dueAt - 1), null)
   assert.equal(getDueAppointmentReminder(startAt, schedule[0].dueAt)?.event, 'reminder24h')
-  assert.equal(getDueAppointmentReminder(startAt, schedule[0].latestAt)?.event, 'reminder2h')
+  assert.equal(getDueAppointmentReminder(startAt, schedule[0].latestAt), null)
+  assert.equal(getDueAppointmentReminder(startAt, schedule[1].dueAt)?.event, 'reminder2h')
   assert.equal(getDueAppointmentReminder(startAt, schedule[1].latestAt), null)
 })
 
