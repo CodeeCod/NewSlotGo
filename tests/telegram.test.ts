@@ -130,18 +130,21 @@ test('/stop revokes Telegram consent without affecting booking data', async () =
   db.close()
 })
 
-test('linking schedules 24-hour and 2-hour reminders for future appointments', async () => {
+test('Telegram adapter queues both reminder kinds from the shared scheduler', async () => {
   const { db, service } = setup()
   const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({
     message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } },
   }, 2_000)
+  const appointment = { ...JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as {details:string}).details), id: 41 }
+  assert.equal(service.queueReminder(7, appointment, 'reminder24h', 3_000), true)
+  assert.equal(service.queueReminder(7, appointment, 'reminder2h', 3_000), true)
   const rows = db.prepare('SELECT event,due_at FROM telegram_notification_outbox ORDER BY event').all() as {
     event: string; due_at: number
   }[]
   assert.deepEqual(rows.map(row => row.event).sort(), ['reminder_24h', 'reminder_2h'])
-  assert.ok(rows.every(row => row.due_at > 2_000))
+  assert.ok(rows.every(row => row.due_at === 3_000))
   db.close()
 })
 
