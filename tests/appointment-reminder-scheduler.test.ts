@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { AppointmentService } from '../server/appointments/service'
 import {
   cancelAppointmentReminderJobs, claimAppointmentReminderJob, ensureAppointmentReminderScheduler,
-  finishAppointmentReminderJob, retryAppointmentReminderJob, syncAppointmentReminderJobs,
+  finishAppointmentReminderJob, retryAppointmentReminderJob, syncAppointmentReminderJobs, ownsAppointmentReminderLease,
 } from '../server/appointments/reminder-scheduler'
 
 function fixture() {
@@ -42,6 +42,33 @@ test('appointment version changes cancel stale jobs and create a fresh schedule'
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM appointment_reminder_jobs WHERE appointment_version=1 AND status='cancelled'").get() as any).n, 6)
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM appointment_reminder_jobs WHERE appointment_version=2 AND status='pending'").get() as any).n, 6)
     assert.equal(cancelAppointmentReminderJobs(db, 7, 41, Date.UTC(2027,0,1)), 6)
+  } finally { db.close() }
+})
+
+test('rescheduling cancels provider outbox reminders atomically but preserves in-flight sends', () => {
+  const { db, snapshot } = fixture()
+  try {
+    db.exec(`
+      CREATE TABLE telegram_notification_outbox(account INTEGER,appointment_id INTEGER,event TEXT);
+      CREATE TABLE max_notification_outbox(account INTEGER,event TEXT,dedupe_key TEXT,status TEXT,locked_at INTEGER,last_error TEXT,next_attempt INTEGER);
+      CREATE TABLE greensms_outbox(account INTEGER,event_type TEXT,event_key TEXT,status TEXT,error TEXT,updated_at INTEGER);
+      CREATE TABLE smstraffic_outbox(account INTEGER,event_type TEXT,source_event_key TEXT,status TEXT,error TEXT,updated_at INTEGER);
+    `)
+    db.prepare('INSERT INTO telegram_notification_outbox VALUES(7,41,"reminder_24h")').run()
+    db.prepare('INSERT INTO max_notification_outbox VALUES(7,"reminder_24h","reminder:7:41:reminder_24h:123:client","pending",1,"",0)').run()
+    db.prepare('INSERT INTO max_notification_outbox VALUES(7,"reminder_2h","reminder:7:41:reminder_2h:456:client","sending",2,"",0)').run()
+    db.prepare('INSERT INTO greensms_outbox VALUES(7,"reminder24h","appointment-41-reminder24h","queued","",0)').run()
+    db.prepare('INSERT INTO smstraffic_outbox VALUES(7,"reminder2h","appointment-41-reminder2h","queued","",0)').run()
+
+    syncAppointmentReminderJobs(db, snapshot, Date.UTC(2027,0,1))
+    const changed = { ...snapshot, version: 2, details: { ...snapshot.details, start: 660 } }
+    syncAppointmentReminderJobs(db, changed, Date.UTC(2027,0,1), snapshot.version)
+
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM telegram_notification_outbox').get() as any).n, 0)
+    assert.equal((db.prepare("SELECT status FROM max_notification_outbox WHERE event='reminder_24h'").get() as any).status, 'cancelled')
+    assert.equal((db.prepare("SELECT status FROM max_notification_outbox WHERE event='reminder_2h'").get() as any).status, 'sending')
+    assert.equal((db.prepare('SELECT status FROM greensms_outbox').get() as any).status, 'cancelled')
+    assert.equal((db.prepare('SELECT status FROM smstraffic_outbox').get() as any).status, 'cancelled')
   } finally { db.close() }
 })
 
@@ -125,10 +152,13 @@ test('shared reminder leases are exclusive across SQLite connections and recover
     const first = claimAppointmentReminderJob(firstDb, 'telegram', now + 1)!
     assert.ok(first)
     assert.equal(claimAppointmentReminderJob(secondDb, 'telegram', now + 2), undefined)
+    assert.equal(ownsAppointmentReminderLease(firstDb, first, now + 3), true)
 
     const recovered = claimAppointmentReminderJob(secondDb, 'telegram', now + 5 * 60_000 + 2)
     assert.ok(recovered)
     assert.notEqual(recovered.lock_token, first.lock_token)
+    assert.equal(ownsAppointmentReminderLease(firstDb, first, now + 5 * 60_000 + 2), false)
+    assert.equal(ownsAppointmentReminderLease(secondDb, recovered, now + 5 * 60_000 + 2), true)
     assert.equal(finishAppointmentReminderJob(firstDb, first, 'dispatched', now + 5 * 60_000 + 3), false)
     assert.equal(finishAppointmentReminderJob(secondDb, recovered, 'dispatched', now + 5 * 60_000 + 3), true)
   } finally {
