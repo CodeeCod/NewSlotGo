@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { renderMessageTemplate, DEFAULT_MESSAGE_TEMPLATES, resolveOrganizationTemplateMode } from '../server/message-templates'
 
 test('message templates substitute supported values and preserve ordinary text', () => {
