@@ -11,7 +11,7 @@ import { hasOption, isOptionGloballyEnabled } from './plans'
 import { getMessageTemplate } from './message-templates'
 import { recordClientInteraction } from './client-interactions'
 import { AppointmentService, getAvailableSlots } from './appointments'
-import { getAppointmentReminderSchedule, moscowAppointmentTimestamp } from './appointments/reminders'
+import { moscowAppointmentTimestamp } from './appointments/reminders'
 
 type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
 type TelegramUpdate = {
@@ -501,17 +501,10 @@ export function createTelegramClientService(
       VALUES(?,?,?,?,?,?,?,?)`).run(event, account, appointment.id, appointment.phone, JSON.stringify(appointment), dueAt, now, dedupeKey)
   }
 
-  function scheduleReminders(account: number, appointment: Appointment, now = Date.now()) {
+  function scheduleReminders(account: number, appointment: Appointment, _now = Date.now()) {
+    // Legacy provider jobs are removed; future occurrences now live in appointment_reminder_jobs.
     db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND appointment_id=? AND event LIKE 'reminder_%'")
       .run(account, appointment.id)
-    const preferences = readSettings(account)
-    if (!preferences.enabled || !linkedClient(account, appointment.phone)) return
-    const begins = startTimestamp(appointment)
-    for (const item of getAppointmentReminderSchedule(begins)) {
-      const event = item.event === 'reminder24h' ? 'reminder_24h' : 'reminder_2h'
-      if (event === 'reminder_24h' && !preferences.reminders24h || event === 'reminder_2h' && !preferences.reminders2h) continue
-      if (item.dueAt > now) enqueue(event, account, appointment, item.dueAt, appointment.id + ':' + event + ':' + begins, now)
-    }
   }
 
   function queueReminder(account: number, appointment: Appointment, kind: 'reminder24h' | 'reminder2h', now = Date.now()) {
