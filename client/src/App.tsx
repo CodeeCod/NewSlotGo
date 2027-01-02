@@ -101,7 +101,8 @@ function Calendar({a,manage,home,create}:{create?:number,a:Account|null,manage:(
  if(a){businesses[a.biz]=a.company;for(const e of calendarPeople){names[e.id]=e.name;roles[a.biz][e.id]=e.role}}
  const avatar=(i:number)=>{if(!a)return demoAvatar(i);const person=a.team.find(e=>e.id===i);return person?.avatar?<img className="initial staffAvatar" src={person.avatar} alt={'Аватар '+person.name}/>:<span className={'initial c'+i%4}>{initials(names[i]||'')}</span>}
  const work=(i:number,d:string,t:number,len:number)=>!a||working(active.find(e=>e.id===i),d,t,len)
- const previousIds=useRef(ids)
+ // On mount, shown starts with active staff, even if a dashboard query already populated the cache.
+ const previousIds=useRef(initialIds)
  useEffect(()=>{const previous=previousIds.current,allPreviouslyVisible=previous.length>0&&previous.every(id=>shown.includes(id)),valid=shown.filter(id=>ids.includes(id)),next=allPreviouslyVisible?ids:valid.length?valid:ids;if(next.length!==shown.length||next.some((id,index)=>id!==shown[index]))F(next);previousIds.current=ids},[ids.join(','),shown])
  const [fixed,lock]=state<number|null>(null)
  const calendarTokenRef=useRef(a?.token);calendarTokenRef.current=a?.token

@@ -623,6 +623,8 @@ test('calendar keeps historical appointments visible for archived employees with
     await current.getByLabel('Электронная почта').fill(account.email);
     await current.getByLabel('Пароль').fill('Archived-calendar-password-2026');
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    // Ensure the existing appointment is in the dashboard query cache before entering the calendar.
+    await current.getByRole('button', { name: /Записи сегодня/ }).getByText('1', { exact: true }).waitFor();
     await current.getByRole('button', { name: 'Работа с клиентами', exact: true }).click();
     await current.getByRole('button', { name: 'Новая запись', exact: true }).waitFor();
 
