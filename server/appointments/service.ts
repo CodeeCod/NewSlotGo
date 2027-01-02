@@ -97,7 +97,7 @@ export class AppointmentService {
         this.dependencies.syncAudit?.(hookInput)
         current = this.repository.get(context.accountId, current.id) ?? current
         if (operation === 'cancel') cancelAppointmentReminderJobs(this.db, context.accountId, current.id, now)
-        else syncAppointmentReminderJobs(this.db, current, now)
+        else syncAppointmentReminderJobs(this.db, current, now, previous?.version)
         const event = this.repository.saveEvent({
           eventType, accountId: context.accountId, appointmentId: current.id, appointmentVersion: current.version,
           source: context.source, actorRole: context.actor.role, occurredAt: now,
