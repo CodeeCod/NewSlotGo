@@ -24,6 +24,7 @@ import {time} from '../shared/model'
 import {legalDetailsSchema} from '../shared/legal'
 import {normalizePhone} from '../shared/phone'
 import {AppointmentService, getAvailableSlots, createAppointmentEventDispatcher} from './appointments'
+import {dispatchAppointmentNotification} from './appointments/notification-routing'
 import {upsertClient,attachLegacyClients,registerClientCrmRoutes} from './client-crm'
 import {registerClientLoyaltyRoutes,awardCompletedVisit,previewPromoForBooking,redeemPromoForBooking,clientDiscountSnapshot} from './client-loyalty'
 import {registerClientCrmTransferRoutes} from './client-crm-transfer'
@@ -528,33 +529,31 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    const account=event.accountId
    const visit={...snapshot.details,id:snapshot.id} as Visit
    const eventName=event.eventType==='appointment.created'?'created':event.eventType==='appointment.cancelled'?'cancelled':'changed'
-   vk.notifyAppointment(account,visit,eventName)
-   // Telegram's own transaction hook queues client reminders and team notifications.
-   // Preserve the previous cross-channel behavior for Telegram-originated actions.
-   if(event.source==='telegram')return
-   queueMaxAppointment(account,visit,eventName)
-   if(eventName==='created')notifyNewAppointment(account,Number(visit.staff),visit.id,String(visit.day),Number(visit.start))
-   if(eventName==='changed'||eventName==='cancelled')cancelPendingGreenSmsReminders(account,visit.id)
-   const owner=sql.prepare('SELECT company,biz FROM owners WHERE id=?').get(account) as {company:string;biz:number}|undefined
-   const company=owner?.company||'SlotGo'
-   const biz=Number(visit.biz)
-   const items=catalog(account,Number.isSafeInteger(biz)?biz:(owner?.biz??0))
-   const serviceName=items[Number(visit.service)]?.name||'услуга'
-   const employeeName=team(account).find(person=>person.id===Number(visit.staff))?.name||''
-   if(eventName==='created'&&event.source==='public_web')queueClientBookingConfirmation({
+   const clientConfirmation=eventName==='created'&&event.source==='public_web'?{
     account,phone:String(visit.phone||''),email:typeof snapshot.details.email==='string'?snapshot.details.email:null,consent:snapshot.details.emailConsent===true,
     appointmentId:visit.id,appointmentVersion:event.appointmentVersion,clientName:String(visit.name||''),companyName:company,serviceName,day:String(visit.day),time:time(Number(visit.start)),employeeName,
+   }:undefined
+   dispatchAppointmentNotification({
+    source:event.source as import('./appointments/types').AppointmentSource,eventName,account,visit,when,
+    clientConfirmation,
+    greenSms:{
+     eventKey:'appointment-'+visit.id+'-'+event.eventId,phone:String(visit.phone||''),
+     message:company+': '+label+' на '+String(visit.day)+' в '+time(Number(visit.start))+'. Услуга: '+serviceName+'.',
+     templateValues:{
+      client_name:String(visit.name||''),service_name:serviceName,employee_name:employeeName,
+      booking_date:String(visit.day),booking_time:time(Number(visit.start)),company_name:company,branch_name:branchName,
+     },
+    },
+   },{
+    notifyVk:(targetAccount,targetVisit,targetEvent)=>vk.notifyAppointment(targetAccount,targetVisit,targetEvent),
+    queueMax:queueMaxAppointment,
+    notifyPush:(targetAccount,targetVisit)=>notifyNewAppointment(targetAccount,Number(targetVisit.staff),targetVisit.id,String(targetVisit.day),Number(targetVisit.start)),
+    cancelPendingGreenSmsReminders,
+    queueClientBookingConfirmation,
+    cancelClientBookingConfirmation,
+    queueGreenSms,
+    enqueueNotification,
    })
-   if(eventName==='changed'||eventName==='cancelled')cancelClientBookingConfirmation(account,visit.id)
-   const branchName=branches(account).find(branch=>branch.id===Number(visit.branch??0))?.name||''
-   const label=eventName==='created'?'запись создана':eventName==='cancelled'?'запись отменена':'запись изменена'
-   const when=String(visit.day)+' в '+time(Number(visit.start))
-   queueGreenSms(account,eventName,'appointment-'+visit.id+'-'+event.eventId,String(visit.phone||''),
-    company+': '+label+' на '+String(visit.day)+' в '+time(Number(visit.start))+'. Услуга: '+serviceName+'.',{
-     client_name:String(visit.name||''),service_name:serviceName,employee_name:employeeName,
-     booking_date:String(visit.day),booking_time:time(Number(visit.start)),company_name:company,branch_name:branchName,
-    })
-   enqueueNotification(eventName,account,when+' МСК','appointment:'+event.eventId)
   })
   const timer=setInterval(()=>{void dispatcher.drain()},1000)
   timer.unref?.()
