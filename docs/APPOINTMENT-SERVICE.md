@@ -129,6 +129,8 @@ Runtime worker запускается при регистрации owner routes
 
 Для Telegram-originated операций fanout сохраняет прежнюю матрицу и отправляет VK-уведомление; Telegram client/team notifications и reminder jobs ставятся собственными транзакционными hooks. Это исключает повторную отправку Telegram team alert после commit.
 
+При постановке SMS Traffic сохраняет исходный `source_event_key` рядом с namespaced idempotency key. Это позволяет отменять queued reminders конкретной записи при переносе/отмене; уже отправляемые или подтверждённые провайдером сообщения не переписываются. Старые строки мигрируют с пустым `source_event_key` и сохраняются.
+
 Каждый channel outbox отвечает за фактическую отправку и собственные provider retries. Если процесс остановится после постановки одной из канальных задач, повторная обработка appointment fanout защищена channel-level dedupe для VK, MAX, Push, GreenSMS и Email.
 
 Клиентское подтверждение публичной записи теперь тоже ставится в durable Email outbox только при наличии корректного email и явного согласия. Ключ идемпотентности — account/appointment; перед отправкой worker повторно сверяет текущую версию записи, email, согласие, дату и время, поэтому устаревшее подтверждение после переноса/отмены пропускается. Отправка использует тот же provider adapter и CRM interaction log, а ошибки повторяются с backoff.
