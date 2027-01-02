@@ -151,7 +151,7 @@ test('Telegram adapter queues both reminder kinds from the shared scheduler', as
 test('Telegram skips obsolete and expired provider reminders and sends the current version', async () => {
   const { db, service, sent } = setup()
   try {
-    db.exec('ALTER TABLE appointments ADD COLUMN version INTEGER NOT NULL DEFAULT 2')
+    db.prepare('UPDATE appointments SET version=2 WHERE id=41').run()
     const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
     await service.handleUpdate({
       message: { text: '/start ' + new URL(link.url).searchParams.get('start'), chat: { id: 9001 }, from: { id: 9001 } },
