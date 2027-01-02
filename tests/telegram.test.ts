@@ -184,6 +184,9 @@ test('Telegram outbox lease prevents duplicate sends across service instances', 
   db.prepare('DELETE FROM telegram_notification_outbox').run()
   const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
   service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
+  // Reminder rows are independently scheduled by notifyAppointment; exclude
+  // them so both workers compete for the same immediate confirmation row.
+  db.prepare("DELETE FROM telegram_notification_outbox WHERE event LIKE 'reminder_%'").run()
 
   const results = await Promise.all([service.processPending(3_000), second.processPending(3_000)])
   assert.equal(results.filter(result => result === 'sent').length, 1)
@@ -201,6 +204,8 @@ test('Telegram outbox reclaims an expired lease after a worker restart', async (
   db.prepare('DELETE FROM telegram_notification_outbox').run()
   const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
   service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
+  // Only the immediate confirmation is part of this lease recovery scenario.
+  db.prepare("DELETE FROM telegram_notification_outbox WHERE event LIKE 'reminder_%'").run()
   db.prepare('UPDATE telegram_notification_outbox SET processing_until=? WHERE event="created"').run(5_000)
 
   assert.equal(await service.processPending(4_999), 'empty')
