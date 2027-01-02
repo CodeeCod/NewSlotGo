@@ -179,6 +179,8 @@ test('Telegram outbox lease prevents duplicate sends across service instances', 
   const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } } }, 2_000)
+  // Ignore the interactive /start reply; count only outbox deliveries.
+  sent.length = 0
   // Linking may enqueue its own confirmation/reminders. Keep this test scoped
   // to the single row whose cross-instance claim is under test.
   db.prepare('DELETE FROM telegram_notification_outbox').run()
@@ -200,13 +202,19 @@ test('Telegram outbox reclaims an expired lease after a worker restart', async (
   const link = service.issueLink(7, '+7 999 123-45-67', 41, 1_000)!
   const token = new URL(link.url).searchParams.get('start')!
   await service.handleUpdate({ message: { text: '/start ' + token, chat: { id: 9001 }, from: { id: 9001 } } }, 2_000)
+  // Ignore the interactive /start reply; count only outbox deliveries.
+  sent.length = 0
   // Remove link-time notifications so the test observes only the leased row.
   db.prepare('DELETE FROM telegram_notification_outbox').run()
   const appointment = JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as { details: string }).details)
   service.notifyAppointment(7, { ...appointment, id: 41 }, 'created', 3_000)
-  // Only the immediate confirmation is part of this lease recovery scenario.
-  db.prepare("DELETE FROM telegram_notification_outbox WHERE event LIKE 'reminder_%'").run()
-  db.prepare('UPDATE telegram_notification_outbox SET processing_until=? WHERE event="created"').run(5_000)
+  // Keep exactly the immediate confirmation row; the reminder scheduler is
+  // deliberately outside this lease-recovery scenario.
+  db.prepare("DELETE FROM telegram_notification_outbox WHERE event <> 'created'").run()
+  const leasedRow = db.prepare("SELECT id FROM telegram_notification_outbox WHERE event='created'").get() as { id: number }
+  assert.ok(leasedRow, 'immediate confirmation must be queued')
+  db.prepare('UPDATE telegram_notification_outbox SET processing_until=? WHERE id=?').run(5_000, leasedRow.id)
+  assert.equal((db.prepare('SELECT processing_until FROM telegram_notification_outbox WHERE id=?').get(leasedRow.id) as {processing_until:number}).processing_until, 5_000)
 
   assert.equal(await service.processPending(4_999), 'empty')
   assert.equal(await service.processPending(5_001), 'sent')
