@@ -4,6 +4,7 @@ import { appointmentFailure } from './errors'
 import { AppointmentRepository } from './repository'
 import { validateAppointmentContext } from './policies'
 import { getAvailableSlots as calculateAvailableSlots, type AvailabilityRequest } from './availability'
+import { cancelAppointmentReminderJobs, syncAppointmentReminderJobs } from './reminder-scheduler'
 
 type Operation = 'create' | 'update' | 'reschedule' | 'cancel'
 interface ServiceDependencies {
@@ -95,6 +96,8 @@ export class AppointmentService {
         this.dependencies.syncReminders?.(hookInput)
         this.dependencies.syncAudit?.(hookInput)
         current = this.repository.get(context.accountId, current.id) ?? current
+        if (operation === 'cancel') cancelAppointmentReminderJobs(this.db, context.accountId, current.id, now)
+        else syncAppointmentReminderJobs(this.db, current, now)
         const event = this.repository.saveEvent({
           eventType, accountId: context.accountId, appointmentId: current.id, appointmentVersion: current.version,
           source: context.source, actorRole: context.actor.role, occurredAt: now,
