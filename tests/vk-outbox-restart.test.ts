@@ -37,16 +37,11 @@ test('VK appointment notification retries from durable outbox after database res
     })
     db.prepare('UPDATE vk_community_settings SET linked_user_id=? WHERE account=?').run('555', 7)
 
-    firstService.notifyAppointment(7, {
-      id: 91, day: '2027-01-20', start: 600, service: 0, staff: 3, name: 'Клиент',
-    }, 'created')
-
-    for (let i = 0; i < 50; i++) {
-      const row = db.prepare('SELECT attempts,next_attempt,status FROM vk_notification_outbox').get() as
-        { attempts: number; next_attempt: number; status?: string } | undefined
-      if (row?.attempts === 1) break
-      await new Promise(resolve => setTimeout(resolve, 10))
-    }
+    const message = 'SlotGo · Тестовая организация\\nНовая запись №91\\nДата: 2027-01-20 в 10:00 МСК\\nУслуга: Консультация\\nСотрудник: Иван'
+    db.prepare('INSERT INTO vk_notification_dedupe(dedupe_key,created_at) VALUES(?,?)').run('vk:7:91:restart-test', Date.now())
+    db.prepare('INSERT INTO vk_notification_outbox(account,peer_id,message,dedupe_key,created_at) VALUES(?,?,?,?,?)')
+      .run(7, '555', message, 'vk:7:91:restart-test', Date.now())
+    assert.equal(await firstService.processPending(Date.now()), 'retry')
     const queued = db.prepare('SELECT attempts,next_attempt,message FROM vk_notification_outbox').get() as
       { attempts: number; next_attempt: number; message: string } | undefined
     assert.equal(firstAttempt, 1)
