@@ -4,7 +4,7 @@ import type { AppointmentSnapshot } from './types'
 import { getAppointmentReminderSchedule, moscowAppointmentTimestamp } from './reminders'
 
 export type AppointmentReminderChannel = 'telegram' | 'max' | 'sms'
-export type AppointmentReminderJobStatus = 'pending' | 'processing' | 'retry' | 'sent' | 'skipped' | 'failed' | 'cancelled' | 'expired'
+export type AppointmentReminderJobStatus = 'pending' | 'processing' | 'retry' | 'dispatched' | 'skipped' | 'failed' | 'cancelled' | 'expired'
 export interface AppointmentReminderJob {
   id: number
   account_id: number
@@ -140,7 +140,7 @@ export function claimAppointmentReminderJob(
 
 export function finishAppointmentReminderJob(
   db: InstanceType<typeof Database>, job: Pick<AppointmentReminderJob,'id'|'lock_token'>,
-  status: 'sent'|'skipped', now = Date.now(),
+  status: 'dispatched'|'skipped', now = Date.now(),
 ) {
   return db.prepare(`UPDATE appointment_reminder_jobs
     SET status=?,locked_until=0,lock_token='',updated_at=?
