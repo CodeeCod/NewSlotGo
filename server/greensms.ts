@@ -14,6 +14,7 @@ import { registerSmsProvider } from './sms-provider'
 import { recordClientInteraction } from './client-interactions'
 import { getSmsProviderId } from './sms-provider-settings'
 import { queueSmsTraffic } from './smstraffic'
+import { getDueAppointmentReminder, moscowAppointmentTimestamp } from './appointments/reminders'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
 type GreenSmsEvent = 'created' | 'changed' | 'cancelled' | 'reminder24h' | 'reminder2h'
@@ -508,14 +509,10 @@ function enqueueDueGreenSmsReminders(now: number) {
     try {
       const details = JSON.parse(row.details) as { phone?: string; day?: string; start?: number; name?: string; service?: number; staff?: number }
       if (!details.phone || !details.day || !Number.isFinite(details.start)) continue
-      // SlotGo appointment times are stored in the organization's Moscow (UTC+3) time zone.
-      const target = Date.parse(details.day + 'T00:00:00+03:00') + Number(details.start) * 60_000
-      const remaining = target - now
-      if (remaining <= 0) continue
-      let eventType: 'reminder24h' | 'reminder2h' | null = null
-      if (remaining <= 24 * 60 * 60_000 && remaining > 3 * 60 * 60_000) eventType = 'reminder24h'
-      else if (remaining <= 2 * 60 * 60_000 && remaining > 15 * 60_000) eventType = 'reminder2h'
-      if (!eventType) continue
+      const target = moscowAppointmentTimestamp(details.day, Number(details.start))
+      const reminder = getDueAppointmentReminder(target, now)
+      if (!reminder) continue
+      const eventType = reminder.event
       let company = companies.get(row.account)
       if (!company) {
         company = (sql.prepare('SELECT company FROM owners WHERE id=?').get(row.account) as { company: string } | undefined)?.company || 'SlotGo'
