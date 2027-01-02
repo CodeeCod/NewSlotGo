@@ -13,7 +13,7 @@ import { getGreenSmsCallCostSummary, registerGreenSmsCallRoutes } from './greens
 import { registerSmsProvider } from './sms-provider'
 import { recordClientInteraction } from './client-interactions'
 import { getSmsProviderId } from './sms-provider-settings'
-import { queueSmsTraffic } from './smstraffic'
+import { queueSmsTraffic, cancelSmsTrafficAppointmentReminders } from './smstraffic'
 import { getDueAppointmentReminder, moscowAppointmentTimestamp } from './appointments/reminders'
 
 type AccountMode = 'platform' | 'organization' | 'disabled'
@@ -363,7 +363,7 @@ export function cancelPendingGreenSmsReminders(account: number, appointmentId: n
   const result = sql.prepare(
     "UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE account=? AND event_type IN ('reminder24h','reminder2h') AND event_key LIKE ? AND status='queued'",
   ).run('Напоминание отменено: запись перенесена или отменена.', now, account, 'appointment-' + appointmentId + '-%')
-  return result.changes
+  return result.changes + cancelSmsTrafficAppointmentReminders(account, appointmentId, now)
 }
 
 export function queueGreenSms(
