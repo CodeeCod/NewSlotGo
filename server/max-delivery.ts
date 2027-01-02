@@ -359,8 +359,8 @@ export function registerMaxDeliveryRoutes(app:Express) {
     void service.drain()
     res.status(200).json({success:true})
   })
-  const worker=setInterval(()=>{service.scheduleReminders();void service.drain()},30000);worker.unref?.()
-  service.scheduleReminders()
+  const worker=setInterval(()=>{void service.drain()},5000);worker.unref?.()
+  void service.drain()
 }
 export function registerMaxLinkRoute(app:Express) {
   app.post('/api/private/max/link',(req,res)=>{
