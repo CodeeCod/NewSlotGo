@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { AppointmentService, getAvailableSlots, AppointmentRepository, createAppointmentEventDispatcher } from '../server/appointments'
 
 function setup(dependencies: ConstructorParameters<typeof AppointmentService>[1] = {}) {
@@ -259,31 +262,41 @@ test('service validation uses the same availability policy and reports typed err
 })
 
 
-test('appointment fanout recovers an expired processing lease after worker restart', async () => {
-  const db = new Database(':memory:')
-  db.exec('CREATE TABLE appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,details TEXT NOT NULL)')
-  const repository = new AppointmentRepository(db)
-  const event = repository.saveEvent({
-    eventType: 'appointment.updated', accountId: 7, appointmentId: 91, appointmentVersion: 4,
-    source: 'owner', actorRole: 'owner', occurredAt: 4000,
-  })
-  repository.enqueue(event.eventId, 'slotgo_fanout', 'account:7', event, 4000)
-  db.prepare("UPDATE appointment_delivery_outbox SET status='processing',locked_until=? WHERE event_id=?")
-    .run(4100, event.eventId)
+test('appointment fanout recovers an expired processing lease after a real database restart', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'slotgo-appointment-restart-'))
+  const path = join(directory, 'appointments.sqlite')
+  let db = new Database(path)
+  try {
+    db.exec('CREATE TABLE appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,details TEXT NOT NULL)')
+    const repository = new AppointmentRepository(db)
+    const event = repository.saveEvent({
+      eventType: 'appointment.updated', accountId: 7, appointmentId: 91, appointmentVersion: 4,
+      source: 'owner', actorRole: 'owner', occurredAt: 4000,
+    })
+    repository.enqueue(event.eventId, 'slotgo_fanout', 'account:7', event, 4000)
+    db.prepare("UPDATE appointment_delivery_outbox SET status='processing',locked_until=? WHERE event_id=?")
+      .run(4100, event.eventId)
+    db.close()
 
-  // A new dispatcher instance represents the process that starts after a crash.
-  let delivered = 0
-  const restartedWorker = createAppointmentEventDispatcher(db, async job => {
-    delivered++
-    assert.equal(job.event_id, event.eventId)
-    assert.equal(job.channel, 'slotgo_fanout')
-  }, { now: () => 4101, leaseMs: 100 })
+    // Reopen the file-backed database, as a new process would after a crash.
+    db = new Database(path)
+    new AppointmentRepository(db)
+    let delivered = 0
+    const restartedWorker = createAppointmentEventDispatcher(db, async job => {
+      delivered++
+      assert.equal(job.event_id, event.eventId)
+      assert.equal(job.channel, 'slotgo_fanout')
+      assert.equal(JSON.parse(job.payload).eventId, event.eventId)
+    }, { now: () => 4101, leaseMs: 100 })
 
-  assert.equal(await restartedWorker.processOne(), 'sent')
-  assert.equal(delivered, 1)
-  const row = db.prepare('SELECT status,locked_until FROM appointment_delivery_outbox WHERE event_id=?')
-    .get(event.eventId) as { status: string; locked_until: number | null }
-  assert.equal(row.status, 'sent')
-  assert.equal(row.locked_until, null)
-  db.close()
+    assert.equal(await restartedWorker.processOne(), 'sent')
+    assert.equal(delivered, 1)
+    const row = db.prepare('SELECT status,locked_until FROM appointment_delivery_outbox WHERE event_id=?')
+      .get(event.eventId) as { status: string; locked_until: number | null }
+    assert.equal(row.status, 'sent')
+    assert.equal(row.locked_until, null)
+  } finally {
+    if (db.open) db.close()
+    await rm(directory, { recursive: true, force: true })
+  }
 })
