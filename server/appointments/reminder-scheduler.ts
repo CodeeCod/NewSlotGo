@@ -57,9 +57,11 @@ export function syncAppointmentReminderJobs(
   db: InstanceType<typeof Database>,
   snapshot: AppointmentSnapshot,
   now = Date.now(),
+  previousVersion?: number,
 ) {
   ensureAppointmentReminderScheduler(db)
   const { accountId, id, version, details } = snapshot
+  if (previousVersion !== undefined && previousVersion !== version) cancelProviderReminderOutboxes(db, accountId, id, now)
   db.prepare(`UPDATE appointment_reminder_jobs
     SET status='cancelled',locked_until=0,lock_token='',updated_at=?
     WHERE account_id=? AND appointment_id=? AND status IN ('pending','retry','processing')
@@ -107,10 +109,39 @@ export function cancelAppointmentReminderJobs(
   db: InstanceType<typeof Database>, accountId: number, appointmentId: number, now = Date.now(),
 ) {
   ensureAppointmentReminderScheduler(db)
+  cancelProviderReminderOutboxes(db, accountId, appointmentId, now)
   return db.prepare(`UPDATE appointment_reminder_jobs
     SET status='cancelled',locked_until=0,lock_token='',updated_at=?
     WHERE account_id=? AND appointment_id=? AND status IN ('pending','retry','processing')`)
     .run(now,accountId,appointmentId).changes
+}
+
+/** Cancel provider jobs that have not crossed the provider's send boundary. */
+function cancelProviderReminderOutboxes(db: InstanceType<typeof Database>, accountId: number, appointmentId: number, now: number) {
+  const tables = new Set((db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{name:string}>).map(row=>row.name))
+  if (tables.has('telegram_notification_outbox')) {
+    db.prepare("DELETE FROM telegram_notification_outbox WHERE account=? AND appointment_id=? AND event IN ('reminder_24h','reminder_2h')")
+      .run(accountId,appointmentId)
+  }
+  if (tables.has('max_notification_outbox')) {
+    db.prepare("UPDATE max_notification_outbox SET status='cancelled',locked_at=0,last_error=?,next_attempt=? WHERE account=? AND event IN ('reminder_24h','reminder_2h') AND dedupe_key LIKE ? AND status IN ('pending','retry')")
+      .run('Напоминание отменено: запись перенесена или отменена.',now,accountId,'reminder:'+accountId+':'+appointmentId+':%')
+  }
+  if (tables.has('greensms_outbox')) {
+    db.prepare("UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE account=? AND event_type IN ('reminder24h','reminder2h') AND event_key LIKE ? AND status='queued'")
+      .run('Напоминание отменено: запись перенесена или отменена.',now,accountId,'appointment-'+appointmentId+'-%')
+  }
+  if (tables.has('smstraffic_outbox')) {
+    db.prepare("UPDATE smstraffic_outbox SET status='cancelled',error=?,updated_at=? WHERE account=? AND event_type IN ('reminder24h','reminder2h') AND source_event_key LIKE ? AND status='queued'")
+      .run('Напоминание отменено: запись перенесена или отменена.',now,accountId,'appointment-'+appointmentId+'-%')
+  }
+}
+
+export function ownsAppointmentReminderLease(
+  db: InstanceType<typeof Database>, job: Pick<AppointmentReminderJob,'id'|'lock_token'>, now = Date.now(),
+) {
+  return !!db.prepare("SELECT 1 FROM appointment_reminder_jobs WHERE id=? AND status='processing' AND lock_token=? AND locked_until>? AND latest_at>?")
+    .get(job.id,job.lock_token,now,now)
 }
 
 /** Atomic lease claim; expired leases are reclaimed by another worker after a crash. */
