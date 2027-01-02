@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
+import { AppointmentService } from '../server/appointments/service'
 import {
   cancelAppointmentReminderJobs, claimAppointmentReminderJob, ensureAppointmentReminderScheduler,
   finishAppointmentReminderJob, retryAppointmentReminderJob, syncAppointmentReminderJobs,
@@ -68,5 +69,35 @@ test('scheduler retries with backoff and expires jobs after their reminder windo
     const latestAt = db.prepare('SELECT latest_at FROM appointment_reminder_jobs WHERE id=?').get(second.id) as {latest_at:number}
     assert.equal(claimAppointmentReminderJob(db, 'sms', latestAt.latest_at), undefined)
     assert.equal((db.prepare("SELECT status FROM appointment_reminder_jobs WHERE id=?").get(second.id) as any).status, 'expired')
+  } finally { db.close() }
+})
+
+test('AppointmentService creates, replaces and cancels reminder jobs in the appointment transaction', () => {
+  const db = new Database(':memory:')
+  try {
+    db.exec('CREATE TABLE appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,details TEXT NOT NULL)')
+    const service = new AppointmentService(db)
+    const context = {
+      accountId: 7, source: 'owner' as const, actor: { role: 'owner' as const },
+      requestId: 'reminder-create', idempotencyKey: 'reminder-create',
+    }
+    const created = service.createAppointment(context, { day: '2027-01-05', start: 600, phone: '79990000000' })
+    assert.equal(created.ok, true)
+    if (!created.ok) return
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM appointment_reminder_jobs WHERE status='pending'").get() as any).n, 6)
+
+    const moved = service.rescheduleAppointment({
+      ...context, requestId: 'reminder-move', idempotencyKey: 'reminder-move', expectedVersion: created.data.version,
+    }, created.data.id, { day: '2027-01-06', start: 660 })
+    assert.equal(moved.ok, true)
+    if (!moved.ok) return
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM appointment_reminder_jobs WHERE appointment_version=1 AND status='cancelled'").get() as any).n, 6)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM appointment_reminder_jobs WHERE appointment_version=2 AND status='pending'").get() as any).n, 6)
+
+    const cancelled = service.cancelAppointment({
+      ...context, requestId: 'reminder-cancel', idempotencyKey: 'reminder-cancel', expectedVersion: moved.data.version,
+    }, moved.data.id)
+    assert.equal(cancelled.ok, true)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM appointment_reminder_jobs WHERE status='cancelled'").get() as any).n, 12)
   } finally { db.close() }
 })
