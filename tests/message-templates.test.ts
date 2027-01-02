@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { renderMessageTemplate, DEFAULT_MESSAGE_TEMPLATES, resolveOrganizationTemplateMode } from '../server/message-templates'
 
 test('message templates substitute supported values and preserve ordinary text', () => {
@@ -34,4 +35,13 @@ test('organization template mode defaults to system but preserves legacy custom 
   assert.equal(resolveOrganizationTemplateMode('system',true), 'system')
   assert.equal(resolveOrganizationTemplateMode('organization'), 'organization')
   assert.equal(resolveOrganizationTemplateMode('invalid'), 'system')
+})
+
+test('owner message templates hide obsolete MAX connection settings', () => {
+  const source = readFileSync(new URL('../client/src/MessageTemplates.tsx', import.meta.url), 'utf8')
+  assert.match(source, /function isVisibleOwnerMessageTemplate/)
+  assert.match(source, /String\(row\.channel\)\.trim\(\)\.toLowerCase\(\)!=='max'/)
+  assert.match(source, /legacyName!=='уведомления через max'/)
+  assert.match(source, /\.filter\(isVisibleOwnerMessageTemplate\)/)
+  assert.match(source, /channels = \[\['sms','SMS'\],\['email','Email'\],\['telegram','Telegram'\],\['viber','Viber'\],\['whatsapp','WhatsApp'\]\]/)
 })
