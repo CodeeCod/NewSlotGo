@@ -460,8 +460,9 @@ test('hybrid GreenSMS routing isolates account credentials, enforces SMS entitle
       phone: '79990000105', day: catchUpGap.day, start: catchUpGap.start,
     }))
     db.prepare("UPDATE greensms_outbox SET status='failed' WHERE status='queued'").run()
-    // The worker polls accepted messages before sending queued reminders. Drain those
-    // due polls first; the reminder catch-up assertion should test the send path itself.
+    assert.equal(green.queueGreenSmsReminder(8, { id: 101, details: { phone: '79990000101', day: reminder24.day, start: reminder24.start } }, 'reminder24h'), true)
+    assert.equal(green.queueGreenSmsReminder(8, { id: 102, details: { phone: '79990000102', day: reminder2.day, start: reminder2.start } }, 'reminder2h'), true)
+    // The shared scheduler decides when these adapters are invoked; the provider worker only drains its own outbox.
     let reminderQueueResult = await green.processGreenSmsQueue(scanNow)
     while (reminderQueueResult === 'polled') {
       reminderQueueResult = await green.processGreenSmsQueue(scanNow)
