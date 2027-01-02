@@ -10,7 +10,7 @@ const HOUR = 60 * 60_000
 
 /** SlotGo appointment wall-clock values are currently stored in Europe/Moscow (UTC+3). */
 export function moscowAppointmentTimestamp(day: string, startMinutes: number): number {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(day) || !Number.isInteger(startMinutes) || startMinutes < 0 || startMinutes > 1439) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isInteger(startMinutes) || startMinutes < 0 || startMinutes > 1439) {
     throw new TypeError('Invalid appointment date or start time')
   }
   const [year, month, date] = day.split('-').map(Number)
