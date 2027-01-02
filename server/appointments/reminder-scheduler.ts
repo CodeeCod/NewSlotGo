@@ -128,7 +128,7 @@ function cancelProviderReminderOutboxes(db: InstanceType<typeof Database>, accou
       .run('Напоминание отменено: запись перенесена или отменена.',now,accountId,'reminder:'+accountId+':'+appointmentId+':%')
   }
   if (tables.has('greensms_outbox')) {
-    db.prepare("UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE account=? AND event_type IN ('reminder24h','reminder2h') AND event_key LIKE ? AND status='queued'")
+    db.prepare("UPDATE greensms_outbox SET status='cancelled',error=?,updated_at=? WHERE account=? AND event_type IN ('reminder24h','reminder2h') AND event_key LIKE ? AND status IN ('queued','budget_blocked')")
       .run('Напоминание отменено: запись перенесена или отменена.',now,accountId,'appointment-'+appointmentId+'-%')
   }
   if (tables.has('smstraffic_outbox')) {
