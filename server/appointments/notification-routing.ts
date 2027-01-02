@@ -6,6 +6,7 @@ export interface AppointmentNotificationRoutingInput<TVisit, TClientConfirmation
   source: AppointmentSource
   eventName: AppointmentNotificationName
   account: number
+  eventId: string
   visit: TVisit
   when: string
   clientConfirmation?: TClientConfirmation
@@ -65,5 +66,5 @@ export function dispatchAppointmentNotification<TVisit extends { id: number }, T
     input.account, input.eventName, input.greenSms.eventKey, input.greenSms.phone,
     input.greenSms.message, input.greenSms.templateValues,
   )
-  adapters.enqueueNotification(input.eventName, input.account, input.when + ' МСК', 'appointment:' + input.greenSms.eventKey)
+  adapters.enqueueNotification(input.eventName, input.account, input.when + ' МСК', 'appointment:' + input.eventId)
 }
