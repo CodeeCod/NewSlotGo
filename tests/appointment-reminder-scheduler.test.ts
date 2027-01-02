@@ -54,12 +54,12 @@ test('rescheduling cancels provider outbox reminders atomically but preserves in
       CREATE TABLE greensms_outbox(account INTEGER,event_type TEXT,event_key TEXT,status TEXT,error TEXT,updated_at INTEGER);
       CREATE TABLE smstraffic_outbox(account INTEGER,event_type TEXT,source_event_key TEXT,status TEXT,error TEXT,updated_at INTEGER);
     `)
-    db.prepare('INSERT INTO telegram_notification_outbox VALUES(7,41,"reminder_24h")').run()
-    db.prepare('INSERT INTO max_notification_outbox VALUES(7,"reminder_24h","reminder:7:41:reminder_24h:123:client","pending",1,"",0)').run()
-    db.prepare('INSERT INTO max_notification_outbox VALUES(7,"reminder_2h","reminder:7:41:reminder_2h:456:client","sending",2,"",0)').run()
-    db.prepare('INSERT INTO greensms_outbox VALUES(7,"reminder24h","appointment-41-reminder24h","queued","",0)').run()
-    db.prepare('INSERT INTO greensms_outbox VALUES(7,"reminder2h","appointment-41-reminder2h","budget_blocked","",0)').run()
-    db.prepare('INSERT INTO smstraffic_outbox VALUES(7,"reminder2h","appointment-41-reminder2h","queued","",0)').run()
+    db.prepare('INSERT INTO telegram_notification_outbox VALUES(?,?,?)').run(7,41,'reminder_24h')
+    db.prepare('INSERT INTO max_notification_outbox VALUES(?,?,?,?,?,?,?)').run(7,'reminder_24h','reminder:7:41:reminder_24h:123:client','pending',1,'',0)
+    db.prepare('INSERT INTO max_notification_outbox VALUES(?,?,?,?,?,?,?)').run(7,'reminder_2h','reminder:7:41:reminder_2h:456:client','sending',2,'',0)
+    db.prepare('INSERT INTO greensms_outbox VALUES(?,?,?,?,?,?)').run(7,'reminder24h','appointment-41-reminder24h','queued','',0)
+    db.prepare('INSERT INTO greensms_outbox VALUES(?,?,?,?,?,?)').run(7,'reminder2h','appointment-41-reminder2h','budget_blocked','',0)
+    db.prepare('INSERT INTO smstraffic_outbox VALUES(?,?,?,?,?,?)').run(7,'reminder2h','appointment-41-reminder2h','queued','',0)
 
     syncAppointmentReminderJobs(db, snapshot, Date.UTC(2027,0,1))
     const changed = { ...snapshot, version: 2, details: { ...snapshot.details, start: 660 } }
