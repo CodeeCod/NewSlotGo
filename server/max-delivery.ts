@@ -307,36 +307,7 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     return count
   }
 
-  function scheduleReminders() {
-    if(!moduleEnabled())return
-    const now=Date.now()
-    const rows=db.prepare('SELECT id,account,details FROM appointments').all() as Array<{id:number;account:number;details:string}>
-    for(const row of rows) {
-      let visit:any;try{visit=JSON.parse(row.details)}catch{continue}
-      if(!visit?.day||!Number.isFinite(visit.start)||!visit.phone)continue
-      const parts=String(visit.day).split('-').map(Number)
-      if(parts.length!==3||parts.some(n=>!Number.isFinite(n)))continue
-      const target=Date.UTC(parts[0],parts[1]-1,parts[2],Math.floor(visit.start/60)-3,visit.start%60)
-      const delta=target-now
-      for(const [type,lead] of [['reminder_24h',24*60*60_000],['reminder_2h',2*60*60_000]] as const) {
-        if(delta>lead||delta<=0)continue
-        const claimed=db.prepare('INSERT OR IGNORE INTO max_reminder_dispatch(account,appointment_id,reminder_type,target_at,created_at) VALUES(?,?,?,?,?)')
-          .run(row.account,row.id,type,target,now).changes
-        if(!claimed)continue
-        const recipients=[{role:'client',ref:digest(normalizePhone(String(visit.phone))||String(visit.phone))},{role:'staff',ref:String(visit.staff)},{role:'owner',ref:'owner'}]
-        const settings=db.prepare('SELECT role,enabled FROM max_notification_settings WHERE account=?').all(row.account) as any[]
-        const disabled=new Set(settings.filter(s=>!s.enabled).map(s=>s.role))
-        const dateText=String(visit.day)+' в '+String(Math.floor(visit.start/60)).padStart(2,'0')+':'+String(visit.start%60).padStart(2,'0')
-        const text='Напоминание SlotGo: ваша запись '+dateText+'.'
-        for(const recipient of recipients) {
-          if(disabled.has(recipient.role))continue
-          const link=db.prepare('SELECT bot_id,user_id FROM max_user_links WHERE account=? AND role=? AND ref=? ORDER BY updated_at DESC LIMIT 1').get(row.account,recipient.role,recipient.ref) as any
-          if(link)enqueue(link.bot_id,row.account,type,link.user_id,text,'reminder:'+row.account+':'+row.id+':'+type+':'+target+':'+recipient.role)
-        }
-      }
-    }
-  }
-  return { subscribe, unsubscribe, webhookInfo, checkSubscription, receive, drain, issueLink, queueAppointment, queueReminder, scheduleReminders }
+  return { subscribe, unsubscribe, webhookInfo, checkSubscription, receive, drain, issueLink, queueAppointment, queueReminder }
 }
 let delivery: ReturnType<typeof createMaxDelivery> | null = null
 function getDelivery() { return delivery || (delivery = createMaxDelivery()) }
