@@ -1025,5 +1025,6 @@
 - MAX appointment dedupe key теперь учитывает услугу, отображаемую в сообщении: replay прежнего события подавляется, а изменение услуги при неизменных дате/времени создаёт отдельное уведомление.
 - Тест восстановления appointment fanout теперь закрывает file-backed SQLite database и открывает её заново перед запуском нового worker, проверяя recovery просроченного `processing` job после фактического reopen/restart.
 - Добавлены file-backed restart/retry тесты provider outbox VK, MAX и Push; для Push выделен инъецируемый `createPushOutboxDispatcher`.
+- Выделен `dispatchAppointmentNotification`: source/event routing отделён от provider adapters; добавлена табличная матрица create/change/cancel для всех семи источников записи, включая отдельный Telegram path и public web email confirmation.
 - Добавлены отдельные Node.js process restart-тесты GreenSMS (повторная обработка queued job) и SMS Traffic (перевод зависшего sending job в unknown без слепого повтора). Email outbox уже покрыта durable retry/restart тестами.
 - Документация синхронизирована с покрытием restart/retry по каналам. Оставшееся ограничение: exactly-once внешняя отправка не гарантируется при аварии после принятия запроса провайдером; CI использует mock API и не подтверждает реальную доставку.
