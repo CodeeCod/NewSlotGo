@@ -57,7 +57,7 @@ async function addVisit(token:string,staff:number){
  const day=date.toISOString().slice(0,10)
  const response=await api('private/visits',{id:0,biz:0,staff,service:0,start:600,day,name:'Клиент до изменения',phone:'+79991234567',cancel:false},token)
  assert.equal(response.status,200)
- return await json(response) as {id:number,day:string,staff:number}
+ return await json(response) as {id:number,day:string,staff:number,version:number}
 }
 after(async()=>{
  await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()))
@@ -89,7 +89,7 @@ test('superadmin impersonates an owner only, performs full workspace actions, an
 
  const staff=await addTeamMember(impersonation.token)
  const visit=await addVisit(impersonation.token,staff)
- const updated=await api('private/visits',{id:visit.id,biz:0,staff,service:0,start:630,day:visit.day,name:'Клиент после изменения',phone:'+79991234567',cancel:false},impersonation.token)
+ const updated=await api('private/visits',{id:visit.id,version:visit.version,biz:0,staff,service:0,start:630,day:visit.day,name:'Клиент после изменения',phone:'+79991234567',cancel:false},impersonation.token)
  assert.equal(updated.status,200)
  assert.equal((await json(updated)).name,'Клиент после изменения')
 

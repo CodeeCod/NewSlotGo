@@ -130,7 +130,7 @@ test('client profiles and append-only booking history are isolated by organizati
  assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'no_show',version:2},first.token)).status,200)
  assert.equal((await api('/api/private/visits/'+noShow.id+'/status','PUT',{status:'arrived',version:1},first.token)).status,409)
 
- const cancelled=await api('/api/private/visits','POST',{id:ownerAppointment.id,biz:0,staff:staffA,service:0,start:690,day,name:'Клиент CRM',phone,cancel:true},first.token)
+ const cancelled=await api('/api/private/visits','POST',{id:ownerAppointment.id,version:2,biz:0,staff:staffA,service:0,start:690,day,name:'Клиент CRM',phone,cancel:true},first.token)
  assert.equal(cancelled.status,200)
  const finalDetail=await api('/api/private/clients/'+clients[0].id,'GET',undefined,first.token)
  const finalHistory=await finalDetail.json() as {events:Array<{type:string}>}
