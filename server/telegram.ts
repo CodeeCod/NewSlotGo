@@ -11,6 +11,7 @@ import { hasOption, isOptionGloballyEnabled } from './plans'
 import { getMessageTemplate } from './message-templates'
 import { recordClientInteraction } from './client-interactions'
 import { AppointmentService, getAvailableSlots } from './appointments'
+import { getAppointmentReminderSchedule, moscowAppointmentTimestamp } from './appointments/reminders'
 
 type TelegramConfig = { token?: string; username?: string; webhookSecret?: string; publicUrl?: string; enabled?: boolean }
 type TelegramUpdate = {
@@ -61,11 +62,7 @@ const dateLabel = (day: string) =>
   new Date(day + 'T00:00:00.000Z').toLocaleDateString('ru-RU', {
     day: 'numeric', month: 'long', weekday: 'long', timeZone: 'UTC',
   })
-const startTimestamp = (appointment: Appointment) => {
-  const [year, month, day] = appointment.day.split('-').map(Number)
-  // SlotGo currently stores appointment wall-clock time in Moscow (UTC+3).
-  return Date.UTC(year, month - 1, day, Math.floor(appointment.start / 60) - 3, appointment.start % 60)
-}
+const startTimestamp = (appointment: Appointment) => moscowAppointmentTimestamp(appointment.day, appointment.start)
 
 export function createTelegramClientService(
   db: InstanceType<typeof Database>,
@@ -510,10 +507,10 @@ export function createTelegramClientService(
     const preferences = readSettings(account)
     if (!preferences.enabled || !linkedClient(account, appointment.phone)) return
     const begins = startTimestamp(appointment)
-    for (const [event, offset] of [['reminder_24h', 24 * 60 * 60_000], ['reminder_2h', 2 * 60 * 60_000]] as const) {
+    for (const item of getAppointmentReminderSchedule(begins)) {
+      const event = item.event === 'reminder24h' ? 'reminder_24h' : 'reminder_2h'
       if (event === 'reminder_24h' && !preferences.reminders24h || event === 'reminder_2h' && !preferences.reminders2h) continue
-      const dueAt = begins - offset
-      if (dueAt > now) enqueue(event, account, appointment, dueAt, appointment.id + ':' + event + ':' + begins, now)
+      if (item.dueAt > now) enqueue(event, account, appointment, item.dueAt, appointment.id + ':' + event + ':' + begins, now)
     }
   }
 
