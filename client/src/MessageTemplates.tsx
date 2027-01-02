@@ -12,6 +12,13 @@ const channels = [['sms','SMS'],['email','Email'],['telegram','Telegram'],['vibe
 const variables = ['client_name','service_name','employee_name','booking_date','booking_time','branch_name','branch_address','company_name','booking_link','verification_link','recovery_link','invite_code','site_name','message']
 const empty:Template = {event:'booking_created',channel:'sms',language:'ru',name:'Подтверждение записи',subject:'',body:'Здравствуйте, {{client_name}}! Ваша запись в {{company_name}} подтверждена на {{booking_date}} в {{booking_time}}.',enabled:true}
 
+// MAX connection settings belong to «Каналы связи», not to message templates.
+// Hide obsolete legacy entries without deleting their stored history.
+export function isVisibleOwnerMessageTemplate(row:Pick<Template,'name'|'channel'>){
+ const legacyName=row.name.trim().toLocaleLowerCase('ru-RU')
+ return String(row.channel).trim().toLowerCase()!=='max' && legacyName!=='уведомления через max'
+}
+
 export function MessageTemplatesAdmin({token}:{token:string}) {
  const [rows,setRows]=useState<Template[]>([]),[form,setForm]=useState<Template>(empty),[editing,setEditing]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[historyFor,setHistoryFor]=useState(0),[historyRows,setHistoryRows]=useState<any[]>([])
  const headers={'Content-Type':'application/json','X-Slot':token}
@@ -51,7 +58,7 @@ export function MessageTemplatesOwner({token,greenSmsEnabled=true}:{token:string
  async function loadHistory(id:number){try{const r=await fetch(API_BASE+'/api/private/message-templates/'+id+'/history',{headers});const d=await r.json();if(!r.ok)throw new Error(d.error||'Не удалось загрузить историю.');setHistoryRows(d.rows||[]);setHistoryFor(id)}catch(e:any){setNotice(e.message)}}
  async function remove(id:number){setBusy(true);try{const r=await fetch(API_BASE+'/api/private/message-templates/'+id+'/delete',{method:'POST',headers,body:'{}'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Не удалось удалить шаблон.');await load();setNotice('Шаблон удалён.')}catch(e:any){setNotice(e.message)}finally{setBusy(false)}}
  const visibleChannels=greenSmsEnabled?channels:channels.filter(([key])=>!['sms','viber','whatsapp'].includes(String(key)))
- const visibleRows=greenSmsEnabled?activeRows:activeRows.filter(row=>!['sms','viber','whatsapp'].includes(row.channel))
+ const visibleRows=(greenSmsEnabled?activeRows:activeRows.filter(row=>!['sms','viber','whatsapp'].includes(row.channel))).filter(isVisibleOwnerMessageTemplate)
  return <article className="settingsCard"><div className="settingsHeading"><div><h2>Шаблоны сообщений</h2><p>Выберите системные тексты SlotGo или собственный набор организации. Собственный набор создаётся из готовых шаблонов для всех основных событий и каналов, после чего его можно редактировать независимо от системного.</p><p>{greenSmsEnabled?'Произвольный SMS-текст в GreenSMS зависит от тарифа; WhatsApp отправляется только через одобренные шаблоны провайдера.':'Каналы SMS, Viber и WhatsApp временно скрыты: модуль GreenSMS отключён суперадминистратором.'}</p></div></div>
  <div className="row" role="group" aria-label="Режим шаблонов"><button type="button" className={mode==='system'?'primary':'border'} disabled={busy||mode==='system'} onClick={()=>chooseMode('system')}>Системные шаблоны</button><button type="button" className={mode==='organization'?'primary':'border'} disabled={busy||mode==='organization'} onClick={()=>chooseMode('organization')}>Собственные шаблоны</button></div>
  {mode==='organization'&&<div className="noticePanel"><b>Ваш набор шаблонов</b><p>В него скопированы готовые тексты SlotGo. Изменения затрагивают только вашу организацию и не меняют системные шаблоны.</p><button type="button" className="border" disabled={busy} onClick={()=>{setForm({...empty,...(!greenSmsEnabled?{channel:'email'}:{})});setEditing(true)}}>Добавить шаблон</button></div>}
