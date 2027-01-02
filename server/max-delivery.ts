@@ -342,7 +342,11 @@ let delivery: ReturnType<typeof createMaxDelivery> | null = null
 function getDelivery() { return delivery || (delivery = createMaxDelivery()) }
 export async function ensureMaxWebhook(scope:Scope,account:number) { return getDelivery().subscribe(scope,account) }
 export async function removeMaxWebhook(scope:Scope,account:number) { return getDelivery().unsubscribe(scope,account) }
-export function queueMaxReminder(account:number,visit:any,kind:'reminder24h'|'reminder2h') {\n  const service=getDelivery()\n  const queued=service.queueReminder(account,visit,kind)>0\n  if(queued)void service.drain()\n  return queued\n}\nexport function queueMaxAppointment(account:number,visit:any,event:'created'|'changed'|'cancelled') {
+export function queueMaxReminder(account:number,visit:any,kind:'reminder24h'|'reminder2h') {
+  const service=getDelivery()
+  return service.queueReminder(account,visit,kind)>0
+}
+export function queueMaxAppointment(account:number,visit:any,event:'created'|'changed'|'cancelled') {
   const service=getDelivery()
   service.queueAppointment(account,visit,event)
   void service.drain()
