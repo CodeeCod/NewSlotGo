@@ -65,7 +65,6 @@ test('VK appointment notification retries from durable outbox after database res
     assert.equal(sent.length, 1)
     assert.match(sent[0].url, /messages\.send/)
     assert.match(new URLSearchParams(sent[0].body).get('message') || '', /Новая запись №91/)
-    assert.match(new URLSearchParams(sent[0].body).get('message') || '', /Новая запись №91/)
     assert.equal((db.prepare('SELECT count(*) AS count FROM vk_notification_outbox').get() as { count: number }).count, 0)
     assert.equal((db.prepare('SELECT count(*) AS count FROM vk_notification_dedupe').get() as { count: number }).count, 1)
   } finally {
