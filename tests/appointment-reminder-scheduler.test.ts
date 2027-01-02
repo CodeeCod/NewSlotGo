@@ -44,8 +44,8 @@ test('appointment version changes cancel stale jobs and create a fresh schedule'
 test('scheduler leases due work once and fences completion from an expired worker', () => {
   const { db, snapshot } = fixture()
   try {
-    const now = Date.UTC(2027,0,1)
-    syncAppointmentReminderJobs(db, snapshot, now)
+    const now = Date.UTC(2027,0,4,8)
+    syncAppointmentReminderJobs(db, snapshot, now - 60_000)
     const first = claimAppointmentReminderJob(db, 'telegram', now + 1)
     assert.ok(first)
     assert.equal(claimAppointmentReminderJob(db, 'telegram', now + 2), undefined)
@@ -59,8 +59,8 @@ test('scheduler leases due work once and fences completion from an expired worke
 test('scheduler retries with backoff and expires jobs after their reminder window', () => {
   const { db, snapshot } = fixture()
   try {
-    const now = Date.UTC(2027,0,1)
-    syncAppointmentReminderJobs(db, snapshot, now)
+    const now = Date.UTC(2027,0,4,8)
+    syncAppointmentReminderJobs(db, snapshot, now - 60_000)
     const first = claimAppointmentReminderJob(db, 'max', now + 1)!
     assert.equal(retryAppointmentReminderJob(db, first, new Error('temporary provider error'), now + 2), true)
     assert.equal(claimAppointmentReminderJob(db, 'max', now + 3), undefined)
