@@ -27,7 +27,7 @@ sql.exec(`
     recipient TEXT NOT NULL, provider_message_id TEXT, tracking_data TEXT NOT NULL,
     status TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
     message TEXT NOT NULL DEFAULT '', sender TEXT NOT NULL DEFAULT '', secret_snapshot TEXT NOT NULL DEFAULT '',
-    event_type TEXT NOT NULL DEFAULT 'test', event_key TEXT NOT NULL DEFAULT '', account_login TEXT NOT NULL DEFAULT '',
+    event_type TEXT NOT NULL DEFAULT 'test', event_key TEXT NOT NULL DEFAULT '', source_event_key TEXT NOT NULL DEFAULT '', account_login TEXT NOT NULL DEFAULT '',
     attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0
   );
   CREATE INDEX IF NOT EXISTS smstraffic_outbox_status_idx ON smstraffic_outbox(status,next_attempt,created_at);
@@ -36,6 +36,7 @@ sql.exec(`
 const smstrafficOutboxColumns = new Set((sql.pragma('table_info(smstraffic_outbox)') as { name: string }[]).map(column => column.name))
 if (!smstrafficOutboxColumns.has('delivered_at')) sql.exec('ALTER TABLE smstraffic_outbox ADD COLUMN delivered_at INTEGER')
 if (!smstrafficOutboxColumns.has('request_hash')) sql.exec("ALTER TABLE smstraffic_outbox ADD COLUMN request_hash TEXT NOT NULL DEFAULT ''")
+if (!smstrafficOutboxColumns.has('source_event_key')) sql.exec("ALTER TABLE smstraffic_outbox ADD COLUMN source_event_key TEXT NOT NULL DEFAULT ''")
 if (!smstrafficOutboxColumns.has('poll_lease_token')) sql.exec('ALTER TABLE smstraffic_outbox ADD COLUMN poll_lease_token TEXT')
 if (!smstrafficOutboxColumns.has('poll_lease_until')) sql.exec('ALTER TABLE smstraffic_outbox ADD COLUMN poll_lease_until INTEGER NOT NULL DEFAULT 0')
 
@@ -72,6 +73,12 @@ export function isSmsTrafficAvailable(account: number) {
   return own.mode === 'organization' ? resolveAccount(account).available : own.mode === 'platform' && hasOption(account, 'smstraffic') && resolveAccount(account).available
 }
 
+export function cancelSmsTrafficAppointmentReminders(account: number, appointmentId: number, now = Date.now()) {
+  if (!Number.isSafeInteger(account) || account <= 0 || !Number.isSafeInteger(appointmentId) || appointmentId <= 0) return 0
+  return sql.prepare("UPDATE smstraffic_outbox SET status='cancelled',error=?,updated_at=? WHERE account=? AND event_type IN ('reminder24h','reminder2h') AND source_event_key LIKE ? AND status='queued'")
+    .run('Напоминание отменено: запись перенесена или отменена.',now,account,'appointment-'+appointmentId+'-%').changes
+}
+
 export function queueSmsTraffic(account: number, eventType: string, eventKey: string, recipient: string, message: string) {
   try {
     const resolved = resolveAccount(account)
@@ -93,9 +100,9 @@ export function queueSmsTraffic(account: number, eventType: string, eventKey: st
     const login = resolved.apiKey.split('/')[0]
     const result = sql.prepare(`INSERT OR IGNORE INTO smstraffic_outbox(
       account,account_scope,recipient,tracking_data,status,error,created_at,updated_at,
-      message,sender,secret_snapshot,event_type,event_key,account_login,attempts,next_attempt,request_hash
-    ) VALUES(?,?,?,?,'queued',NULL,?,?,?,?,?,?,?,?,0,?,?)`)
-      .run(account,resolved.scope,phone,randomUUID(),now,now,message.slice(0,4000),resolved.sender,encryptPlatformSecret(resolved.apiKey),eventType,namespacedEventKey,login,now,requestHash)
+      message,sender,secret_snapshot,event_type,event_key,source_event_key,account_login,attempts,next_attempt,request_hash
+    ) VALUES(?,?,?,?,'queued',NULL,?,?,?,?,?,?,?,?,?,0,?,?)`)
+      .run(account,resolved.scope,phone,randomUUID(),now,now,message.slice(0,4000),resolved.sender,encryptPlatformSecret(resolved.apiKey),eventType,namespacedEventKey,eventKey,login,now,requestHash)
     if (result.changes === 1) return true
     const existing = sql.prepare('SELECT request_hash FROM smstraffic_outbox WHERE account=? AND event_key=?').get(account,namespacedEventKey) as { request_hash: string } | undefined
     return Boolean(existing && existing.request_hash && existing.request_hash === requestHash)
