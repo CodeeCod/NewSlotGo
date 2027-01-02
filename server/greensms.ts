@@ -499,6 +499,31 @@ export function processGreenSmsWebhook(input: unknown) {
   return apply()
 }
 
+export function queueGreenSmsReminder(
+  account: number,
+  appointment: { id: number; details: { phone?: string; day?: string; start?: number; name?: string; service?: number; staff?: number } },
+  eventType: 'reminder24h' | 'reminder2h',
+) {
+  const details=appointment.details
+  if(!details.phone||!details.day||!Number.isInteger(details.start))return false
+  const company=(sql.prepare('SELECT company FROM owners WHERE id=?').get(account) as {company:string}|undefined)?.company||'SlotGo'
+  const when=details.day+' в '+String(Math.floor(Number(details.start)/60)).padStart(2,'0')+':'+String(Number(details.start)%60).padStart(2,'0')
+  const message=eventType==='reminder24h'
+    ? company+': напоминаем о вашей записи завтра, '+when+'.'
+    : company+': напоминаем, что через 2 часа у вас запись ('+when+').'
+  let serviceName='услуга',staffName='Специалист'
+  try{
+    const catalog=sql.prepare('SELECT items FROM catalogs WHERE account=?').get(account) as {items:string}|undefined
+    serviceName=JSON.parse(catalog?.items||'[]')[Number(details.service)]?.name||serviceName
+    const member=sql.prepare('SELECT profile FROM members WHERE account=? AND id=?').get(account,Number(details.staff)) as {profile:string}|undefined
+    staffName=JSON.parse(member?.profile||'{}').name||staffName
+  }catch{}
+  return queueGreenSms(account,eventType,'appointment-'+appointment.id+'-'+eventType+'-'+details.day+'-'+details.start,details.phone,message,{
+    client_name:details.name||'',service_name:serviceName,employee_name:staffName,
+    booking_date:details.day,booking_time:when.split(' в ')[1]||'',company_name:company,
+  })
+}
+
 let lastReminderScan = 0
 function enqueueDueGreenSmsReminders(now: number) {
   if (now - lastReminderScan < 60_000) return
