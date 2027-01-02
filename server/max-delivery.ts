@@ -7,6 +7,7 @@ import { publicSite } from './config'
 import { decryptPlatformSecret, encryptPlatformSecret } from './secret-storage'
 import { normalizePhone } from '../shared/phone'
 import { recordClientInteraction } from './client-interactions'
+import { moscowAppointmentTimestamp } from './appointments/reminders'
 
 const API = 'https://platform-api2.max.ru'
 type Scope = 'platform' | 'organization'
