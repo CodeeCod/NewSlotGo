@@ -211,7 +211,7 @@ async function pollSmsTrafficStatuses() {
 }
 
 let smsTrafficWorkerCycleRunning = false
-async function runSmsTrafficWorkerCycle() {
+export async function processSmsTrafficWorkerCycle() {
   if (smsTrafficWorkerCycleRunning) return
   smsTrafficWorkerCycleRunning = true
   try {
@@ -224,7 +224,7 @@ async function runSmsTrafficWorkerCycle() {
 
 function startSmsTrafficWorker() {
   if (process.env.NODE_ENV === 'test') return
-  const timer=setInterval(()=>{ void runSmsTrafficWorkerCycle().catch(()=>{}) },5000)
+  const timer=setInterval(()=>{ void processSmsTrafficWorkerCycle().catch(()=>{}) },5000)
   timer.unref()
 }
 registerSmsProvider({
