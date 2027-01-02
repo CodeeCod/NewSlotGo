@@ -91,9 +91,10 @@ test('superadmin impersonates an owner only, performs full workspace actions, an
  const visit=await addVisit(impersonation.token,staff)
  const updated=await api('private/visits',{id:visit.id,version:visit.version,biz:0,staff,service:0,start:630,day:visit.day,name:'Клиент после изменения',phone:'+79991234567',cancel:false},impersonation.token)
  assert.equal(updated.status,200)
- assert.equal((await json(updated)).name,'Клиент после изменения')
+ const updatedVisit=await json(updated) as {name:string,version:number}
+  assert.equal(updatedVisit.name,'Клиент после изменения')
 
- const cancelled=await api('private/visits',{id:visit.id,biz:0,staff,service:0,start:630,day:visit.day,name:'Клиент после изменения',phone:'+79991234567',cancel:true},impersonation.token)
+ const cancelled=await api('private/visits',{id:visit.id,version:updatedVisit.version,biz:0,staff,service:0,start:630,day:visit.day,name:'Клиент после изменения',phone:'+79991234567',cancel:true},impersonation.token)
  assert.equal(cancelled.status,200)
  const visits=await api('private/visits',undefined,impersonation.token)
  assert.equal(visits.status,200)
