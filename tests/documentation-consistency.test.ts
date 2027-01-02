@@ -6,9 +6,11 @@ const read = (path:string) => readFileSync(new URL('../'+path, import.meta.url),
 
 test('owner help uses current navigation and separate settings areas', () => {
   const help = read('client/src/Help.tsx')
-  assert.match(help, /«Бизнесе»/)
-  assert.match(help, /«Уведомления»/)
-  assert.match(help, /«Настройки»/)
+  for (const section of ['Главная','Работа с клиентами','Организация','Коммуникации','Аналитика','Настройки']) {
+    assert.ok(help.includes('«'+section+'»'), 'help should describe '+section)
+  }
+  assert.match(help, /каналы связи и шаблоны/)
+  assert.doesNotMatch(help, /«Бизнесе»|«Уведомления»/)
   assert.match(help, /пропорциональный перерасчёт/)
   assert.doesNotMatch(help, /полную месячную стоимость сразу/)
 })
@@ -16,8 +18,10 @@ test('owner help uses current navigation and separate settings areas', () => {
 test('owner guides describe current navigation, VK and tariff proration', () => {
   for (const path of ['docs/USER-GUIDE-OWNER.md', 'client/public/docs/USER-GUIDE-OWNER.md']) {
     const guide = read(path)
-    assert.match(guide, /\*\*Управление\*\*/)
-    assert.match(guide, /\*\*Уведомления\*\*/)
+    for (const section of ['Главная','Работа с клиентами','Организация','Коммуникации','Аналитика','Настройки']) {
+      assert.ok(guide.includes('**'+section+'**'), 'guide should describe '+section)
+    }
+    assert.match(guide, /Подключение MAX находится только в каналах связи/)
     assert.match(guide, /VK — уведомления владельцу/)
     assert.match(guide, /пропорциональным перерасчётом/)
   }

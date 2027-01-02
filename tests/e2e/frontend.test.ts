@@ -262,6 +262,9 @@ test('owner balance refreshes when the browser window regains focus', async () =
     await current.getByLabel('Электронная почта').fill('billing.owner@example.test');
     await current.getByLabel('Пароль').fill('Owner-billing-password-2026');
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    await current.getByRole('heading', { name: 'Главная', exact: true }).waitFor();
+    assert.equal(await current.getByRole('button', { name: 'Работа с клиентами', exact: true }).count(), 0);
+    await current.getByRole('button', { name: 'Организация', exact: true }).click();
     const balance = current.locator('.osBalance');
     await balance.getByText('100 ₽').waitFor();
     await current.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -301,6 +304,7 @@ test('owner billing ignores out-of-order responses from overlapping refreshes', 
   };
   try {
     await waitForLanding(current, []);
+    await current.route('**/api/private/calendar', route => route.fulfill({ json: { rows: [], items: [] } }));
     await current.route('**/api/account/login', route => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({
@@ -331,6 +335,7 @@ test('owner billing ignores out-of-order responses from overlapping refreshes', 
     await current.getByLabel('Электронная почта').fill('billing-race@example.test');
     await current.getByLabel('Пароль').fill('Owner-billing-password-2026');
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    await current.getByRole('button', { name: 'Организация', exact: true }).click();
     await waitForRequests(1);
     await current.evaluate(() => { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('focus')); });
     await waitForRequests(3);
@@ -362,6 +367,7 @@ test('a pending billing response from a logged-out organization cannot affect th
   let firstBillingStarted = false;
   try {
     await waitForLanding(current, []);
+    await current.route('**/api/private/calendar', route => route.fulfill({ json: { rows: [], items: [] } }));
     await current.route('**/api/account/login', route => {
       loginCount++;
       const second = loginCount > 1;
@@ -411,6 +417,7 @@ test('a pending billing response from a logged-out organization cannot affect th
     await current.getByLabel('Электронная почта').fill('account-a@example.test');
     await current.getByLabel('Пароль').fill('Owner-account-password-2026');
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    await current.getByRole('button', { name: 'Организация', exact: true }).click();
     const deadline = Date.now() + 5_000;
     while (!firstBillingStarted && Date.now() < deadline) await current.waitForTimeout(25);
     assert.equal(firstBillingStarted, true, 'the first organization billing request should be pending');
@@ -423,6 +430,7 @@ test('a pending billing response from a logged-out organization cannot affect th
     await current.getByLabel('Электронная почта').fill('account-b@example.test');
     await current.getByLabel('Пароль').fill('Owner-account-password-2026');
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    await current.getByRole('button', { name: 'Организация', exact: true }).click();
     await current.locator('.osBalance').getByText('222 ₽').waitFor();
     assert.ok(await current.getByText('Организация Б', { exact: true }).count() >= 1, 'the second organization must be visible after login');
     assert.equal(await current.getByText('Мастер Б', { exact: true }).count(), 1);
@@ -459,6 +467,7 @@ test('late employee directory response cannot overwrite the currently edited car
   };
   try {
     await waitForLanding(current, []);
+    await current.route('**/api/private/calendar', route => route.fulfill({ json: { rows: [], items: [] } }));
     await current.route('**/api/account/login', route => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ ...account, token: 'directory-race-owner-token' }),
@@ -483,6 +492,7 @@ test('late employee directory response cannot overwrite the currently edited car
     await current.getByLabel('Электронная почта').fill(account.email);
     await current.getByLabel('Пароль').fill('Directory-race-password-2026');
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    await current.getByRole('button', { name: 'Организация', exact: true }).click();
 
     const editButtons = current.getByRole('button', { name: 'Изменить', exact: true });
     await editButtons.nth(0).click();
@@ -533,6 +543,7 @@ test('owner team displays all 100 employees without truncation', async () => {
   };
   try {
     await waitForLanding(current, []);
+    await current.route('**/api/private/calendar', route => route.fulfill({ json: { rows: [], items: [] } }));
     await current.route('**/api/account/login', route => route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify({ ...account, token: 'large-team-owner-token' }),
@@ -548,6 +559,7 @@ test('owner team displays all 100 employees without truncation', async () => {
     await current.getByLabel('Электронная почта').fill(account.email);
     await current.getByLabel('Пароль').fill('Large-team-password-2026');
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
+    await current.getByRole('button', { name: 'Организация', exact: true }).click();
 
     const members = current.locator('.members .member');
     await current.waitForFunction(() => document.querySelectorAll('.members .member').length === 100, undefined, { timeout: 10_000 });
@@ -611,7 +623,9 @@ test('calendar keeps historical appointments visible for archived employees with
     await current.getByLabel('Электронная почта').fill(account.email);
     await current.getByLabel('Пароль').fill('Archived-calendar-password-2026');
     await current.getByRole('button', { name: 'Войти', exact: true }).last().click();
-    await current.getByRole('button', { name: 'Календарь', exact: true }).click();
+    // Ensure the existing appointment is in the dashboard query cache before entering the calendar.
+    await current.getByRole('button', { name: /Записи сегодня/ }).getByText('1', { exact: true }).waitFor();
+    await current.getByRole('button', { name: 'Работа с клиентами', exact: true }).click();
     await current.getByRole('button', { name: 'Новая запись', exact: true }).waitFor();
 
     await current.getByText('Архивный мастер', { exact: true }).first().waitFor({ timeout: 10_000 });

@@ -76,12 +76,12 @@ export default function App(){
  return <QueryClientProvider client={queryClient}><>
  {isImpersonating&&<div className="impersonationBanner" role="status"><div><strong>Режим имперсонации</strong><span>{a?<>Вы работаете от имени владельца {a.owner} · {a.company}</>:'Сессия владельца завершена. Вернитесь в панель суперадминистратора.'}</span></div><button onClick={stopImpersonation}>Вернуться в Суперадминистратор</button></div>}
  {authPending?<div className="owner auth"><article>Входим через Yandex ID…</article></div> :a?.plan&&!localStorage.getItem('slotgo_staff_token')?
- <OwnerShell a={a} initial={yandexRole==='delete'?'settings':ownerOnly?'team':'calendar'} logout={async()=>{
+ <OwnerShell a={a} initial={yandexRole==='delete'?'settings':'overview'} logout={async()=>{
    try{await request('private/logout',a.token,{});if(accountRef.current?.token===a.token){history.replaceState(null,'',location.pathname);update(null)}}
    catch{if(accountRef.current?.token===a.token)window.alert('Не удалось выйти. Повторите попытку.')}
  }}>
-  {(page,go,create)=>page==='calendar'?<Calendar a={a} create={create} manage={services=>go(services?'services':'team')} home={()=>go('overview')}/>:
-    <Owner page={page} showServices={false} account={a} set={update} patch={patchAccount} back={()=>go('calendar')}/>}
+  {(page,go,create,overview)=>page==='calendar'?<Calendar a={a} create={create} manage={services=>go(services?'services':'team')} home={()=>go('overview')}/>:
+    <Owner page={page} overview={overview} showServices={false} account={a} set={update} patch={patchAccount} back={()=>go('calendar')}/>}
  </OwnerShell>:ownerOnly?<Owner showServices={showServices} account={a} set={update} patch={patchAccount} back={()=>O(false)}/>:!a&&!demo?<Landing enter={update} demo={()=>{preview(true);window.scrollTo(0,0)}}/>:<Calendar a={a} manage={(s=false)=>{tab(s);O(true)}} home={()=>preview(false)}/>}
  </></QueryClientProvider>
 }
@@ -101,7 +101,8 @@ function Calendar({a,manage,home,create}:{create?:number,a:Account|null,manage:(
  if(a){businesses[a.biz]=a.company;for(const e of calendarPeople){names[e.id]=e.name;roles[a.biz][e.id]=e.role}}
  const avatar=(i:number)=>{if(!a)return demoAvatar(i);const person=a.team.find(e=>e.id===i);return person?.avatar?<img className="initial staffAvatar" src={person.avatar} alt={'Аватар '+person.name}/>:<span className={'initial c'+i%4}>{initials(names[i]||'')}</span>}
  const work=(i:number,d:string,t:number,len:number)=>!a||working(active.find(e=>e.id===i),d,t,len)
- const previousIds=useRef(ids)
+ // On mount, shown starts with active staff, even if a dashboard query already populated the cache.
+ const previousIds=useRef(initialIds)
  useEffect(()=>{const previous=previousIds.current,allPreviouslyVisible=previous.length>0&&previous.every(id=>shown.includes(id)),valid=shown.filter(id=>ids.includes(id)),next=allPreviouslyVisible?ids:valid.length?valid:ids;if(next.length!==shown.length||next.some((id,index)=>id!==shown[index]))F(next);previousIds.current=ids},[ids.join(','),shown])
  const [fixed,lock]=state<number|null>(null)
  const calendarTokenRef=useRef(a?.token);calendarTokenRef.current=a?.token
