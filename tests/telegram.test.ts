@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
 import { createTelegramClientService, sanitizeTelegramWebhookInfo } from '../server/telegram'
 
-function setup() {
+function setup(syncCrm?: Parameters<typeof createTelegramClientService>[8]) {
   const db = new Database(':memory:')
   db.exec(`
     CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER NOT NULL,details TEXT NOT NULL);
@@ -21,7 +21,7 @@ function setup() {
   const interactions: Array<Record<string, unknown>> = []
   const service = createTelegramClientService(db, { token: 'test-token', username: 'SlotGoNotifyBot', webhookSecret: 'webhook-secret', publicUrl: 'https://slotgo.ru', enabled: true }, async (chatId, text, replyMarkup) => {
     sent.push({ chatId, text, replyMarkup })
-  }, undefined, undefined, () => true, (interaction) => { interactions.push(interaction); return interactions.length })
+  }, undefined, undefined, () => true, (interaction) => { interactions.push(interaction); return interactions.length },undefined,syncCrm)
   return { db, service, sent, interactions }
 }
 
@@ -45,7 +45,10 @@ test('/start opens a native inline menu instead of listing slash commands', asyn
 })
 
 test('inline menu callbacks execute existing role-protected actions', async () => {
-  const { db, service, sent } = setup()
+  const hooks: string[] = []
+  const { db, service, sent } = setup(({db,operation}) => {
+    hooks.push(operation+'-'+String(db.inTransaction))
+  })
   const now = Date.UTC(2027, 0, 2, 8)
   db.prepare('INSERT INTO telegram_team_links(account,role,staff_id,chat_id,username,first_name,consent_at,created,updated) VALUES(7,?,?,?,?,?,?,?,?)')
     .run('owner', 0, '9001', 'owner', 'Owner', now, now, now)
@@ -64,6 +67,8 @@ test('inline menu callbacks execute existing role-protected actions', async () =
   }, now)
   assert.equal((db.prepare('SELECT count(*) AS n FROM appointments WHERE id=41').get() as { n: number }).n, 0)
   assert.match(sent[2].text, /отменена/)
+  assert.deepEqual(hooks,['cancel-true'])
+  assert.equal(db.prepare("SELECT * FROM appointment_delivery_outbox WHERE channel='slotgo_fanout'").all().length,1)
   db.close()
 })
 
@@ -648,4 +653,36 @@ test('Telegram diagnostics log meaningful delivery details without exposing mess
   assert.equal(rows[1].message, 'Вызов Telegram Bot API sendMessage')
   assert.deepEqual(service.getDiagnostics().incoming, { pending: 0, due: 0, oldestReceivedAt: null, oldestAgeMs: 0 })
   db.close()
+})
+
+test('Telegram outboxes stop ambiguous sends, recover only unsent claims and retry 429', async () => {
+  const {db}=setup()
+  try {
+    const visit={...JSON.parse((db.prepare('SELECT details FROM appointments WHERE id=41').get() as any).details),id:41}
+    db.prepare("INSERT INTO telegram_client_links(account,phone,chat_id,consent_at,created,updated) VALUES(7,?,'55',1,1,1)").run(visit.phone)
+    db.exec("INSERT INTO telegram_team_links(account,role,staff_id,chat_id,consent_at,created,updated) VALUES(7,'owner',0,'56',1,1,1)")
+    let calls=0
+    const worker=createTelegramClientService(db,{enabled:true,token:'test'},async()=>{
+      calls++
+      if(calls===1) throw new Error('lost response')
+      if(calls===2) throw Object.assign(new Error('rate limit'),{httpStatus:429})
+    },undefined,undefined,()=>true,()=>{throw new Error('CRM unavailable')})
+    worker.notifyAppointment(7,visit,'created',1000)
+    assert.equal(await worker.processPending(1000),'unknown')
+    assert.equal(await worker.processPending(500000),'empty')
+    assert.equal(calls,1)
+    worker.notifyAppointment(7,visit,'changed',2000)
+    assert.equal(await worker.processPending(2000),'retry')
+    assert.equal(await worker.processPending(31999),'empty')
+    assert.equal(await worker.processPending(32000),'sent')
+    assert.equal(await worker.processPending(500000),'empty')
+    assert.equal(calls,3)
+    worker.notifyTeamAppointment(7,visit,'created')
+    db.exec("UPDATE telegram_team_notification_outbox SET processing_until=5,delivery_state='sending'")
+    assert.equal(await worker.processTeamPending(Date.now()+1),'empty')
+    for (const table of ['telegram_notification_outbox','telegram_team_notification_outbox']) {
+      assert.equal((db.prepare('SELECT delivery_state FROM '+table).get() as any).delivery_state,'unknown')
+    }
+    assert.equal(calls,3)
+  } finally { db.close() }
 })

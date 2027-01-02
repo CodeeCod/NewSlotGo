@@ -124,7 +124,7 @@ function cancelProviderReminderOutboxes(db: InstanceType<typeof Database>, accou
       .run(accountId,appointmentId)
   }
   if (tables.has('max_notification_outbox')) {
-    db.prepare("UPDATE max_notification_outbox SET status='cancelled',locked_at=0,last_error=?,next_attempt=? WHERE account=? AND event IN ('reminder_24h','reminder_2h') AND dedupe_key LIKE ? AND status IN ('pending','retry')")
+    db.prepare("UPDATE max_notification_outbox SET status='cancelled',locked_at=0,last_error=?,next_attempt=? WHERE account=? AND event IN ('reminder_24h','reminder_2h') AND dedupe_key LIKE ? AND status IN ('pending','retry','claimed')")
       .run('Напоминание отменено: запись перенесена или отменена.',now,accountId,'reminder:'+accountId+':'+appointmentId+':%')
   }
   if (tables.has('greensms_outbox')) {

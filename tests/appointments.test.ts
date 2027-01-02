@@ -300,3 +300,22 @@ test('appointment fanout recovers an expired processing lease after a real datab
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('CRM version conflict rolls back both appointment and CRM writes', () => {
+  const { db, service } = setup({
+    syncCrm: ({db,current}) => {
+      db.prepare('INSERT INTO crm_probe VALUES(?)').run(current!.id)
+      db.prepare('UPDATE appointments SET version=version+1 WHERE id=?').run(current!.id)
+      return {clientId: 55}
+    },
+  })
+  try {
+    db.exec('CREATE TABLE crm_probe(id INTEGER)')
+    const result = service.createAppointment(context('crm-conflict-create'),details)
+    assert.equal(result.ok,false)
+    if (!result.ok) assert.equal(result.error.code,'APPOINTMENT_VERSION_CONFLICT')
+    for (const table of ['appointments','crm_probe','appointment_events','appointment_operation_results']) {
+      assert.equal(db.prepare('SELECT * FROM '+table).all().length,0)
+    }
+  } finally { db.close() }
+})

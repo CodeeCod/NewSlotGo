@@ -6,6 +6,8 @@ import { validateAppointmentContext } from './policies'
 import { getAvailableSlots as calculateAvailableSlots, type AvailabilityRequest } from './availability'
 import { cancelAppointmentReminderJobs, syncAppointmentReminderJobs } from './reminder-scheduler'
 
+class CrmVersionConflict extends Error {}
+
 type Operation = 'create' | 'update' | 'reschedule' | 'cancel'
 interface ServiceDependencies {
   isAllowed?: (context: AppointmentContext, operation: Operation, current?: AppointmentSnapshot) => boolean
@@ -90,8 +92,8 @@ export class AppointmentService {
           : operation === 'reschedule' ? 'appointment.rescheduled' : 'appointment.updated'
         const hookInput = { context, operation, previous, current, db: this.db }
         const crmPatch = this.dependencies.syncCrm?.(hookInput)
-        if (crmPatch && !this.repository.replaceDetails(current, { ...current.details, ...crmPatch })) {
-          return appointmentFailure('APPOINTMENT_VERSION_CONFLICT')
+        if (operation !== 'cancel' && crmPatch && !this.repository.replaceDetails(current, { ...current.details, ...crmPatch })) {
+          throw new CrmVersionConflict()
         }
         this.dependencies.syncReminders?.(hookInput)
         this.dependencies.syncAudit?.(hookInput)
@@ -111,7 +113,8 @@ export class AppointmentService {
         this.repository.saveOperation(context.accountId, operationId, requestHash, current, now)
         return { ok: true, data: current, operationId }
       }).immediate()
-    } catch {
+    } catch (error) {
+      if (error instanceof CrmVersionConflict) return appointmentFailure('APPOINTMENT_VERSION_CONFLICT')
       return appointmentFailure('INTERNAL_ERROR')
     }
   }

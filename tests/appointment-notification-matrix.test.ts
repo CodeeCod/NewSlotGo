@@ -33,18 +33,13 @@ test('appointment notification routing covers create/update/cancel for every sup
   const sources: AppointmentSource[] = ['public_web', 'owner', 'staff', 'telegram', 'vk', 'max', 'system']
   for (const source of sources) {
     const created = run(source, 'created')
-    if (source === 'telegram') assert.deepEqual(created.calls, ['vk'])
-    else {
-      assert.deepEqual(created.calls, ['vk', 'max', 'push', ...(source === 'public_web' ? ['client-email'] : []), 'green-sms', 'owner-email'])
-    }
+    assert.deepEqual(created.calls, ['vk', 'max', 'push', ...(source === 'public_web' ? ['client-email'] : []), 'green-sms', 'owner-email'])
 
     const changed = run(source, 'changed')
-    if (source === 'telegram') assert.deepEqual(changed.calls, ['vk'])
-    else assert.deepEqual(changed.calls, ['vk', 'max', 'cancel-client-email', 'green-sms', 'owner-email'])
+    assert.deepEqual(changed.calls, ['vk', 'max', 'cancel-client-email', 'green-sms', 'owner-email'])
 
     const cancelled = run(source, 'cancelled')
-    if (source === 'telegram') assert.deepEqual(cancelled.calls, ['vk'])
-    else assert.deepEqual(cancelled.calls, ['vk', 'max', 'cancel-client-email', 'green-sms', 'owner-email'])
+    assert.deepEqual(cancelled.calls, ['vk', 'max', 'cancel-client-email', 'green-sms', 'owner-email'])
   }
 })
 

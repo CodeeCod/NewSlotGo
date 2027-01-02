@@ -516,7 +516,18 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
  registerMaxOwnerRoutes(app,audit)
  ownerMessageTemplateRoutes(app,audit)
  const vk=registerVkRoutes(app,sql,audit)
- const telegram=telegramRoutes(app,sql,audit)
+ const syncAppointmentCrm: import('./appointments/types').AppointmentTransactionalHook=({context,operation,previous:old,current})=>{
+    const id=context.accountId
+    const snapshot=operation==='cancel'?old:current
+    if(!snapshot)return
+    const value=snapshot.details
+    const event=operation==='create'?'booking_created':operation==='cancel'?'booking_cancelled':'booking_updated'
+    const clientId=upsertClient(id,String(value.name||''),String(value.phone||''),snapshot.id,event,{
+     day:value.day,start:value.start,service:value.service,staff:value.staff,branch:value.branch??0,
+    })
+    if(operation!=='cancel'&&clientId)return {clientId}
+   }
+ const telegram=telegramRoutes(app,sql,audit,undefined,syncAppointmentCrm)
  if(!appointmentNotificationDispatcherStarted){
   // The shared durable scheduler dispatches work into provider queues; it never sends network requests itself.
   reconcileAppointmentReminderJobs(sql)
@@ -568,7 +579,6 @@ export function ownerRoutes(app:Express,booking:z.ZodType<Visit & {cancel:boolea
    const account=event.accountId
    const visit={...snapshot.details,id:snapshot.id} as Visit
    const eventName=event.eventType==='appointment.created'?'created':event.eventType==='appointment.cancelled'?'cancelled':'changed'
-   if(event.source==='telegram'){vk.notifyAppointment(account,visit,eventName);return}
    const owner=sql.prepare('SELECT company,biz FROM owners WHERE id=?').get(account) as {company:string;biz:number}|undefined
    const company=owner?.company||'SlotGo'
    const biz=Number(visit.biz)
@@ -923,16 +933,7 @@ app.post('/api/private/password',async(req,res)=>{
     return available(id,biz,candidate.day,candidate.staff,candidate.service,old?.id,
       !!old&&old.details.service===candidate.service,candidate.branch??0).includes(candidate.start)
    },
-   syncCrm:({operation,previous:old,current})=>{
-    const snapshot=operation==='cancel'?old:current
-    if(!snapshot)return
-    const value=snapshot.details
-    const event=operation==='create'?'booking_created':operation==='cancel'?'booking_cancelled':'booking_updated'
-    const clientId=upsertClient(id,String(value.name||''),String(value.phone||''),snapshot.id,event,{
-     day:value.day,start:value.start,service:value.service,staff:value.staff,branch:value.branch??0,
-    })
-    if(operation!=='cancel'&&clientId)return {clientId}
-   },
+   syncCrm:syncAppointmentCrm,
    syncReminders:({operation,previous:old,current})=>{
     const snapshot=operation==='cancel'?old:current
     if(snapshot){const item={...snapshot.details,id:snapshot.id} as Visit;const event=operation==='cancel'?'cancelled':operation==='create'?'created':'changed';telegram.notifyAppointment(id,item,event);telegram.notifyTeamAppointment(id,item,event)}

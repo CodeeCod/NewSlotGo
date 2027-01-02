@@ -175,41 +175,50 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     if (draining) return
     draining = true
     try {
-    db.prepare('UPDATE max_notification_outbox SET status=\'retry\',next_attempt=?,locked_at=0 WHERE status=\'sending\' AND locked_at<?').run(Date.now(),Date.now()-10*60_000)
+    const cutoff=Date.now()-10*60_000
+    db.prepare("UPDATE max_notification_outbox SET status='retry',next_attempt=?,locked_at=0 WHERE status='claimed' AND locked_at<?").run(Date.now(),cutoff)
+    db.prepare("UPDATE max_notification_outbox SET status='unknown',last_error=?,locked_at=0 WHERE status='sending' AND locked_at<?")
+      .run('Отправка прервана без подтверждения MAX. Автоматический повтор остановлен.',cutoff)
     for (let i=0;i<limit;i++) {
       const now=Date.now()
       const item=db.prepare("SELECT * FROM max_notification_outbox WHERE status IN ('pending','retry') AND next_attempt<=? ORDER BY id LIMIT 1").get(now) as any
       if (!item) break
-      if (!db.prepare("UPDATE max_notification_outbox SET status='sending',locked_at=?,attempts=attempts+1 WHERE id=? AND status IN ('pending','retry')").run(now,item.id).changes) continue
+      if (!db.prepare("UPDATE max_notification_outbox SET status='claimed',locked_at=?,attempts=attempts+1 WHERE id=? AND status IN ('pending','retry') AND next_attempt<=?").run(now,item.id,now).changes) continue
+      let started=false
       try {
         const previous=recipientLastSent.get(item.recipient_user_id)||0
         const wait=Math.max(0,500-(Date.now()-previous))
         if(wait) await new Promise(resolve=>setTimeout(resolve,wait))
         // The rate limiter awaits: recheck ownership, current link, settings and appointment after it.
-        if (!db.prepare("SELECT 1 FROM max_notification_outbox WHERE id=? AND status='sending' AND locked_at=?").get(item.id,now)) continue
+        if (!db.prepare("SELECT 1 FROM max_notification_outbox WHERE id=? AND status='claimed' AND locked_at=?").get(item.id,now)) continue
         const bot=db.prepare('SELECT token_encrypted FROM max_bots WHERE id=? AND enabled=1').get(item.bot_id) as any
         if (!bot || !moduleEnabled()) throw Object.assign(new Error('Бот MAX отключён.'),{permanent:true})
         if (!validReminder(item,Date.now())) {
-          db.prepare("UPDATE max_notification_outbox SET status='cancelled',locked_at=0,last_error=? WHERE id=? AND status='sending' AND locked_at=?").run(STALE_REMINDER,item.id,now)
+          db.prepare("UPDATE max_notification_outbox SET status='cancelled',locked_at=0,last_error=? WHERE id=? AND status='claimed' AND locked_at=?").run(STALE_REMINDER,item.id,now)
           continue
         }
+        const token=decryptPlatformSecret(bot.token_encrypted)
+        if (!db.prepare("UPDATE max_notification_outbox SET status='sending' WHERE id=? AND status='claimed' AND locked_at=?").run(item.id,now).changes) continue
+        started=true
         recipientLastSent.set(item.recipient_user_id,Date.now())
         const response=await fetcher(API+'/messages?user_id='+encodeURIComponent(item.recipient_user_id),{
-          method:'POST',headers:{Authorization:decryptPlatformSecret(bot.token_encrypted),'Content-Type':'application/json'},
+          method:'POST',headers:{Authorization:token,'Content-Type':'application/json'},
           body:item.payload,signal:AbortSignal.timeout(10000)})
         let body:any=null;try{body=await response.json()}catch{}
-        if(response.ok&&!body?.error&&!body?.code&&body?.success!==false){
+        if(response.ok && (body?.success===true || body?.body?.mid || body?.message?.body?.mid) && !body?.error && !body?.code && body?.success!==false){
           if (!db.prepare("UPDATE max_notification_outbox SET status='sent',sent_at=?,locked_at=0,last_error='' WHERE id=? AND status='sending' AND locked_at=?").run(Date.now(),item.id,now).changes) continue
           db.prepare("INSERT INTO max_delivery_logs(outbox_id,account,event,status,created_at) VALUES(?,?,?,'sent',?)").run(item.id,item.account,item.event,Date.now())
           recordOutboxInteraction(item, 'accepted')
-        } else throw Object.assign(new Error(response.status===429?'HTTP 429':'MAX API отклонил сообщение.'),{permanent:response.status>=400&&response.status<500&&response.status!==429})
+        } else throw Object.assign(new Error(response.status===429?'HTTP 429':'MAX API отклонил сообщение.'),{httpStatus:response.status,permanent:response.status>=400&&response.status<500&&response.status!==429&&response.status!==408})
       } catch(error:any) {
-        const attempts=Number(item.attempts)+1, failed=!!error?.permanent||attempts>=8
+        const attempts=Number(item.attempts)+1
+        const uncertain=started && !error?.permanent && error?.httpStatus!==429
+        const failed=!uncertain && (!!error?.permanent||attempts>=8)
         const delay=Math.min(6*60*60_000,30000*Math.pow(2,Math.min(attempts-1,10)))
         const detail=String(error?.message||'Ошибка отправки').replace(/[\r\n\t]/g,' ').slice(0,180)
-        const status = failed?'failed':validReminder(item,Date.now())?'retry':'cancelled'
-        const updated=db.prepare("UPDATE max_notification_outbox SET status=?,next_attempt=?,locked_at=0,last_error=? WHERE id=? AND status='sending' AND locked_at=?")
-          .run(status,Date.now()+delay,detail,item.id,now)
+        const status = uncertain?'unknown':failed?'failed':validReminder(item,Date.now())?'retry':'cancelled'
+        const updated=db.prepare("UPDATE max_notification_outbox SET status=?,next_attempt=?,locked_at=0,last_error=? WHERE id=? AND status=? AND locked_at=?")
+          .run(status,Date.now()+delay,detail,item.id,started?'sending':'claimed',now)
         if (!updated.changes) continue
         db.prepare('INSERT INTO max_delivery_logs(outbox_id,account,event,status,detail,created_at) VALUES(?,?,?,?,?,?)')
           .run(item.id,item.account,item.event,status,detail,Date.now())

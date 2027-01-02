@@ -43,9 +43,7 @@ export function dispatchAppointmentNotification<TVisit extends { id: number }, T
 ) {
   adapters.notifyVk(input.account, input.visit, input.eventName)
 
-  // Telegram has its own transactional hooks for MAX/Push/SMS/email confirmations
-  // and reminders. Keep only the VK fanout here for Telegram-originated events.
-  if (input.source === 'telegram') return
+  // Telegram replies and team alerts are handled separately by the bot.
 
   adapters.queueMax(input.account, input.visit, input.eventName)
 

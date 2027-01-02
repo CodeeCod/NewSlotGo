@@ -10,6 +10,7 @@ import { working } from '../shared/team'
 import { hasOption, isOptionGloballyEnabled } from './plans'
 import { getMessageTemplate } from './message-templates'
 import { recordClientInteraction } from './client-interactions'
+import type { AppointmentTransactionalHook } from './appointments/types'
 import { AppointmentService, getAvailableSlots } from './appointments'
 import { moscowAppointmentTimestamp } from './appointments/reminders'
 import { currentReminderAppointment } from './appointments/reminder-delivery'
@@ -74,6 +75,7 @@ export function createTelegramClientService(
   featureEnabled: (account: number) => boolean = () => true,
   recordInteraction: typeof recordClientInteraction = recordClientInteraction,
   onAppointmentEvent?: (account:number,appointment:Appointment,event:'created'|'changed'|'cancelled')=>void,
+  syncCrm?: AppointmentTransactionalHook,
 ) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS telegram_client_link_tokens(
@@ -158,6 +160,9 @@ export function createTelegramClientService(
   `)
   for (const table of ['telegram_notification_outbox', 'telegram_team_notification_outbox']) {
     const columns = db.prepare('PRAGMA table_info(' + table + ')').all() as Array<{ name: string }>
+    if (!columns.some(column => column.name === 'delivery_state')) {
+      db.exec("ALTER TABLE " + table + " ADD COLUMN delivery_state TEXT NOT NULL DEFAULT 'ready'")
+    }
     if (!columns.some(column => column.name === 'processing_until')) {
       db.exec('ALTER TABLE ' + table + ' ADD COLUMN processing_until INTEGER NOT NULL DEFAULT 0')
     }
@@ -214,8 +219,11 @@ export function createTelegramClientService(
   // Telegram outbox row concurrently. Expired leases are reclaimed after a crash.
   function claimOutboxRow(table: 'telegram_notification_outbox' | 'telegram_team_notification_outbox', now: number) {
     return db.transaction(() => {
+      // Only a claim that never reached the network boundary may be reclaimed.
+      const expired = db.prepare("UPDATE " + table + " SET delivery_state='unknown',processing_until=0 WHERE delivery_state='sending' AND processing_until<=?").run(now)
+      if (expired.changes) logEvent('outgoing','send_interrupted','error',String(expired.changes)+' отправок без подтверждения',now)
       const row = db.prepare('SELECT * FROM ' + table +
-        ' WHERE due_at<=? AND next_attempt<=? AND processing_until<=? ORDER BY due_at,id LIMIT 1')
+        " WHERE delivery_state='ready' AND due_at<=? AND next_attempt<=? AND processing_until<=? ORDER BY due_at,id LIMIT 1")
         .get(now, now, now) as { id: number } | undefined
       if (!row) return undefined
       const claimed = db.prepare('UPDATE ' + table + ' SET processing_until=? WHERE id=? AND processing_until<=?')
@@ -223,6 +231,30 @@ export function createTelegramClientService(
       if (!claimed.changes) return undefined
       return db.prepare('SELECT * FROM ' + table + ' WHERE id=?').get(row.id) as Record<string, unknown> | undefined
     }).immediate()
+  }
+
+  type OutboundRow = { id: number; processing_until: number; attempts: number }
+  type OutboundTable = 'telegram_notification_outbox' | 'telegram_team_notification_outbox'
+  async function sendClaimed(table: OutboundTable, row: OutboundRow, now: number, send: () => Promise<void>) {
+    const claimed = db.prepare("UPDATE " + table + " SET delivery_state='sending' WHERE id=? AND processing_until=? AND delivery_state='ready'")
+      .run(row.id,row.processing_until)
+    if (!claimed.changes) return 'busy' as const
+    try {
+      await send()
+    } catch (error) {
+      const status = (error as { httpStatus?: number } | null)?.httpStatus
+      const attempts = row.attempts + 1
+      const retry = status === 429 && attempts < 8
+      const state = retry ? 'ready' : status && status >= 400 && status < 500 && status !== 408 ? 'failed' : 'unknown'
+      const next = retry ? now + Math.min(6*60*60_000,30_000*2**(attempts-1)) : 0
+      db.prepare("UPDATE " + table + " SET delivery_state=?,attempts=?,next_attempt=?,processing_until=0 WHERE id=? AND processing_until=? AND delivery_state='sending'")
+        .run(state,attempts,next,row.id,row.processing_until)
+      if (!retry) logEvent('outgoing','send_'+state,'error','Задание № '+row.id,now)
+      return retry ? 'retry' as const : state === 'failed' ? 'failed' as const : 'unknown' as const
+    }
+    // Finalize before writing CRM history so a local logging failure cannot replay the send.
+    db.prepare("DELETE FROM " + table + " WHERE id=? AND processing_until=? AND delivery_state='sending'").run(row.id,row.processing_until)
+    return 'sent' as const
   }
 
   function teamIdentity(role: 'owner' | 'staff', staff?: number) {
@@ -301,28 +333,28 @@ export function createTelegramClientService(
     }
   }
 
-  async function processTeamPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy'> {
+  async function processTeamPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy' | 'unknown' | 'failed'> {
     if (!config.enabled || !config.token) return 'empty'
     if (teamDraining) return 'busy'
     teamDraining = true
     try {
       const row = claimOutboxRow('telegram_team_notification_outbox', now) as {
           id: number; event: 'created' | 'changed' | 'cancelled'; account: number; role: 'owner' | 'staff';
-          staff_id: number; appointment_id: number; payload: string; attempts: number
+          staff_id: number; appointment_id: number; payload: string; attempts: number; processing_until: number
         } | undefined
       if (!row) return 'empty'
-      if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id); return 'sent' }
+      if (!featureEnabled(row.account)) { db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=? AND processing_until=?').run(row.id,row.processing_until); return 'sent' }
       const link = db.prepare('SELECT chat_id FROM telegram_team_links WHERE account=? AND role=? AND staff_id=?')
         .get(row.account, row.role, row.staff_id) as { chat_id: string } | undefined
       const preference = db.prepare('SELECT enabled FROM telegram_team_notification_settings WHERE account=? AND role=? AND staff_id=?')
         .get(row.account, row.role, row.staff_id) as { enabled: number } | undefined
       if (!link || preference?.enabled === 0) {
-        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
+        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=? AND processing_until=?').run(row.id,row.processing_until)
         return 'sent'
       }
       let appointment: Appointment
       try { appointment = JSON.parse(row.payload) as Appointment } catch {
-        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
+        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=? AND processing_until=?').run(row.id,row.processing_until)
         return 'sent'
       }
       if (row.event !== 'cancelled') {
@@ -333,21 +365,13 @@ export function createTelegramClientService(
             active.service !== appointment.service || active.staff !== appointment.staff ||
             active.branch !== appointment.branch || active.name !== appointment.name ||
             digits(active.phone) !== digits(appointment.phone)) {
-          db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
+          db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=? AND processing_until=?').run(row.id,row.processing_until)
           return 'sent'
         }
       }
-      try {
-        await trackedSendMessage(Number(link.chat_id), teamAppointmentText(row.account, appointment, row.event), 'team_' + row.event)
-        db.prepare('DELETE FROM telegram_team_notification_outbox WHERE id=?').run(row.id)
-        return 'sent'
-      } catch {
-        const attempts = row.attempts + 1
-        const delay = Math.min(6 * 60 * 60_000, 30_000 * 2 ** Math.min(attempts - 1, 10))
-        db.prepare('UPDATE telegram_team_notification_outbox SET attempts=?,next_attempt=?,processing_until=0 WHERE id=?')
-          .run(attempts, now + delay, row.id)
-        return 'retry'
-      }
+      const text = teamAppointmentText(row.account, appointment, row.event)
+      return await sendClaimed('telegram_team_notification_outbox',row,now,() =>
+        trackedSendMessage(Number(link.chat_id),text,'team_' + row.event))
     } finally { teamDraining = false }
   }
 
@@ -826,6 +850,11 @@ export function createTelegramClientService(
         const fresh = authorizedAppointment(chatId, snapshot.id)
         return !!fresh && fresh.account === ctx.accountId && fresh.actor === ctx.actor.role
       },
+      syncCrm,
+      syncAudit: ({ operation, current }) => {
+        auditAction?.(operation === 'cancel' ? 'Отмена записи через Telegram' : 'Перенос записи через Telegram',
+          'Организация № ' + pending.account + ' · Запись № ' + current!.id)
+      },
       syncReminders: ({ context: ctx, operation, previous, current }) => {
         const snapshot = operation === 'cancel' ? previous : current
         if (!snapshot) return
@@ -860,12 +889,10 @@ export function createTelegramClientService(
     const appointment = { ...result.data.details, id: result.data.id } as Appointment
     if (pending.action === 'cancel') {
       onAppointmentEvent?.(pending.account, appointment, 'cancelled')
-      auditAction?.('Отмена записи через Telegram', 'Организация № ' + pending.account + ' · Запись № ' + appointment.id)
       logEvent('action', 'booking_cancelled', 'success', null, now)
       await trackedSendMessage(chatId, 'Запись №' + appointment.id + ' отменена.', 'booking_action')
     } else {
       onAppointmentEvent?.(pending.account, appointment, 'changed')
-      auditAction?.('Перенос записи через Telegram', 'Организация № ' + pending.account + ' · Запись № ' + appointment.id)
       logEvent('action', 'booking_rescheduled', 'success', null, now)
       await trackedSendMessage(chatId, 'Запись №' + appointment.id + ' перенесена на ' + appointment.day + ' в ' + time(appointment.start), 'booking_action')
     }
@@ -1136,7 +1163,7 @@ export function createTelegramClientService(
     await sendMainMenu(chatId!)
   }
 
-  async function processPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy'> {
+  async function processPending(now = Date.now()): Promise<'sent' | 'retry' | 'empty' | 'busy' | 'unknown' | 'failed'> {
     if (!config.enabled || !config.token) return 'empty'
     if (draining) return 'busy'
     draining = true
@@ -1183,8 +1210,11 @@ export function createTelegramClientService(
           },at)
       }
       if (!ownsClaim() || !validReminder(now)) { remove(); return 'sent' }
+      const text = appointmentText(row.account, appointment, row.event)
+      const outcome = await sendClaimed('telegram_notification_outbox',row,now,() =>
+        trackedSendMessage(Number(client.chat_id),text,row.event))
+      if (outcome !== 'sent') return outcome
       try {
-        await trackedSendMessage(Number(client.chat_id), appointmentText(row.account, appointment, row.event), row.event)
         recordInteraction({
           account: row.account, phone: row.phone, eventType: 'telegram_' + row.event,
           channel: 'telegram', direction: 'outbound', status: 'accepted',
@@ -1192,16 +1222,10 @@ export function createTelegramClientService(
           provider: 'telegram', providerEventId: 'telegram:' + row.dedupe_key + ':accepted',
           occurredAt: now, metadata: { appointmentId: row.appointment_id, template: row.event },
         })
-        remove()
-        return 'sent'
       } catch {
-        if (!validReminder(now)) { remove(); return 'sent' }
-        const attempts = row.attempts + 1
-        const delay = Math.min(6 * 60 * 60_000, 30_000 * 2 ** Math.min(attempts - 1, 10))
-        db.prepare('UPDATE telegram_notification_outbox SET attempts=?,next_attempt=?,processing_until=0 WHERE id=? AND processing_until=?')
-          .run(attempts, now + delay, row.id,row.processing_until)
-        return 'retry'
+        logEvent('outgoing','interaction_write_failed','error','Задание № '+row.id,now)
       }
+      return 'sent'
     } finally {
       draining = false
     }
@@ -1210,9 +1234,9 @@ export function createTelegramClientService(
   async function drain() {
     for (;;) {
       const result = await processPending()
-      if (result === 'sent') continue
+      if (result === 'sent' || result === 'unknown' || result === 'failed') continue
       const teamResult = await processTeamPending()
-      if (teamResult === 'sent') continue
+      if (teamResult === 'sent' || teamResult === 'unknown' || teamResult === 'failed') continue
       return result === 'retry' || teamResult === 'retry' ? 'retry' : result === 'busy' || teamResult === 'busy' ? 'busy' : 'empty'
     }
   }
@@ -1222,13 +1246,13 @@ export function createTelegramClientService(
       .get() as { count: number; oldest: number | null }
     const incomingDue = (db.prepare('SELECT count(*) AS count FROM telegram_incoming_updates WHERE next_attempt<=?')
       .get(now) as { count: number }).count
-    const clientOutbox = (db.prepare('SELECT count(*) AS count FROM telegram_notification_outbox')
+    const clientOutbox = (db.prepare("SELECT count(*) AS count FROM telegram_notification_outbox WHERE delivery_state IN ('ready','sending')")
       .get() as { count: number }).count
-    const clientDue = (db.prepare('SELECT count(*) AS count FROM telegram_notification_outbox WHERE due_at<=? AND next_attempt<=?')
+    const clientDue = (db.prepare("SELECT count(*) AS count FROM telegram_notification_outbox WHERE delivery_state='ready' AND due_at<=? AND next_attempt<=?")
       .get(now, now) as { count: number }).count
-    const teamOutbox = (db.prepare('SELECT count(*) AS count FROM telegram_team_notification_outbox')
+    const teamOutbox = (db.prepare("SELECT count(*) AS count FROM telegram_team_notification_outbox WHERE delivery_state IN ('ready','sending')")
       .get() as { count: number }).count
-    const teamDue = (db.prepare('SELECT count(*) AS count FROM telegram_team_notification_outbox WHERE due_at<=? AND next_attempt<=?')
+    const teamDue = (db.prepare("SELECT count(*) AS count FROM telegram_team_notification_outbox WHERE delivery_state='ready' AND due_at<=? AND next_attempt<=?")
       .get(now, now) as { count: number }).count
     return {
       incoming: { pending: incoming.count, due: incomingDue, oldestReceivedAt: incoming.oldest,
@@ -1283,6 +1307,7 @@ export function telegramRoutes(
   db: InstanceType<typeof Database>,
   audit: (event: string, detail?: string) => void,
   onAppointmentEvent?: (account:number,appointment:Appointment,event:'created'|'changed'|'cancelled')=>void,
+  syncCrm?: AppointmentTransactionalHook,
 ) {
   db.exec(`CREATE TABLE IF NOT EXISTS telegram_platform_settings(
     id INTEGER PRIMARY KEY CHECK(id=1),
@@ -1313,9 +1338,9 @@ export function telegramRoutes(
       body: JSON.stringify({ chat_id: chatId, text, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) }),
       signal: AbortSignal.timeout(8_000),
     })
-    if (!response.ok) throw new Error('Telegram API request failed')
-    const payload = await response.json() as { ok?: boolean }
-    if (!payload.ok) throw new Error('Telegram API rejected the message')
+    if (!response.ok) throw Object.assign(new Error('Telegram API request failed'),{httpStatus:response.status})
+    const payload = await response.json() as { ok?: boolean; error_code?: number }
+    if (payload.ok !== true) throw Object.assign(new Error('Telegram API rejected the message'),{httpStatus:payload.error_code})
   }
   const answerCallbackQuery: AnswerCallbackQuery = async (callbackQueryId) => {
     if (!config.token) return
@@ -1326,7 +1351,7 @@ export function telegramRoutes(
     })
     if (!response.ok) throw new Error('Telegram callback acknowledgement failed')
   }
-  const service = createTelegramClientService(db, config, sendMessage, audit, answerCallbackQuery, account => hasOption(account, 'telegram'), undefined, onAppointmentEvent)
+  const service = createTelegramClientService(db, config, sendMessage, audit, answerCallbackQuery, account => hasOption(account, 'telegram'), undefined, onAppointmentEvent, syncCrm)
   service.start()
 
   async function telegramApi(token: string, method: string, body?: object) {
