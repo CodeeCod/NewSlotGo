@@ -158,6 +158,12 @@ export function createTelegramClientService(
     );
     CREATE INDEX IF NOT EXISTS telegram_pending_actions_expiry ON telegram_pending_actions(expires);
   `)
+  for (const table of ['telegram_notification_outbox', 'telegram_team_notification_outbox']) {
+    const columns = db.prepare('PRAGMA table_info(' + table + ')').all() as Array<{ name: string }>
+    if (!columns.some(column => column.name === 'processing_until')) {
+      db.exec('ALTER TABLE ' + table + ' ADD COLUMN processing_until INTEGER NOT NULL DEFAULT 0')
+    }
+  }
   const pendingColumns = db.prepare('PRAGMA table_info(telegram_pending_actions)').all() as Array<{ name: string }>
   if (!pendingColumns.some(column => column.name === 'expected_version')) db.exec('ALTER TABLE telegram_pending_actions ADD COLUMN expected_version INTEGER NOT NULL DEFAULT 1')
   const appointmentService = new AppointmentService(db)
@@ -205,6 +211,21 @@ export function createTelegramClientService(
   let draining = false
   let teamDraining = false
   let incomingDraining = false
+
+  // A SQLite lease prevents two application instances from sending the same
+  // Telegram outbox row concurrently. Expired leases are reclaimed after a crash.
+  function claimOutboxRow(table: 'telegram_notification_outbox' | 'telegram_team_notification_outbox', now: number) {
+    return db.transaction(() => {
+      const row = db.prepare('SELECT * FROM ' + table +
+        ' WHERE due_at<=? AND next_attempt<=? AND processing_until<=? ORDER BY due_at,id LIMIT 1')
+        .get(now, now, now) as { id: number } | undefined
+      if (!row) return undefined
+      const claimed = db.prepare('UPDATE ' + table + ' SET processing_until=? WHERE id=? AND processing_until<=?')
+        .run(now + 5 * 60_000, row.id, now)
+      if (!claimed.changes) return undefined
+      return db.prepare('SELECT * FROM ' + table + ' WHERE id=?').get(row.id) as Record<string, unknown> | undefined
+    }).immediate()
+  }
 
   function teamIdentity(role: 'owner' | 'staff', staff?: number) {
     return role === 'owner' ? 0 : Number(staff)
@@ -287,8 +308,7 @@ export function createTelegramClientService(
     if (teamDraining) return 'busy'
     teamDraining = true
     try {
-      const row = db.prepare(`SELECT * FROM telegram_team_notification_outbox
-        WHERE due_at<=? AND next_attempt<=? ORDER BY due_at,id LIMIT 1`).get(now, now) as {
+      const row = claimOutboxRow('telegram_team_notification_outbox', now) as {
           id: number; event: 'created' | 'changed' | 'cancelled'; account: number; role: 'owner' | 'staff';
           staff_id: number; appointment_id: number; payload: string; attempts: number
         } | undefined
@@ -326,7 +346,7 @@ export function createTelegramClientService(
       } catch {
         const attempts = row.attempts + 1
         const delay = Math.min(6 * 60 * 60_000, 30_000 * 2 ** Math.min(attempts - 1, 10))
-        db.prepare('UPDATE telegram_team_notification_outbox SET attempts=?,next_attempt=? WHERE id=?')
+        db.prepare('UPDATE telegram_team_notification_outbox SET attempts=?,next_attempt=?,processing_until=0 WHERE id=?')
           .run(attempts, now + delay, row.id)
         return 'retry'
       }
@@ -1119,8 +1139,7 @@ export function createTelegramClientService(
     if (draining) return 'busy'
     draining = true
     try {
-      const row = db.prepare(`SELECT * FROM telegram_notification_outbox
-        WHERE due_at<=? AND next_attempt<=? ORDER BY due_at,id LIMIT 1`).get(now, now) as {
+      const row = claimOutboxRow('telegram_notification_outbox', now) as {
           id: number; event: TelegramEvent; account: number; appointment_id: number
           phone: string; payload: string; attempts: number; dedupe_key: string
         } | undefined
@@ -1164,7 +1183,7 @@ export function createTelegramClientService(
       } catch {
         const attempts = row.attempts + 1
         const delay = Math.min(6 * 60 * 60_000, 30_000 * 2 ** Math.min(attempts - 1, 10))
-        db.prepare('UPDATE telegram_notification_outbox SET attempts=?,next_attempt=? WHERE id=?')
+        db.prepare('UPDATE telegram_notification_outbox SET attempts=?,next_attempt=?,processing_until=0 WHERE id=?')
           .run(attempts, now + delay, row.id)
         return 'retry'
       }
