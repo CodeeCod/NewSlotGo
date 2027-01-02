@@ -122,7 +122,7 @@ export function claimAppointmentReminderJob(
   ensureAppointmentReminderScheduler(db)
   return db.transaction(() => {
     db.prepare(`UPDATE appointment_reminder_jobs SET status='expired',locked_until=0,lock_token='',updated_at=?
-      WHERE channel=? AND status IN ('pending','retry') AND latest_at<=?`).run(now,channel,now)
+      WHERE channel=? AND status IN ('pending','retry','processing') AND latest_at<=?`).run(now,channel,now)
     const row = db.prepare(`SELECT * FROM appointment_reminder_jobs
       WHERE channel=? AND status IN ('pending','retry','processing') AND due_at<=? AND latest_at>?
         AND next_attempt<=? AND locked_until<=?
