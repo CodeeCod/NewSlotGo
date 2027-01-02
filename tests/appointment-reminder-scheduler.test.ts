@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { AppointmentService } from '../server/appointments/service'
 import {
   cancelAppointmentReminderJobs, claimAppointmentReminderJob, ensureAppointmentReminderScheduler,
@@ -100,4 +103,37 @@ test('AppointmentService creates, replaces and cancels reminder jobs in the appo
     assert.equal(cancelled.ok, true)
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM appointment_reminder_jobs WHERE status='cancelled'").get() as any).n, 12)
   } finally { db.close() }
+})
+
+test('shared reminder leases are exclusive across SQLite connections and recover after worker restart', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'slotgo-reminder-lease-'))
+  const path = join(directory, 'scheduler.sqlite')
+  const firstDb = new Database(path)
+  let secondDb: Database | undefined
+  try {
+    firstDb.exec('CREATE TABLE appointments(id INTEGER PRIMARY KEY,account INTEGER,details TEXT,version INTEGER NOT NULL DEFAULT 1)')
+    ensureAppointmentReminderScheduler(firstDb)
+    const snapshot = {
+      id: 41, accountId: 7, version: 1,
+      details: { day: '2027-01-05', start: 600, phone: '79990000000' },
+    }
+    const now = Date.UTC(2027,0,4,8)
+    syncAppointmentReminderJobs(firstDb, snapshot, now - 60_000)
+    secondDb = new Database(path)
+    ensureAppointmentReminderScheduler(secondDb)
+
+    const first = claimAppointmentReminderJob(firstDb, 'telegram', now + 1)!
+    assert.ok(first)
+    assert.equal(claimAppointmentReminderJob(secondDb, 'telegram', now + 2), undefined)
+
+    const recovered = claimAppointmentReminderJob(secondDb, 'telegram', now + 5 * 60_000 + 2)
+    assert.ok(recovered)
+    assert.notEqual(recovered.lock_token, first.lock_token)
+    assert.equal(finishAppointmentReminderJob(firstDb, first, 'dispatched', now + 5 * 60_000 + 3), false)
+    assert.equal(finishAppointmentReminderJob(secondDb, recovered, 'dispatched', now + 5 * 60_000 + 3), true)
+  } finally {
+    secondDb?.close()
+    firstDb.close()
+    await rm(directory, { recursive: true, force: true })
+  }
 })
