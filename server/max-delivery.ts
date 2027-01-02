@@ -286,6 +286,27 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
     }
     return count
   }
+  function queueReminder(account:number,visit:any,kind:'reminder24h'|'reminder2h') {
+    if(!moduleEnabled()||!visit?.phone||!visit?.day||!Number.isInteger(visit.start))return 0
+    let target:number
+    try{target=moscowAppointmentTimestamp(String(visit.day),Number(visit.start))}catch{return 0}
+    const type=kind==='reminder24h'?'reminder_24h':'reminder_2h'
+    const recipients=[{role:'client',ref:digest(normalizePhone(String(visit.phone))||String(visit.phone))},{role:'staff',ref:String(visit.staff)},{role:'owner',ref:'owner'}]
+    const settings=db.prepare('SELECT role,enabled FROM max_notification_settings WHERE account=?').all(account) as any[]
+    const disabled=new Set(settings.filter(s=>!s.enabled).map(s=>s.role))
+    const dateText=String(visit.day)+' в '+String(Math.floor(visit.start/60)).padStart(2,'0')+':'+String(visit.start%60).padStart(2,'0')
+    const text='Напоминание SlotGo: ваша запись '+dateText+'.'
+    let count=0
+    for(const recipient of recipients){
+      if(disabled.has(recipient.role))continue
+      const link=db.prepare('SELECT bot_id,user_id FROM max_user_links WHERE account=? AND role=? AND ref=? ORDER BY updated_at DESC LIMIT 1').get(account,recipient.role,recipient.ref) as any
+      if(!link)continue
+      enqueue(link.bot_id,account,type,link.user_id,text,'reminder:'+account+':'+visit.id+':'+type+':'+target+':'+recipient.role)
+      count++
+    }
+    return count
+  }
+
   function scheduleReminders() {
     if(!moduleEnabled())return
     const now=Date.now()
@@ -315,13 +336,13 @@ export function createMaxDelivery(db: InstanceType<typeof Database> = sql, fetch
       }
     }
   }
-  return { subscribe, unsubscribe, webhookInfo, checkSubscription, receive, drain, issueLink, queueAppointment, scheduleReminders }
+  return { subscribe, unsubscribe, webhookInfo, checkSubscription, receive, drain, issueLink, queueAppointment, queueReminder, scheduleReminders }
 }
 let delivery: ReturnType<typeof createMaxDelivery> | null = null
 function getDelivery() { return delivery || (delivery = createMaxDelivery()) }
 export async function ensureMaxWebhook(scope:Scope,account:number) { return getDelivery().subscribe(scope,account) }
 export async function removeMaxWebhook(scope:Scope,account:number) { return getDelivery().unsubscribe(scope,account) }
-export function queueMaxAppointment(account:number,visit:any,event:'created'|'changed'|'cancelled') {
+export function queueMaxReminder(account:number,visit:any,kind:'reminder24h'|'reminder2h') {\n  const service=getDelivery()\n  const queued=service.queueReminder(account,visit,kind)>0\n  if(queued)void service.drain()\n  return queued\n}\nexport function queueMaxAppointment(account:number,visit:any,event:'created'|'changed'|'cancelled') {
   const service=getDelivery()
   service.queueAppointment(account,visit,event)
   void service.drain()
