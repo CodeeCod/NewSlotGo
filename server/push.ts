@@ -12,6 +12,7 @@ import {hasOption} from './plans'
 import {normalizePhone} from '../shared/phone'
 import {recordClientInteraction} from './client-interactions'
 import type Database from 'better-sqlite3'
+import { createPushOutboxDispatcher } from './push-outbox'
 const b64=(v:Buffer|string)=>Buffer.from(v).toString('base64url'),unb64=(v:string)=>Buffer.from(v,'base64url')
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex')
 sql.exec('CREATE TABLE IF NOT EXISTS push_config(id INTEGER PRIMARY KEY CHECK(id=1),public_key TEXT NOT NULL,private_key TEXT NOT NULL,subject TEXT NOT NULL,updated INTEGER NOT NULL)')
@@ -41,8 +42,13 @@ export function recordPushInteraction(input:{account:number;appointmentId:number
  return recordClientInteraction({account:input.account,phone,eventType:'push_notification_'+input.status,channel:'push',direction:'outbound',status:input.status,summary,provider:'webpush',providerEventId:'webpush:outbox:'+input.outboxId+':'+input.status,metadata:{appointmentId:input.appointmentId,attempt:input.attempt,reasonCode:input.reasonCode}},db)
 }
 function recordOutboxInteraction(row:any,status:'accepted'|'failed'|'cancelled',attempt:number,reasonCode?:string){const appointmentId=appointmentIdFromPayload(row.payload);if(!appointmentId)return null;return recordPushInteraction({account:Number(row.account),appointmentId,outboxId:Number(row.id),status,attempt,reasonCode})}
-let busy=false
-export async function drainPushOutbox(){if(busy)return;busy=true;try{const rows=sql.prepare('SELECT q.id,q.subscription,q.payload,q.attempts,s.endpoint,s.p256dh,s.auth,s.account FROM push_outbox q JOIN push_subscriptions s ON s.id=q.subscription WHERE q.next_attempt<=? ORDER BY q.id LIMIT 30').all(Date.now()) as any[];for(const row of rows){if(!hasOption(row.account,'push')){recordOutboxInteraction(row,'cancelled',Number(row.attempts||0),'plan_option_disabled');sql.prepare('DELETE FROM push_outbox WHERE id=?').run(row.id);continue}try{const ok=await deliver({endpoint:row.endpoint,keys:{p256dh:row.p256dh,auth:row.auth}},JSON.parse(row.payload));if(!ok){recordOutboxInteraction(row,'failed',Number(row.attempts||0)+1,'subscription_expired');sql.prepare('DELETE FROM push_outbox WHERE subscription=?').run(row.subscription);sql.prepare('DELETE FROM push_subscriptions WHERE id=?').run(row.subscription)}else{recordOutboxInteraction(row,'accepted',Number(row.attempts||0)+1);sql.prepare('DELETE FROM push_outbox WHERE id=?').run(row.id)}}catch(error){const n=Number((sql.prepare('SELECT attempts FROM push_outbox WHERE id=?').get(row.id) as any)?.attempts||0)+1;const reason=error instanceof Error?error.message.slice(0,200):'Unknown delivery error';console.warn('[web-push] delivery failed',{attempt:n,reason});if(n>=8){console.error('[web-push] delivery abandoned after retries',{attempts:n,reason});recordOutboxInteraction(row,'failed',n,'delivery_error');sql.prepare('DELETE FROM push_outbox WHERE id=?').run(row.id)}else sql.prepare('UPDATE push_outbox SET attempts=?,next_attempt=? WHERE id=?').run(n,Date.now()+Math.min(3600000,15000*2**n),row.id)}}}finally{busy=false}}
+const pushOutboxDispatcher=createPushOutboxDispatcher(
+ sql,
+ (subscription,payload)=>deliver(subscription,payload),
+ account=>hasOption(account,'push'),
+ (row,status,attempt,reasonCode)=>recordOutboxInteraction(row,status,attempt,reasonCode),
+)
+export async function drainPushOutbox(){return pushOutboxDispatcher.drain()}
 const retry=setInterval(()=>void drainPushOutbox(),15000);retry.unref?.()
 export function notifyNewAppointment(account:number,staff:number,id:number,day:string,start:number){
  if(!hasOption(account,'push'))return
